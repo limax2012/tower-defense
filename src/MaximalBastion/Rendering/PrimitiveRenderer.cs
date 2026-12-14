@@ -705,6 +705,23 @@ public sealed partial class PrimitiveRenderer : IDisposable
 #endif
     }
 
+    public void LightShard(SpriteBatch batch, Vector2 center, float length, float width, float rotation, Color color)
+    {
+        var halfSize = new Vector2(length, width) * .5f;
+#if BLAZORGL
+        if (_atlas.TryPolygon(4, false, out var mask))
+        {
+            batch.Draw(_atlas.Texture, center, mask.Source, color, rotation,
+                new Vector2(mask.Source.Width, mask.Source.Height) * .5f, halfSize / mask.Radius, SpriteEffects.None, 0);
+            return;
+        }
+#endif
+        const int radius = 24;
+        var texture = GetPolygon(4, radius, false);
+        batch.Draw(texture, center, null, color, rotation,
+            new Vector2(texture.Width, texture.Height) * .5f, halfSize / (radius * _rasterQuality), SpriteEffects.None, 0);
+    }
+
     public void DrawPolygon(SpriteBatch batch, Vector2 center, float radius, int sides, bool star, Color color, float rotation = 0)
     {
 #if BLAZORGL

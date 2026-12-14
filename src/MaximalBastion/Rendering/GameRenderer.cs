@@ -465,7 +465,10 @@ public sealed class GameRenderer
                 default:
                     continue;
             }
-            var strength = TowerAttackArt.ContactRadius(radius, appearance.Level, appearance.IsApex) * progress;
+            // A large hit keeps its first flash when several attacks land together.
+            var stage = TowerTierVisuals.Stage(appearance.Level, appearance.IsApex);
+            var core = TowerAttackArt.ContactRadius(radius, appearance.Level, appearance.IsApex);
+            var strength = (core + ImpactBurstArt.ContactReach(appearance.TowerId!, stage) * .5f) * progress;
             var targetId = effect.TargetEnemy!.Id;
             if (!_enemyContacts.TryGetValue(targetId, out var contact) || strength >= contact.Strength)
                 _enemyContacts[targetId] = new EnemyContact(effect, appearance, progress, radius, strength);
@@ -505,7 +508,7 @@ public sealed class GameRenderer
                         TowerAttackArt.DrawSplash(batch, p, appearance.TowerId!, effect.Start,
                             effect.Color, effect.Radius,
                             MathHelper.Clamp(remaining / MathF.Max(.001f, effect.Duration), 0, 1),
-                            presentation.TimeSeconds, ReducedEffects, appearance.Level, appearance.IsApex);
+                            ReducedEffects, appearance.Level, appearance.IsApex);
                     }
                     else if (effect.Kind == EffectKind.Ricochet)
                         RicochetArt.Draw(batch, p, effect, remaining, presentation.TimeSeconds, ReducedEffects,
@@ -797,7 +800,7 @@ public sealed class GameRenderer
             {
                 if (bodyBound) continue;
                 TowerAttackArt.DrawSplash(batch, p, appearance.TowerId!, effect.Start,
-                    effect.Color, effect.Radius, progress, presentation.TimeSeconds, ReducedEffects,
+                    effect.Color, effect.Radius, progress, ReducedEffects,
                     appearance.Level, appearance.IsApex);
                 continue;
             }

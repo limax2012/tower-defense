@@ -66,9 +66,9 @@ public static class TowerAttackArt
     }
 
     public static void DrawSplash(SpriteBatch batch, PrimitiveRenderer p, string towerId, Vector2 position,
-        Color accent, float radius, float progress, float time, bool reducedEffects,
+        Color accent, float radius, float progress, bool reducedEffects,
         int level = 1, bool apex = false) =>
-        ImpactBurstArt.DrawArea(batch, p, towerId, position, accent, radius, progress, time,
+        ImpactBurstArt.DrawArea(batch, p, towerId, position, accent, radius, progress,
             reducedEffects, TowerTierVisuals.Stage(level, apex));
 
     public static void DrawBeaconBroadcast(SpriteBatch batch, PrimitiveRenderer p, Vector2 position,

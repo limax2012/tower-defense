@@ -213,7 +213,8 @@ public sealed partial class VisualVerificationGame
         try
         {
             foreach (var reduced in new[] { false, true })
-            foreach (var id in new[] { "needle_turret", "arc_relay", "prism_beam", "ember_coil", "frost_spire", "siege_mortar", "breaker_cannon" })
+            foreach (var id in new[] { "needle_turret", "shard_fan", "watchtower", "arc_relay", "prism_beam",
+                         "ember_coil", "frost_spire", "siege_mortar", "breaker_cannon" })
             foreach (var role in new[] { EnemySignalRole.None, EnemySignalRole.Disruptor })
             {
                 _renderer = new GameRenderer { ReducedEffects = reduced, HideEnemyHud = true };
@@ -245,6 +246,14 @@ public sealed partial class VisualVerificationGame
                     $"{id} / {role} / {mode}: actual contact remains visible on the enemy body at native gameplay size.", assertions);
                 Require(_renderer.LastEnemyContactCount == 1,
                     $"{id} / {role} / {mode}: body-layer hit feedback emits one compact contact on its recipient.", assertions);
+                if (!reduced && role == EnemySignalRole.None && contacts[0].Kind == EffectKind.Impact)
+                {
+                    var hit = contacts[0];
+                    var radius = TowerAttackArt.ContactRadius(hit.Radius, hit.Appearance.Level, hit.Appearance.IsApex);
+                    var outerPixels = VisibleBeyondContact(without, with, radius);
+                    Require(outerPixels >= 3,
+                        $"{id}: direct hits send visible fragments beyond the compact contact at native size ({outerPixels} pixels).", assertions);
+                }
                 Require(checksum == SessionChecksum.Compute(session, 0),
                     $"{id} / {role}: contact visibility sampling preserves synchronized state.", assertions);
                 if (role == EnemySignalRole.None) continue;
@@ -287,6 +296,25 @@ public sealed partial class VisualVerificationGame
             }
         }
         finally { _renderer = previousRenderer; }
+
+        static int VisibleBeyondContact(Color[] before, Color[] after, float radius)
+        {
+            const int reach = 32;
+            var inner = (radius + 1) * (radius + 1);
+            var visible = 0;
+            for (var y = -reach; y < reach; y++)
+            for (var x = -reach; x < reach; x++)
+            {
+                var distanceSquared = new Vector2(x + .5f, y + .5f).LengthSquared();
+                if (distanceSquared <= inner || distanceSquared > reach * reach) continue;
+                var index = (height / 2 + y) * width + width / 2 + x;
+                var a = before[index];
+                var b = after[index];
+                if (Math.Max(Math.Abs(a.R - b.R), Math.Max(Math.Abs(a.G - b.G), Math.Abs(a.B - b.B))) >= 16)
+                    visible++;
+            }
+            return visible;
+        }
 
         static int ChangedInBody(Color[] before, Color[] after, int halfWidth)
         {
@@ -341,7 +369,7 @@ public sealed partial class VisualVerificationGame
                     GraphicsDevice.Clear(Color.Black);
                     _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
                     TowerAttackArt.DrawSplash(_batch, _primitives, id, center, tower.Definition.Visual.PrimaryColor,
-                        drawRadius, .5f, 0, reduced, tower.LevelIndex + 1, tower.IsApex);
+                        drawRadius, .5f, reduced, tower.LevelIndex + 1, tower.IsApex);
                     _batch.End();
                     GraphicsDevice.SetRenderTarget(null);
                     target.GetData(pixels);
