@@ -565,7 +565,7 @@ public sealed class GameRenderer
         LastEnemyStrips = Array.Empty<EnemyHudStrip>();
         var bounds = hudBounds ?? new Rectangle(0, GameConstants.TopBarHeight,
             GameConstants.SidebarX, GameConstants.LogicalHeight - GameConstants.TopBarHeight);
-        _enemyMeters.Begin(bounds, presentation.TimeSeconds);
+        _enemyMeters.Begin(bounds, presentation.TimeSeconds, session.Speed);
         if (HideEnemyHud) return;
         foreach (var enemy in session.Enemies)
         {
@@ -573,7 +573,7 @@ public sealed class GameRenderer
             _enemyMeters.Add(enemy, presentation.EnemyPosition(enemy),
                 EnemyHeading(session, enemy, presentation.LeadSeconds), bounds);
         }
-        _enemyMeters.Arrange(pinned);
+        _enemyMeters.Arrange(pinned, animate: !ReducedEffects);
         EnemyMeter? selected = null;
         for (var index = 0; index < LastEnemyMeters.Count; index++)
         {

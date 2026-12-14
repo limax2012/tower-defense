@@ -23,6 +23,7 @@ internal static class EnemyReadabilityTests
         SelectedInspection(content);
         CrowdedInspection(content);
         CrowdedMeters(content);
+        MeterStrength(content);
         MeterStability(content);
         MeterOwnership(content);
         DebuffAuraComposition(content);
@@ -419,10 +420,9 @@ internal static class EnemyReadabilityTests
                 if (frame.Owner.Shield > 0)
                     Check.True(frame.Shield.Left == frame.Health.Left && frame.Shield.Width == frame.Health.Width &&
                         frame.Shield.Bottom < frame.Health.Top, "shield and health stay aligned after staggering");
-                if (frame.Owner == selected || i == frames.Length - 1)
-                    Check.Equal(EnemyHudPresentation.MeterFrames(frame.Owner, positions[i],
-                        EnemyModelArt.BodyRadius(frame.Owner)).Health.Width, frame.Health.Width,
-                        "pinned and isolated meters retain their full width");
+                Check.Equal(EnemyHudPresentation.MeterFrames(frame.Owner, positions[i],
+                    EnemyModelArt.BodyRadius(frame.Owner)).Health.Width, frame.Health.Width,
+                    "crowding and selection preserve each meter's full width");
                 for (var j = 0; j < i; j++)
                     Check.True(!frames[j].Bounds.Intersects(frame.Bounds), "crowd meters leave each neighbor legible");
                 for (var j = 0; j < positions.Length; j++)
@@ -439,6 +439,32 @@ internal static class EnemyReadabilityTests
             for (var index = 0; index < positions.Length; index++)
                 layout.Add(session.Enemies[index], positions[index], 0, viewport);
             layout.Arrange(selected);
+        }
+    }
+
+    private static void MeterStrength(GameContent content)
+    {
+        var session = new GameSession(content, "foundry_loop", "normal", "sandbox_lab");
+        static int Width(EnemyInstance enemy) => EnemyHudPresentation.MeterWidth(enemy);
+
+        foreach (var family in content.Enemies.Keys)
+        {
+            var standard = new EnemyInstance(1, content.Enemies[family], session.Map.Path, 1, 1);
+            var elite = new EnemyInstance(2, content.Enemies[family], session.Map.Path, 1, 1, "Elite");
+            var boss = new EnemyInstance(3, content.Enemies[family], session.Map.Path, 1, 1, "Boss");
+            var stronger = new EnemyInstance(4, content.Enemies[family], session.Map.Path, 2, 1);
+            Check.True(Width(standard) < Width(stronger), "more starting health lengthens the track");
+            Check.True(Width(standard) < Width(elite) && Width(elite) < Width(boss),
+                "the same family's Elite and Boss ranks have successively longer tracks");
+            foreach (var enemy in new[] { standard, elite, boss })
+            {
+                var width = Width(enemy);
+                enemy.ApplyHealthDamage(enemy.MaxHealth * .8f);
+                enemy.GrantShield(100, 500);
+                Check.Equal(width, Width(enemy), "damage and shield grants leave the track unchanged");
+                enemy.AbsorbShield(enemy.Shield);
+                Check.Equal(width, Width(enemy), "breaking the shield leaves the track unchanged");
+            }
         }
     }
 
@@ -471,12 +497,49 @@ internal static class EnemyReadabilityTests
         }
         for (var i = 0; i < 30; i++)
             Check.Equal(side, Place(lane, touching - 6), "redrawing a paused scene cannot expire the hold");
-        time += .12f;
-        Check.Equal(defaultFrame, Place(lane, touching - 6), "sustained clear space restores the full centered meter");
+        time += .3f;
+        Check.Equal(defaultFrame, Place(lane, touching - 6), "sustained clear space restores the centered meter");
         Place(lane, touching + 1);
         lane.Begin(viewport, time);
         lane.Arrange(null);
         Check.Equal(defaultFrame, Place(lane, touching - 1), "an absent owner loses its placement preference");
+
+        owner.GrantShield(10, 100);
+        var normal = ReturnOverhead(1, animate: true);
+        Check.True(normal.Distinct().Count() >= 4 && normal[^1] == defaultFrame,
+            "a clear return from the side has visible intermediate positions and ends overhead");
+        Check.True(normal.SequenceEqual(ReturnOverhead(2, animate: true)),
+            "double speed keeps the same visible travel time");
+        Check.True(ReturnOverhead(1, animate: false).All(frame => frame == defaultFrame),
+            "Reduced Effects places the bar directly after the clearance delay");
+
+        Rectangle[] ReturnOverhead(float speed, bool animate)
+        {
+            var layout = new EnemyMeterLayout();
+            time = 0;
+            var start = Place(layout, touching + 1);
+            Check.True(start.Center.X != defaultFrame.Center.X && start.Width == defaultFrame.Width,
+                "a shielded side meter retains its width");
+            var path = new Rectangle[8];
+            for (var i = 0; i <= path.Length; i++)
+            {
+                time = .25f + i * .02f * speed;
+                layout.Begin(viewport, time, speed);
+                layout.Add(owner, center, 0, viewport);
+                layout.Arrange(null, animate);
+                var pair = layout.Meters[0];
+                Check.True(pair.Health.Width == start.Width && pair.Shield.Width == start.Width &&
+                    pair.Health.X == pair.Shield.X && pair.Health.Top - pair.Shield.Bottom == 1,
+                    "health and shield travel as one pair");
+                if (i == 0) continue;
+                path[i - 1] = pair.Health;
+                layout.Begin(viewport, time, speed);
+                layout.Add(owner, center, 0, viewport);
+                layout.Arrange(null, animate);
+                Check.Equal(pair, layout.Meters[0], "a paused glide stays on the same pixel");
+            }
+            return path;
+        }
 
         Rectangle Place(EnemyMeterLayout layout, int neighborY)
         {

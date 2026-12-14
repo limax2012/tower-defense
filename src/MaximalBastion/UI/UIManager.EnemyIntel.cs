@@ -79,7 +79,9 @@ public sealed partial class UIManager
         var position = PresentationFrame.Create(session, 0).EnemyPosition(enemy);
         var radius = EnemyModelArt.BodyRadius(enemy);
         var color = selected is null ? ColorPalette.Paper * .65f : ColorPalette.Gold;
-        DrawFieldBrackets(batch, p, position, radius + 9, color, selected is null ? 4 : 6, 1);
+        var arm = selected is null ? 4 : 6;
+        var reach = MathF.Max(radius + 9, EnemyHudPresentation.MeterWidth(enemy) * .5f + arm + 2);
+        DrawFieldBrackets(batch, p, position, reach, color, arm, 1);
         EnemyInspectionArt.Draw(batch, p, session, enemy, position, radius);
     }
 

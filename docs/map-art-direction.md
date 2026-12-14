@@ -41,7 +41,7 @@ Hostiles use graphite chassis, beveled gray armor, dark recesses, and magenta re
 
 Burn, Slow, Armor Break, and Expose use colored fog over the chassis. Inspecting one unit reveals small marks shared with its Intel rows, including a fractured seam for Armor Break and a split reticle for either Expose source. Stun uses branching Arc-blue discharges and restrained shudder while the feet remain planted. Reduced Effects holds the forks steady. Shielding uses an unbroken outer shell and native repair uses a green bezel.
 
-Each visible enemy has a framed health meter paired with its shield meter when applicable. Nearby bars can shorten or stagger to keep the reactors visible. The pinned unit and its full-width pair draw last. Signal sockets use fins for acceleration, a split clasp for repair, a broad rim for shielding, twin chevrons for suppression, and a broken diamond for disruption. The gem faces stay clear. Inspected support circles have inward ticks at the application radius. Suppressor sends orange wavefronts and Disruptor sends purple diamond pulses into matching tower fault channels. Reduced Effects retains these distinctions.
+Health and shield share a fixed width based on rank and maximum HP. Pairs stagger around their owners to keep reactors visible. The pinned unit and its gold-rimmed pair draw last. Signal sockets use fins for acceleration, a split clasp for repair, a broad rim for shielding, twin chevrons for suppression, and a broken diamond for disruption. The gem faces stay clear. Inspected support circles have inward ticks at the application radius. Suppressor sends orange wavefronts and Disruptor sends purple diamond pulses into matching tower fault channels. Reduced Effects retains these distinctions.
 
 ## Layering and readability
 
