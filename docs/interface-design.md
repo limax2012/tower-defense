@@ -31,7 +31,7 @@ Tower Intel stages selected hardware above its current statistics and actions. A
 | Screen | Default information and primary action | Additional information |
 | --- | --- | --- |
 | Home | Play, Co-op, Load, History, Settings, and Quit where supported | Decorative live defense feeds and a link to What's New |
-| Run setup | Map, difficulty, mode, Start | The rule summary previews hovered options |
+| Run setup | Map, difficulty, mode, Start | The rule summary shows the hovered difficulty or mode in cyan semibold text |
 | Settings | Display, Audio, Gameplay tabs | Switches, volume sliders, and Auto waves delay arrows |
 | Achievements | Name, completion state, progress, short requirement | Medals and Records tabs; independent pages |
 | History | Map, result, difficulty, mode, wave, date | Selectable tower statistics and read-only final layout |

@@ -3159,7 +3159,7 @@ public sealed partial class UIManager
 
         DrawButton(batch, p, _setupConfirmButton, _setupForCoOp ? "HOST" : "START", true, ColorPalette.Gold, primary: true);
         DrawButton(batch, p, _setupBackButton, "BACK", true, ColorPalette.CardOutline);
-        DrawFittedCenteredText(batch, SetupSummary, new Vector2(640, 560), ColorPalette.Paper, .65f, 938);
+        DrawSetupSummary(batch);
     }
 
     private string _loadingTransitionTitle = "LOADING DEFENSE SYSTEMS";

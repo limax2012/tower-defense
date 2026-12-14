@@ -89,23 +89,59 @@ public sealed partial class UIManager
         _ => ""
     };
 
-    internal string SetupSummary
+    internal (string? Name, string Description) SetupSummary
     {
         get
         {
-            if (_difficulties.Count == 0 || _challenges.Count == 0) return "";
+            if (_difficulties.Count == 0 || _challenges.Count == 0) return (null, "");
             var point = _hudPointer.ToPoint();
             var difficulty = _difficulties[_selectedDifficultyIndex];
             var mode = _challenges[_selectedChallengeIndex];
             for (var i = 0; i < _difficulties.Count; i++)
                 if (SetupCardRectangle(1, i, _difficulties.Count).Contains(point))
-                    return $"{_difficulties[i].DisplayName}  ·  {FormatFieldSeparators(_difficulties[i].Description)}";
+                    return (_difficulties[i].DisplayName, FormatFieldSeparators(_difficulties[i].Description));
             var modes = SetupChallenges();
             for (var i = 0; i < modes.Count; i++)
                 if (SetupCardRectangle(2, i, modes.Count).Contains(point))
-                    return $"{modes[i].MenuLabel}  ·  {ModeSummary(modes[i].Id)}";
-            return mode.IsSandbox ? ModeSummary(mode.Id)
-                : $"{FormatFieldSeparators(difficulty.Description)}  ·  {ModeSummary(mode.Id)}";
+                    return (modes[i].MenuLabel, ModeSummary(modes[i].Id));
+            return (null, mode.IsSandbox ? ModeSummary(mode.Id)
+                : $"{FormatFieldSeparators(difficulty.Description)}  ·  {ModeSummary(mode.Id)}");
+        }
+    }
+
+    private void DrawSetupSummary(SpriteBatch batch)
+    {
+        var (name, description) = SetupSummary;
+        var center = new Vector2(640, 560);
+        const float maxWidth = 938;
+        if (name is null)
+        {
+            DrawFittedCenteredText(batch, description, center, ColorPalette.Paper, ControlTextScale, maxWidth);
+            return;
+        }
+
+        var detail = $"  ·  {description}";
+        var label = Measure(_displayFont, name, .70f * _displayRasterScale);
+        var rule = Measure(_font, detail, ControlTextScale);
+        var width = label.Width + rule.Width;
+        var fit = MathF.Min(1, maxWidth / width);
+        var ascent = MathF.Max(label.Ascent, rule.Ascent);
+        var descent = MathF.Max(label.Descent, rule.Descent);
+        var midY = (SetupCardRectangle(2, 0, 1).Bottom + SetupActionTop) * .5f;
+        var at = new Vector2(center.X - width * fit * .5f, midY + (ascent - descent) * fit * .5f);
+        batch.DrawString(_displayFont, name, at, ColorPalette.Cyan, 0, label.Origin, label.Scale * fit, SpriteEffects.None, 0);
+        at.X += label.Width * fit;
+        batch.DrawString(_font, detail, at, ColorPalette.Paper, 0, rule.Origin, rule.Scale * fit, SpriteEffects.None, 0);
+
+        // Both fonts share a baseline. Only the visible lettering counts toward vertical centering.
+        (Vector2 Origin, float Scale, float Width, float Ascent, float Descent) Measure(
+            SpriteFont font, string text, float scale)
+        {
+            scale *= GameConstants.FontDrawScale;
+            var baseline = TextInkExtents(font, "H").Y;
+            var ink = TextInkExtents(font, text);
+            return (new Vector2(0, baseline), scale, font.MeasureString(text).X * scale,
+                (baseline - ink.X) * scale, (ink.Y - baseline) * scale);
         }
     }
 

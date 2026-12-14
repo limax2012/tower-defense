@@ -2210,8 +2210,10 @@ public sealed partial class VisualVerificationGame : Game
         var summary = new Rectangle(170, 545, 940, 31);
         var selected = ui.SetupSummary;
         var initial = RenderPixels(ui, GameState.GameSetup, null);
-        Require(ui.SelectedMapId == "crosswind_basin" && selected.Contains("12 lives") &&
-                selected.Contains("Full arsenal.") && CountColorPixels(initial, summary, ColorPalette.Paper) > 30,
+        Require(ui.SelectedMapId == "crosswind_basin" && selected.Name is null &&
+                selected.Description.Contains("12 lives") && selected.Description.Contains("Full arsenal.") &&
+                CountColorPixels(initial, summary, ColorPalette.Paper) > 30 &&
+                CountColorPixels(initial, summary, ColorPalette.Cyan) == 0,
             "The setup rules stay visible above Start with the pointer over the map.", assertions);
         foreach (var row in new[] { 1, 2 })
         {
@@ -2243,13 +2245,13 @@ public sealed partial class VisualVerificationGame : Game
         var core = UIManager.SetupCardRectangle(2, 1, content.Challenges.Count).Center;
         ui.HandleGameSetup(Pointer(core.X, core.Y, leftPressed: true));
         ui.HandleGameSetup(Pointer(0, 0));
-        Require(ui.SetupSummary.Contains("Six core tower types only.") && ui.SetupSummary.Contains("12 lives"),
+        Require(ui.SetupSummary.Description.Contains("Six core tower types only.") && ui.SetupSummary.Description.Contains("12 lives"),
             "Choosing a mode updates the persistent rules.", assertions);
         ui.PrepareGameSetup(true);
         var coOpModes = content.Challenges.Values.Count(mode => !mode.IsSandbox);
         var gauntlet = UIManager.SetupCardRectangle(2, coOpModes - 1, coOpModes).Center;
         ui.HandleGameSetup(Pointer(gauntlet.X, gauntlet.Y));
-        Require(ui.SetupSummary.Contains("Enemies boost their allies and disrupt your towers."),
+        Require(ui.SetupSummary.Description.Contains("Enemies boost their allies and disrupt your towers."),
             "The host setup previews the last supported mode.", assertions);
         scenes.Add(Capture("00e-setup-host-summary.png", ui, GameState.GameSetup, null));
 
@@ -2263,9 +2265,16 @@ public sealed partial class VisualVerificationGame : Game
                 Require((CountColorPixels(initial, check, ColorPalette.Cyan) > 0) == committed,
                     $"Only a committed choice gets a check at {options[i].Id}.", assertions);
                 ui.HandleGameSetup(Pointer(card.Center.X, card.Center.Y));
-                Require(ui.SetupSummary.Contains(options[i].Description) && ui.TooltipBounds is null &&
-                        font.MeasureString(ui.SetupSummary).X * GameConstants.FontDrawScale * .65f < summary.Width,
-                    $"Hovering {options[i].Id} previews the rule in the fixed summary band.", assertions);
+                var (name, description) = ui.SetupSummary;
+                var preview = RenderPixels(ui, GameState.GameSetup, null);
+                var nameWidth = display.MeasureString(name ?? "").X * UiTypography.DisplayRasterScale * .70f;
+                var detailWidth = font.MeasureString($"  ·  {description}").X * .65f;
+                Require((nameWidth + detailWidth) * GameConstants.FontDrawScale < summary.Width,
+                    $"The {options[i].Id} preview fits the summary band at full size.", assertions);
+                Require(!string.IsNullOrEmpty(name) && description.Contains(options[i].Description) &&
+                        ui.TooltipBounds is null && CountColorPixels(preview, summary, ColorPalette.Cyan) > 20 &&
+                        CountColorPixels(preview, summary, ColorPalette.Paper) > 30,
+                    $"Hovering {options[i].Id} emphasizes the name in cyan and keeps the rule in white.", assertions);
                 scenes.Add(Capture($"00e-setup-summary-{options[i].Id}.png", ui, GameState.GameSetup, null));
             }
         }
