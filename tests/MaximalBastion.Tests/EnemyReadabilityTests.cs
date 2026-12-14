@@ -24,6 +24,7 @@ internal static class EnemyReadabilityTests
         CrowdedInspection(content);
         CrowdedMeters(content);
         MeterStability(content);
+        MeterOwnership(content);
         DebuffAuraComposition(content);
         VitalViewportBounds(content);
         SourceColoredExpose(content);
@@ -434,7 +435,7 @@ internal static class EnemyReadabilityTests
 
         void Arrange(EnemyInstance? selected)
         {
-            layout.Begin(viewport);
+            layout.Begin(viewport, 0);
             for (var index = 0; index < positions.Length; index++)
                 layout.Add(session.Enemies[index], positions[index], 0, viewport);
             layout.Arrange(selected);
@@ -451,6 +452,7 @@ internal static class EnemyReadabilityTests
         var viewport = new Rectangle(0, GameConstants.TopBarHeight, GameConstants.MapWidth,
             GameConstants.LogicalHeight - GameConstants.TopBarHeight);
         var lane = new EnemyMeterLayout();
+        var time = 0f;
         var center = new Vector2(400, 300);
         var defaultFrame = EnemyHudPresentation.MeterFrames(owner, center, EnemyModelArt.BodyRadius(owner)).Health;
         var touching = defaultFrame.Top - (int)MathF.Ceiling(EnemyModelArt.CoreRadius(neighbor)) - 1;
@@ -460,20 +462,76 @@ internal static class EnemyReadabilityTests
             Check.Equal(side, Place(lane, touching + delta), "small changes in headroom cannot flicker the bar across the hull");
         Check.Equal(defaultFrame, Place(new EnemyMeterLayout(), touching - 1),
             "separate presentation views do not share a previous side");
-        Check.Equal(defaultFrame, Place(lane, touching - 6), "clear space restores the full centered meter");
+        time = .3f;
+        Check.Equal(side, Place(lane, touching + 1), "a sustained obstruction keeps the previous side");
+        for (var i = 1; i <= 6; i++)
+        {
+            time += .02f;
+            Check.Equal(side, Place(lane, touching - 6), "brief openings do not move the meter back and forth");
+        }
+        for (var i = 0; i < 30; i++)
+            Check.Equal(side, Place(lane, touching - 6), "redrawing a paused scene cannot expire the hold");
+        time += .12f;
+        Check.Equal(defaultFrame, Place(lane, touching - 6), "sustained clear space restores the full centered meter");
         Place(lane, touching + 1);
-        lane.Begin(viewport);
+        lane.Begin(viewport, time);
         lane.Arrange(null);
         Check.Equal(defaultFrame, Place(lane, touching - 1), "an absent owner loses its placement preference");
 
         Rectangle Place(EnemyMeterLayout layout, int neighborY)
         {
-            layout.Begin(viewport);
+            layout.Begin(viewport, time);
             layout.Add(owner, center, 0, viewport);
             layout.Add(neighbor, new Vector2(center.X, neighborY), 0, viewport);
             layout.Arrange(null);
             return layout.Meters[0].Health;
         }
+    }
+
+    private static void MeterOwnership(GameContent content)
+    {
+        var session = new GameSession(content, "foundry_loop", "normal", "sandbox_lab");
+        for (var i = 0; i < 2; i++)
+        {
+            session.SpawnEnemy("t3_brute", 1, 1);
+            session.Enemies[^1].GrantShield(20, 100);
+        }
+        var viewport = new Rectangle(0, GameConstants.TopBarHeight, GameConstants.MapWidth,
+            GameConstants.LogicalHeight - GameConstants.TopBarHeight);
+        var layout = new EnemyMeterLayout();
+        var offsets = new Dictionary<EnemyInstance, Point>();
+        var checksum = SessionChecksum.Compute(session, 0);
+        for (var frame = 0; frame < 60; frame++)
+        {
+            var center = new Vector2(400 + frame, 300 + frame * .5f);
+            layout.Begin(viewport, frame / 60f);
+            // Identical positions with alternating draw order expose slot exchanges.
+            layout.Add(session.Enemies[frame % 2], center, 0, viewport);
+            layout.Add(session.Enemies[1 - frame % 2], center, 0, viewport);
+            layout.Arrange(null);
+            Check.True(!layout.Meters[0].Bounds.Intersects(layout.Meters[1].Bounds),
+                "held meters never share a slot");
+            foreach (var meter in layout.Meters)
+            {
+                var natural = EnemyHudPresentation.MeterFrames(meter.Owner, center,
+                    EnemyModelArt.BodyRadius(meter.Owner)).Health;
+                var offset = meter.Health.Center - natural.Center;
+                if (frame == 0) offsets.Add(meter.Owner, offset);
+                Check.Equal(offsets[meter.Owner], offset, "each moving enemy keeps its own relative slot");
+                Check.Equal(1, meter.Health.Top - meter.Shield.Bottom, "subpixel motion preserves the shield gap");
+            }
+        }
+        var owner = session.Enemies[0];
+        var blocker = session.Enemies[1];
+        var held = layout.Meters.Single(meter => meter.Owner == owner);
+        layout.Begin(viewport, 1);
+        layout.Add(owner, held.Position, 0, viewport);
+        layout.Add(blocker, held.Health.Center.ToVector2(), 0, viewport);
+        layout.Arrange(null);
+        Check.True(!layout.Meters[0].Bounds.Contains(held.Health.Center) &&
+            !layout.Meters[0].Bounds.Intersects(layout.Meters[1].Bounds),
+            "a reactor entering a held slot forces an immediate safe move");
+        Check.Equal(checksum, SessionChecksum.Compute(session, 0), "meter reservations are local to the renderer");
     }
 
     private static void SelectedInspection(GameContent content)

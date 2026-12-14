@@ -565,7 +565,7 @@ public sealed class GameRenderer
         LastEnemyStrips = Array.Empty<EnemyHudStrip>();
         var bounds = hudBounds ?? new Rectangle(0, GameConstants.TopBarHeight,
             GameConstants.SidebarX, GameConstants.LogicalHeight - GameConstants.TopBarHeight);
-        _enemyMeters.Begin(bounds);
+        _enemyMeters.Begin(bounds, presentation.TimeSeconds);
         if (HideEnemyHud) return;
         foreach (var enemy in session.Enemies)
         {

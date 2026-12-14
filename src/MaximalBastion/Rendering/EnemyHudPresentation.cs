@@ -54,7 +54,7 @@ internal static class EnemyHudPresentation
             enemy.Shield > 0 ? 6.5f : 2, 2, viewport);
         var left = (int)MathF.Round(healthCenter.X - width * .5f);
         var health = new Rectangle(left, (int)MathF.Round(healthCenter.Y - 2), width, 4);
-        var shield = new Rectangle(left, (int)MathF.Round(healthCenter.Y - 6.5f), width, 3);
+        var shield = new Rectangle(left, health.Top - 4, width, 3);
         return (health, shield);
     }
 }
@@ -67,28 +67,31 @@ internal readonly record struct EnemyMeter(EnemyInstance Owner, Vector2 Position
 /// <summary>Reserves reactor space and places health and shield as one screen-facing unit.</summary>
 internal sealed class EnemyMeterLayout
 {
+    private const float RecenterDelaySeconds = .20f;
+    private const int MinimumWidth = 14;
+    private readonly record struct Slot(int OffsetX, int OffsetY, int Width, bool Pinned, float RecenterAfter);
+
     private readonly List<EnemyMeter> _meters = [];
     private readonly List<int> _widths = [];
     private readonly List<Rectangle> _reserved = [];
-    private readonly Dictionary<EnemyInstance, int> _priorSides = [];
+    private Dictionary<EnemyInstance, Slot> _previous = [];
+    private Dictionary<EnemyInstance, Slot> _current = [];
+    private float _time;
     private Rectangle _field;
 
     internal IReadOnlyList<EnemyMeter> Meters => _meters;
 
-    internal void Begin(Rectangle field)
+    internal void Begin(Rectangle field, float timeSeconds)
     {
-        // Cache only side choices from the previous frame, keyed by live instance identity.
-        _priorSides.Clear();
-        foreach (var meter in _meters)
-        {
-            var offset = meter.Health.Center.X - meter.Position.X;
-            if (Math.Abs(offset) > 15) _priorSides[meter.Owner] = Math.Sign(offset);
-        }
+        field.Inflate(-2, -1);
+        (_previous, _current) = (_current, _previous);
+        _current.Clear();
+        if (field != _field || timeSeconds + RecenterDelaySeconds < _time) _previous.Clear();
+        _time = timeSeconds;
+        _field = field;
         _meters.Clear();
         _widths.Clear();
         _reserved.Clear();
-        _field = field;
-        _field.Inflate(-2, -1);
     }
 
     internal void Add(EnemyInstance enemy, Vector2 position, float heading, Rectangle viewport)
@@ -118,12 +121,24 @@ internal sealed class EnemyMeterLayout
                 if (Math.Abs(other.Health.Top - meter.Health.Top) >= 5) continue;
                 var gap = Math.Abs(other.Health.Center.X - meter.Health.Center.X);
                 if (gap * 2 < meter.Health.Width + other.Health.Width + 2)
-                    width = Math.Min(width, Math.Max(14, gap - 2));
+                    width = Math.Min(width, Math.Max(MinimumWidth, gap - 2));
             }
             _widths.Add(width);
+            // The first half of the list contains reactors. The second holds one claim per meter.
+            _reserved.Add(Rectangle.Empty);
         }
         for (var i = 0; i < _meters.Count; i++)
             if (_meters[i].Owner == pinned) Reserve(i, pinned: true);
+
+        // Keep valid owner-relative positions before displaced neighbors look for openings.
+        for (var i = 0; i < _meters.Count; i++)
+        {
+            var meter = _meters[i];
+            if (meter.Owner == pinned || !_previous.TryGetValue(meter.Owner, out var prior) || prior.Pinned)
+                continue;
+            var held = Follow(meter, prior, _widths[i]);
+            if (Fits(held.Bounds)) Claim(i, held);
+        }
         for (var i = 0; i < _meters.Count; i++)
             if (_meters[i].Owner != pinned) Reserve(i, pinned: false);
     }
@@ -131,70 +146,119 @@ internal sealed class EnemyMeterLayout
     private void Reserve(int index, bool pinned)
     {
         var meter = _meters[index];
-        var placed = Place(meter, _widths[index], pinned);
-        _meters[index] = placed;
-        var padded = placed.Bounds;
-        padded.Inflate(1, 1);
-        _reserved.Add(padded);
-    }
-
-    private EnemyMeter Place(EnemyMeter meter, int width, bool pinned)
-    {
+        var width = _widths[index];
         var x = meter.Health.Center.X;
         var y = meter.Health.Top;
-        if (pinned) y = Math.Max(_field.Top + meter.Health.Top - meter.Bounds.Top, y - 6);
+        if (pinned) y = Math.Max(_field.Top + y - meter.Bounds.Top, y - 6);
+
+        var prior = _previous.GetValueOrDefault(meter.Owner);
+        if (prior.Pinned != pinned) prior = default;
+        var claim = _meters.Count + index;
+        var protectedSlot = !_reserved[claim].IsEmpty;
+        _reserved[claim] = Rectangle.Empty;
+        var held = Follow(meter, prior, width);
+        var desired = Move(meter, x, y, width);
+        var recenterAfter = _time + RecenterDelaySeconds;
+        EnemyMeter placed;
+        if (protectedSlot || (prior.Width > 0 && Fits(held.Bounds)))
+        {
+            // A brief opening between moving neighbors must not trigger a round trip.
+            if (held.Health != desired.Health && width >= prior.Width &&
+                Fits(desired.Bounds, prior.OffsetX == 0 ? 0 : 5))
+                recenterAfter = prior.RecenterAfter;
+            placed = _time >= recenterAfter ? desired : held;
+        }
+        else
+        {
+            placed = Place(meter, width, pinned, x, y, prior);
+        }
+        _current[meter.Owner] = new(placed.Health.Center.X - meter.Health.Center.X,
+            placed.Health.Top - meter.Health.Top, placed.Health.Width, pinned, recenterAfter);
+        _meters[index] = placed;
+        Claim(index, placed);
+    }
+
+    private void Claim(int index, EnemyMeter meter)
+    {
+        var padded = meter.Bounds;
+        padded.Inflate(1, 1);
+        _reserved[_meters.Count + index] = padded;
+    }
+
+    private static EnemyMeter Follow(EnemyMeter meter, Slot prior, int width) =>
+        Move(meter, meter.Health.Center.X + prior.OffsetX, meter.Health.Top + prior.OffsetY, Math.Min(prior.Width, width));
+
+    private bool Fits(Rectangle bounds, int padding = 0)
+    {
+        if (!_field.Contains(bounds)) return false;
+        if (padding > 0) bounds.Inflate(padding, padding);
+        foreach (var occupied in _reserved)
+            if (bounds.Intersects(occupied)) return false;
+        return true;
+    }
+
+    private EnemyMeter Place(EnemyMeter meter, int width, bool pinned, int x, int y, Slot prior)
+    {
+        var radius = EnemyModelArt.BodyRadius(meter.Owner);
         var step = meter.Bounds.Height + 1;
         var sideY = (int)MathF.Round(meter.Position.Y) - 2;
-        var preferred = _priorSides.GetValueOrDefault(meter.Owner);
-        // Leave the side column once there is enough clearance to avoid a one-frame reversal.
-        var margin = preferred == 0 ? 0 : 5;
-        if (Fits(x, y, width, out var placed, margin)) return placed;
+        if (prior.Width > 0)
+        {
+            // If the old row is blocked, try a nearby row in the same column before switching sides.
+            var column = x + prior.OffsetX;
+            var previousY = meter.Health.Top + prior.OffsetY;
+            width = Math.Min(width, prior.Width);
+            if (!pinned && width > MinimumWidth && TrySlot(column, previousY, MinimumWidth, out var shorter))
+                return shorter;
+            var limit = radius + 10;
+            for (var delta = 1; delta <= 12; delta++)
+            {
+                if (previousY - delta >= sideY - limit && TrySlot(column, previousY - delta, width, out var nearby) ||
+                    previousY + delta <= sideY + limit && TrySlot(column, previousY + delta, width, out nearby))
+                    return nearby;
+            }
+        }
+        if (TrySlot(x, y, width, out var placed)) return placed;
         if (!pinned && width > 20)
         {
             width = 20;
-            if (Fits(x, y, width, out placed, margin)) return placed;
+            if (TrySlot(x, y, width, out placed)) return placed;
         }
-        var flank = (int)MathF.Round(EnemyModelArt.BodyRadius(meter.Owner) * .78f) + width / 2 + 2;
-        if (preferred != 0)
+        // At an entrance the anchor may already be a full body width inside the map.
+        if (Math.Abs(meter.Position.X - x) > 1)
         {
-            var column = x + preferred * flank;
-            for (var row = 0; row < 3; row++)
-                if (Fits(column, sideY - row * step, width, out placed) ||
-                    row > 0 && Fits(column, sideY + row * step, width, out placed)) return placed;
-            if (Fits(x, y, width, out placed)) return placed;
+            for (var row = 1; row <= 5; row++)
+                if (TrySlot(x, y + row * step, width, out placed) || TrySlot(x, y - row * step, width, out placed))
+                    return placed;
         }
+        var flank = (int)MathF.Round(radius * .78f) + width / 2 + 2;
         // A vertical queue can put the next unit's reactor directly behind the bar.
         for (var row = 0; row < 5; row++)
         {
-            if (Fits(x, y - (row + 1) * step, width, out placed)) return placed;
+            if (TrySlot(x, y - (row + 1) * step, width, out placed)) return placed;
             for (var side = 1; side >= -1; side -= 2)
-                if (Fits(x + side * flank, sideY - row * step, width, out placed) ||
-                    row > 0 && Fits(x + side * flank, sideY + row * step, width, out placed)) return placed;
+                if (TrySlot(x + side * flank, sideY - row * step, width, out placed) ||
+                    row > 0 && TrySlot(x + side * flank, sideY + row * step, width, out placed)) return placed;
         }
         // A large stationary stack may also fill the first pair of side columns.
         for (var row = 0; row < 6; row++)
         {
-            var below = sideY + (int)EnemyModelArt.BodyRadius(meter.Owner) + 4;
-            if (Fits(x, below + row * step, width, out placed)) return placed;
+            var below = sideY + (int)radius + 4;
+            if (TrySlot(x, below + row * step, width, out placed)) return placed;
             for (var side = 1; side >= -1; side -= 2)
             {
                 var column = x + side * (flank + width + 2);
-                if (Fits(column, sideY - row * step, width, out placed) ||
-                    row > 0 && Fits(column, sideY + row * step, width, out placed)) return placed;
+                if (TrySlot(column, sideY - row * step, width, out placed) ||
+                    row > 0 && TrySlot(column, sideY + row * step, width, out placed)) return placed;
             }
         }
         // Keep a visible local frame even if a clipped viewport has no available slots.
         return Move(meter, x, y, width);
 
-        bool Fits(int center, int top, int size, out EnemyMeter candidate, int padding = 0)
+        bool TrySlot(int center, int top, int size, out EnemyMeter candidate)
         {
             candidate = Move(meter, center, top, size);
-            var bounds = candidate.Bounds;
-            if (!_field.Contains(bounds)) return false;
-            if (padding > 0) bounds.Inflate(padding, padding);
-            foreach (var occupied in _reserved)
-                if (bounds.Intersects(occupied)) return false;
-            return true;
+            return Fits(candidate.Bounds);
         }
     }
 
