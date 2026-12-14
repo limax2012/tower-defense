@@ -103,7 +103,7 @@ public sealed class GameRenderer
     {
         var time = ReducedEffects ? 0 : session.Statistics.SimulatedSeconds;
         var building = session.PlacementTowerId is not null || session.TacticalPlacement == TacticalPlacementKind.ChargeForge;
-        MapEnvironmentRenderer.Ground(batch, p, session.Map.Definition, time, building, session.SelectedTower?.Position);
+        MapEnvironmentRenderer.Ground(batch, p, session.Map.Definition, time);
         if (session.Map.Definition.PathVisual.Style == "trail")
             RainlineDistrictArt.Weather(batch, p, time);
         foreach (var region in session.Map.BuildableRegions)
