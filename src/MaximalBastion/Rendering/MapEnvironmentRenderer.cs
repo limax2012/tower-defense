@@ -536,11 +536,13 @@ public static class MapEnvironmentRenderer
         }
         else
         {
+            var spacing = MathF.Round(radius * .62f);
+            var bottom = center.Y + radius;
             for (var i = -1; i <= 1; i++)
             {
+                var x = center.X + i * spacing;
                 var height = style == "trail" ? radius * (i == 0 ? 1.8f : 1.2f) : radius * 1.6f;
-                p.FillRect(b, new Rectangle((int)(center.X + i * radius * .62f - 2), (int)(center.Y + radius - height),
-                    style == "trail" ? 5 : 3, (int)height), c.Accent);
+                p.Line(b, new Vector2(x, bottom - height), new Vector2(x, bottom), c.Accent, style == "trail" ? 5 : 3);
             }
             if (style != "trail") p.Line(b, center - new Vector2(radius, 0), center + new Vector2(radius, 0), c.Ground, 3);
         }
