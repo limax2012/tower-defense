@@ -8,8 +8,9 @@ namespace MaximalBastion.Rendering;
 public static class PowerNodeArt
 {
     public static void DrawDevice(SpriteBatch b, PrimitiveRenderer p, Vector2 position,
-        Color color, float scale = 1, bool glow = true)
+        PowerNodeData node, float scale = 1, bool glow = true)
     {
+        var color = Color.Lerp(node.NodeColor, ColorPalette.Paper, .22f);
         Vector2 At(float x, float y) => position + new Vector2(x, y) * scale;
         void Rail(float x1, float y1, float x2, float y2, Color tint, float width) =>
             p.Line(b, At(x1, y1), At(x2, y2), tint, width * scale);
@@ -24,12 +25,28 @@ public static class PowerNodeArt
             for (var row = -1; row <= 1; row += 2)
                 p.Circle(b, At(sign * 7, row * 5), .9f * scale, ColorPalette.Muted);
         }
-        for (var i = -1; i <= 1; i++)
+        if (node.AttackSpeedBonus > 0)
         {
-            Rail(i * 4, -4, i * 4, 4, ColorPalette.Metal, 3);
-            Rail(i * 4, -3, i * 4, 3, color, 1.5f);
+            for (var i = -1; i <= 1; i++)
+                Rail(i * 4 - 1.5f, 3.5f, i * 4 + 1.5f, -3.5f, color, 2);
         }
-        Rail(-2, 0, 2, 0, ColorPalette.Paper, 1);
+        else if (node.RangeBonus > 0)
+        {
+            p.Ring(b, position, 4 * scale, color, Math.Max(1, (int)(scale * 1.6f)));
+            Rail(-6, 0, -3, 0, color, 2);
+            Rail(3, 0, 6, 0, color, 2);
+        }
+        else if (node.DamageBonus > 0)
+        {
+            p.DrawPolygonOutline(b, position, 4.5f * scale, 4, false, color, 0, 2 * scale);
+        }
+        else
+        {
+            Rail(-6, 0, 5, 0, color, 2);
+            Rail(1, -3.5f, 5, 0, color, 2);
+            Rail(1, 3.5f, 5, 0, color, 2);
+        }
+        p.Circle(b, position, 1.35f * scale, ColorPalette.Paper);
     }
 
     public static void DrawCouplers(SpriteBatch b, PrimitiveRenderer p, Vector2 position,

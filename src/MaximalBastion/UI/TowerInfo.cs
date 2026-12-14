@@ -56,6 +56,17 @@ public static class TowerInfo
     public static string ComparisonStatLabelText(TowerStatDisplay stat) =>
         stat.Label == "SPEED" ? "PROJ SPEED" : stat.Label;
 
+    public static IReadOnlyList<TowerStatDisplay> PlacementStats(GameSession session, TowerDefinition definition)
+    {
+        var level = definition.Levels[0];
+        if (session.PlacementTowerId != definition.Id || session.ValidPlacementPosition is not { } position ||
+            definition.Behavior.Equals("aura", StringComparison.OrdinalIgnoreCase))
+            return ComparisonStats(definition, level);
+
+        return ComparisonStats(definition, level, supportBuff: session.PlacementSupport(position),
+            powerBuff: session.Map.GetPowerBuff(position), compareBase: true);
+    }
+
     public static IReadOnlyList<TowerStatDisplay> ComparisonStats(
         TowerDefinition definition,
         TowerLevelDefinition current,
@@ -64,7 +75,8 @@ public static class TowerInfo
         MapPowerBuff powerBuff = default,
         TowerProtocolDefinition? activeProtocol = null,
         float signalDamageMultiplier = 1f,
-        float signalRateMultiplier = 1f)
+        float signalRateMultiplier = 1f,
+        bool compareBase = false)
     {
         var authored = definition.Levels.Concat(definition.Specializations.Select(choice => choice.Level)).ToArray();
         var starting = definition.Levels.FirstOrDefault() ?? current;
@@ -89,9 +101,9 @@ public static class TowerInfo
             return OrderedStats();
         }
 
-        Add("DAMAGE", starting.Damage, current.Damage * damageMultiplier, shown.Damage * damageMultiplier, "0.#");
-        Add("RATE", starting.AttacksPerSecond, current.AttacksPerSecond * rateMultiplier, shown.AttacksPerSecond * rateMultiplier, "0.##", "/s");
-        Add("RANGE", starting.Range, current.Range * rangeMultiplier, shown.Range * rangeMultiplier, "0");
+        Add("DAMAGE", starting.Damage, current.Damage * (compareBase ? 1f : damageMultiplier), shown.Damage * damageMultiplier, "0.#");
+        Add("RATE", starting.AttacksPerSecond, current.AttacksPerSecond * (compareBase ? 1f : rateMultiplier), shown.AttacksPerSecond * rateMultiplier, "0.##", "/s");
+        Add("RANGE", starting.Range, current.Range * (compareBase ? 1f : rangeMultiplier), shown.Range * rangeMultiplier, "0");
         AddPotential("SPEED", level => level.ProjectileSpeed, current.ProjectileSpeed, shown.ProjectileSpeed, "0");
         AddPotential("SHOTS", level => level.PelletCount > 1 ? level.PelletCount : 0, current.PelletCount > 1 ? current.PelletCount : 0, shown.PelletCount > 1 ? shown.PelletCount : 0, "0");
         AddPotential("SPREAD", level => level.PelletSpreadDegrees, current.PelletSpreadDegrees, shown.PelletSpreadDegrees, "0.#", "deg");
@@ -102,10 +114,10 @@ public static class TowerInfo
         AddPotential("SLOW", level => level.SlowPercent, EnemyInstance.EffectiveSlowFraction(current.SlowPercent),
             EnemyInstance.EffectiveSlowFraction(shown.SlowPercent), "P0");
         AddPotential("SLOW TIME", level => level.SlowDuration, current.SlowDuration, shown.SlowDuration, "0.#", "s");
-        AddPotential("BURN", level => level.BurnDamagePerSecond, current.BurnDamagePerSecond * damageMultiplier,
+        AddPotential("BURN", level => level.BurnDamagePerSecond, current.BurnDamagePerSecond * (compareBase ? 1f : damageMultiplier),
             shown.BurnDamagePerSecond * damageMultiplier, "0.#", "/s");
         AddPotential("BURN TIME", level => level.BurnDuration, current.BurnDuration, shown.BurnDuration, "0.#", "s");
-        AddPotential("PIERCE", level => level.ArmorPierce, current.ArmorPierce + powerBuff.ArmorPierceBonus + protocolPierce,
+        AddPotential("PIERCE", level => level.ArmorPierce, current.ArmorPierce + (compareBase ? 0 : powerBuff.ArmorPierceBonus + protocolPierce),
             shown.ArmorPierce + powerBuff.ArmorPierceBonus + protocolPierce, "0.#");
         AddPotential("BREAK", level => level.ArmorReduction, current.ArmorReduction, shown.ArmorReduction, "0.#");
         AddPotential("BREAK TIME", level => level.ArmorReductionDuration, current.ArmorReductionDuration, shown.ArmorReductionDuration, "0.#", "s");
@@ -139,7 +151,8 @@ public static class TowerInfo
         void AddPotential(string label, Func<TowerLevelDefinition, float> potential, float before, float after,
             string format, string suffix = "", bool prefixSuffix = false, float? startingValue = null)
         {
-            if (authored.All(level => MathF.Abs(potential(level)) < 0.001f)) return;
+            if (authored.All(level => MathF.Abs(potential(level)) < 0.001f) &&
+                !(label == "PIERCE" && (before > 0 || after > 0))) return;
             Add(label, startingValue ?? potential(starting), before, after, format, suffix, prefixSuffix);
         }
 

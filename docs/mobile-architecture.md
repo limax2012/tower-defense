@@ -33,9 +33,11 @@ This is a hybrid Flutter application. It ships the WebAssembly runtime and a Web
 
 ## Phone interaction
 
-The full map fits on screen. Pinch to zoom, drag to pan, and use Fit whole map to reset the camera. Rotate to landscape for a wider field. Portrait uses a bottom tower dock; landscape uses a side dock. The dock adapts to available width and text scale.
+The home screen uses the prism app icon and the bundled Oxanium font. The arena picker traces the map's authored path using its district accent.
 
-- Tower choices show their icon and, when credits are required, their price. Tap an icon then tap the map, or drag an icon onto the map. A placement preview shows range and the shared rules determine validity. Place here commits the purchase.
+The full map fits on screen. Pinch to zoom, drag to pan, and use Fit whole map to reset the camera. Rotate to landscape for a wider field. The tower dock sits below the map in portrait and beside it in landscape. The dock sizes rows to fit the roster when space permits. Short screens and enlarged text can scroll the roster independently of the wave action.
+
+- Tower choices show their icon and, when credits are required, their price. Tap an icon then tap the map, or drag an icon onto the map. The placement panel shows changed stats for the snapped pad. Node and Beacon bonuses use the same calculation as the range preview. Place here commits the purchase.
 - Tapping a placed tower opens its upgrade, targeting and Protocol actions. Crowded tower selections offer a chooser. Exact live stats, buffs, lifetime contribution and selling are in Details.
 - Upgrade previews show before/after values from C# and the price when credits are required. The player confirms the chosen branch separately. When Apex is the sole upgrade, tapping it opens its preview directly.
 - Wave intel, saves, settings, history and career use scrollable screens with readable text. Opening these screens during play pauses the defense and returns it to its prior running state when closed.

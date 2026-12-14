@@ -29,27 +29,14 @@ public sealed class UserSettings
             AutoStartDelaySeconds = AutoStartDelayPresets.MinBy(delay => Math.Abs(delay - AutoStartDelaySeconds));
     }
 
-    public void CycleAutoStart()
+    public void CycleAutoStart(int direction = 1)
     {
-        if (!AutoStartWaves)
-        {
-            AutoStartWaves = true;
-            AutoStartDelaySeconds = AutoStartDelayPresets[0];
-            return;
-        }
-
-        var current = Array.IndexOf(AutoStartDelayPresets, AutoStartDelaySeconds);
-        if (current < 0)
-        {
-            Normalize();
-            current = Array.IndexOf(AutoStartDelayPresets, AutoStartDelaySeconds);
-        }
-        if (current >= AutoStartDelayPresets.Length - 1)
-        {
-            AutoStartWaves = false;
-            return;
-        }
-        AutoStartDelaySeconds = AutoStartDelayPresets[current + 1];
+        if (!AutoStartDelayPresets.Contains(AutoStartDelaySeconds)) Normalize();
+        var choices = AutoStartDelayPresets.Length + 1;
+        var current = AutoStartWaves ? Array.IndexOf(AutoStartDelayPresets, AutoStartDelaySeconds) + 1 : 0;
+        var next = (current + Math.Sign(direction) + choices) % choices;
+        AutoStartWaves = next > 0;
+        if (AutoStartWaves) AutoStartDelaySeconds = AutoStartDelayPresets[next - 1];
     }
 
     public bool CaptureWindowedClientSize(int width, int height)

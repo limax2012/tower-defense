@@ -72,7 +72,8 @@ public static partial class NightGridArt
             center + new Vector2(0, r * .84f), ColorPalette.Ink * opacity, 2);
         p.Line(b, center - new Vector2(0, r * .80f), center - new Vector2(0, r), metal, 3);
         if (apex) DrawApexSocket(b, p, center, r, accent, time, opacity, lights, groundEffects);
-        DrawTierIndicators(b, p, center, r, level, accent, opacity, lights && groundEffects);
+        if (id != "pulse_plate")
+            DrawTierIndicators(b, p, center, r, level, accent, opacity, lights && groundEffects);
 
         // Rotating armor and weapons occlude the mounting plate's tier lights.
         for (var side = -1; side <= 1; side += 2)
@@ -89,7 +90,12 @@ public static partial class NightGridArt
                 p.DrawPolygon(b, center, r * .8f, 4, false, metal, MathHelper.PiOver4);
                 p.DrawPolygon(b, center, r * .56f, 4, false, accent, MathHelper.PiOver4);
                 p.DrawPolygon(b, center, r * .39f, 4, false, dark, MathHelper.PiOver4);
-                p.Line(b, center - new Vector2(r * .3f, 0), center + new Vector2(r * .3f, 0), white, 2);
+                for (var i = 0; i < 2; i++)
+                {
+                    var at = center + new Vector2((i * 2 - 1) * r * .14f, 0);
+                    p.Line(b, at - new Vector2(0, r * .15f), at + new Vector2(0, r * .15f),
+                        i < level ? white : metal, MathF.Max(1.5f, r * .15f));
+                }
                 break;
             case "charge_forge":
                 for (var i = -1; i <= 1; i++)

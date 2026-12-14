@@ -124,7 +124,7 @@ internal static class MobileControllerTests
             var forgeIntel = State().GetProperty("generator");
             var forgeStorage = forgeIntel.GetProperty("stats")[1];
             var forgeUpgradeStats = forgeIntel.GetProperty("upgrade").GetProperty("stats");
-            Assert(forgeStorage.GetProperty("label").GetString() == "STORAGE" &&
+            Assert(forgeStorage.GetProperty("label").GetString() == "CAPACITY" &&
                    forgeStorage.GetProperty("value").GetString() == "3" &&
                    forgeUpgradeStats[1].GetProperty("previousValue").GetString() == "3" &&
                    forgeUpgradeStats[1].GetProperty("value").GetString() == "4" &&

@@ -31,14 +31,15 @@ public sealed partial class VisualVerificationGame
                     "The boss breach fixture has all eight active conditions.", assertions);
                 var exposeDetail = EnemyConditionPresentation.Detail(enemy, EnemyCondition.Exposed);
                 Require(exposeDetail.StartsWith("+30% DAMAGE TAKEN", StringComparison.Ordinal) &&
-                        font.MeasureString(exposeDetail).X * .37f * GameConstants.FontDrawScale <= 134,
+                        font.MeasureString(exposeDetail).X * UIManager.EnemyConditionRow(0, 7).Scale * GameConstants.FontDrawScale <= 134,
                     "Expose names the incoming damage increase and fits its complete timer in the 134px condition column.", assertions);
             }
             var detail = EnemyInfo.Breach(enemy);
-            Require(font.MeasureString(detail.Summary).X * .46f * GameConstants.FontDrawScale <= 274 &&
-                    576 + font.MeasureString(detail.Summary).Y * .46f * GameConstants.FontDrawScale < 595,
+            Require(font.MeasureString(detail.Summary).X * .55f * GameConstants.FontDrawScale <= 156 &&
+                    574 + font.MeasureString(detail.Summary).Y * .55f * GameConstants.FontDrawScale < 595,
                 $"{rank}: the complete breach warning fits its dedicated row above the condition divider.", assertions);
-            Require(683 + font.LineSpacing * .37f * GameConstants.FontDrawScale < 712,
+            var last = UIManager.EnemyConditionRow(6, 7);
+            Require(last.DetailY + font.LineSpacing * last.Scale * GameConstants.FontDrawScale < 712,
                 "The last condition detail stays inside the enemy Intel card.", assertions);
             var ui = new UIManager(font, display);
             ConfigureUi(ui, content);
@@ -88,13 +89,13 @@ public sealed partial class VisualVerificationGame
         for (var index = 0; index < count; index++)
         {
             var conditionDetail = EnemyConditionPresentation.Detail(enemy, active[index]);
-            Require(font.MeasureString(conditionDetail).X * .37f * GameConstants.FontDrawScale <= 134,
+            var (x, y, scale, detailY) = UIManager.EnemyConditionRow(index, count);
+            var width = font.MeasureString(conditionDetail).X * GameConstants.FontDrawScale;
+            Require(Math.Min(scale, 134 / width) >= .45f && detailY + 10 < 700,
                 $"{label}: the complete {EnemyConditionPresentation.Name(active[index])} detail fits its condition column.", assertions);
             if (active[index] != EnemyCondition.Acceleration) continue;
-            var x = 980 + index % 2 * 140;
-            var y = 604 + index / 2 * 23;
-            var heading = new Rectangle(x, y - 2, 134, 12);
-            var detail = new Rectangle(x, y + 10, 134, 12);
+            var heading = new Rectangle(x + 16, y, 118, detailY - y);
+            var detail = new Rectangle(x, detailY, 134, 12);
             Require(CountColorPixels(pixels, heading, ColorPalette.AccelerationGem) > 4 &&
                     CountColorPixels(pixels, detail, ColorPalette.Paper) > 4 &&
                     ColorPalette.ContrastRatio(ColorPalette.AccelerationGem, ColorPalette.PanelAlt) >= 4.5f,

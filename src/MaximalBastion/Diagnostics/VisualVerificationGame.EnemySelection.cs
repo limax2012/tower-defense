@@ -1,6 +1,7 @@
 using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Effects;
+using MaximalBastion.Enemies;
 using MaximalBastion.Multiplayer;
 using MaximalBastion.Rendering;
 using MaximalBastion.UI;
@@ -50,6 +51,31 @@ public sealed partial class VisualVerificationGame
         Click(Pointer(1100, 600) with { RightPressed = true });
         Require(ui.SelectedEnemyIntelTarget(session) is null,
             "Right click releases pinned Intel while the pointer is in the sidebar.", assertions);
+
+        session.SpawnEnemy("t4_aegis", 1, 1, signalRole: EnemySignalRole.Bulwark);
+        var carrier = session.Enemies[^1];
+        carrier.SetSandboxPathDistance(480, session.Map.Path);
+        carrier.ApplyHealthDamage(carrier.MaxHealth * .4f);
+        carrier.ApplyStatus(new StatusApplication { Type = StatusType.ArmorBreak, Magnitude = 4, Duration = 5 });
+        carrier.ApplyStatus(new StatusApplication { Type = StatusType.Exposed, Magnitude = .3f, Duration = 5 });
+        foreach (var offset in new[] { -39, -20, 19, 38 })
+        {
+            session.SpawnEnemy("t3_brute", 1, 1);
+            session.Enemies[^1].SetSandboxPathDistance(480 + offset, session.Map.Path);
+        }
+        position = PresentationFrame.Create(session, 0).EnemyPosition(enemy);
+        checksum = SessionChecksum.Compute(session, 0);
+        Click(Pointer(position.X, position.Y, true));
+        Require(ui.SelectedEnemyIntelTarget(session) == enemy, "The nearest unit receives the first click.", assertions);
+        Click(Pointer(position.X, position.Y, true));
+        using (var rendered = RenderScene(ui, GameState.Playing, session))
+        using (var native = DownsampleEnemyLaneScene(rendered))
+            scenes.Add(SaveTierScene(native, "enemy-intel-crowd.png"));
+        var pair = _renderer.LastEnemyMeters.Single(meter => meter.Owner == carrier);
+        Require(ui.SelectedEnemyIntelTarget(session) == carrier && !pair.Shield.IsEmpty &&
+                _renderer.LastEnemyMeters.All(other => other.Owner == carrier || !other.Bounds.Intersects(pair.Bounds)) &&
+                checksum == SessionChecksum.Compute(session, 0),
+            "Cycling to the shielded carrier keeps its paired bars clear of overlapping neighbors.", assertions);
 
         void Click(InputSnapshot input)
         {

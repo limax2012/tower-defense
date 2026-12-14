@@ -1485,6 +1485,11 @@ internal static class Program
         Check.Equal(10, settings.AutoStartDelaySeconds, "auto-start preserves the full planning-break option");
         ui.HandleSettingsInput(WorldInput(new Vector2(640, 269)) with { LeftPressed = true });
         Check.True(!settings.AutoStartWaves, "auto-start cadence cycle returns to off");
+        ui.HandleSettingsInput(WorldInput(new Vector2(790, 269)) with { LeftPressed = true });
+        Check.True(settings.AutoStartWaves && settings.AutoStartDelaySeconds == 10,
+            "the previous cadence arrow wraps from off to the longest delay");
+        ui.HandleSettingsInput(WorldInput(new Vector2(894, 269)) with { LeftPressed = true });
+        Check.True(!settings.AutoStartWaves, "the next cadence arrow wraps back to off");
         Check.Equal(5, ui.SelectedSettingsIndex, "clicked auto-start control remains identifiable");
         Check.Equal(UiAction.ApplySettings,
             ui.HandleSettingsInput(WorldInput(new Vector2(640, 339)) with { LeftPressed = true }),
@@ -1492,6 +1497,13 @@ internal static class Program
         Check.True(settings.ShowHotkeyBadges, "hotkey badges can be shown without changing shortcuts");
         Check.Equal(6, ui.SelectedSettingsIndex, "clicked hotkey badge control remains identifiable");
         ui.HandleSettingsInput(WorldInput(UIManager.SettingsCategoryBounds(1).Center.ToVector2()) with { LeftPressed = true });
+        var initialMusic = settings.MusicVolume;
+        foreach (var point in new[] { new Vector2(370, 339), new Vector2(902, 339), new Vector2(700, 316) })
+        {
+            Check.Equal(UiAction.None, ui.HandleSettingsInput(WorldInput(point) with { LeftPressed = true, LeftDown = true }),
+                "the label and margins do not start a drag");
+            Check.Nearly(initialMusic, settings.MusicVolume, "clicks outside the slider preserve the volume");
+        }
         Check.Equal(UiAction.PreviewSettings,
             ui.HandleSettingsInput(WorldInput(new Vector2(700, 339)) with { LeftPressed = true, LeftDown = true }),
             "pressing the music slider previews its value immediately");
@@ -1505,6 +1517,10 @@ internal static class Program
             ui.HandleSettingsInput(WorldInput(new Vector2(840, 339)) with { LeftReleased = true }),
             "releasing the music slider commits its value");
         Check.Nearly(1, settings.MusicVolume, "music slider reaches full volume without wrapping");
+        ui.HandleSettingsInput(WorldInput(new Vector2(560, 339)) with { LeftPressed = true, LeftDown = true });
+        Check.Nearly(0, settings.MusicVolume, "pressing the left endpoint mutes the channel");
+        ui.HandleSettingsInput(WorldInput(new Vector2(902, 339)) with { LeftReleased = true });
+        Check.Nearly(1, settings.MusicVolume, "a drag released beyond the rail reaches the far endpoint");
         Check.Equal(UiAction.CloseSettings,
             ui.HandleSettingsInput(WorldInput(Vector2.Zero) with { EscapePressed = true }),
             "escape closes settings safely");
@@ -1758,6 +1774,30 @@ internal static class Program
         Check.Equal("BEACON + AMPLIFIER NODE", TowerInfo.ActiveBoostSources(beaconBuff, nodes), "combined boost sources remain distinct");
         Check.Equal("BEACON", TowerInfo.ActiveBoostSources(beaconBuff, Array.Empty<PowerNodeData>()), "beacon-only source label");
         Check.Equal("DAMAGE 8>9.2", TowerInfo.PowerNodeStatChange(content.Towers["needle_turret"], content.Towers["needle_turret"].Levels[0], session.Map.GetPowerBuff(position)), "node stat delta");
+        session.BeginPlacement("needle_turret");
+        session.HandleWorldInput(WorldInput(position));
+        var needle = content.Towers["needle_turret"];
+        var placement = TowerInfo.PlacementStats(session, needle);
+        Check.Equal("8 -> 9.2", TowerInfo.ComparisonStatValueText(placement.Single(s => s.Label == "DAMAGE")),
+            "the Amplifier preview shows base and effective damage");
+        Check.True(session.TryPlaceTower(needle.Id, position), "place the previewed Needle on the Amplifier");
+        var placed = TowerInfo.ComparisonStats(needle, needle.Levels[0], powerBuff: session.Map.GetPowerBuff(position));
+        Check.True(placement.Select(s => (s.Label, s.Value)).SequenceEqual(placed.Select(s => (s.Label, s.Value))),
+            "placement values and order match purchased Intel");
+
+        var covered = new GameSession(content, "foundry_loop");
+        covered.Economy.AddCredits(500);
+        Check.True(covered.TryPlaceTower("signal_beacon", new Vector2(190, 175)), "place a Beacon near the preview");
+        covered.BeginPlacement(needle.Id);
+        var pad = new Vector2(245, 175);
+        covered.HandleWorldInput(WorldInput(pad));
+        Check.Equal(137.5f, covered.PlacementRange(needle, pad), "preview range includes live Beacon support");
+        var rangeStat = TowerInfo.PlacementStats(covered, needle).Single(s => s.Label == "RANGE");
+        Check.Equal(covered.PlacementRange(needle, pad).ToString("0"), rangeStat.Value, "radius and Intel agree");
+        Check.True(covered.TryPlaceTower(needle.Id, pad), "buy the covered Needle");
+        covered.Update(1f / 60f);
+        Check.Equal(covered.PlacementRange(needle, pad), covered.GetEffectiveRange(covered.SelectedTower!),
+            "preview radius matches effective range after construction");
         Check.Equal("NO COMPATIBLE COMBAT STAT CHANGE", TowerInfo.PowerNodeStatChange(content.Towers["signal_beacon"], content.Towers["signal_beacon"].Levels[0], session.Map.GetPowerBuff(position)), "support compatibility warning");
     }
 
@@ -2484,8 +2524,24 @@ internal static class Program
         Check.Equal(UiAction.ViewField,
             keyboardResults.HandleResultInput(WorldInput(Vector2.Zero) with { EnterPressed = true }, false),
             "a later result screen safely resets focus to its primary action");
+        foreach (var won in new[] { false, true })
+        {
+            keyboardResults.PrepareResultScreen();
+            var key = WorldInput(Vector2.Zero);
+            keyboardResults.HandleResultInput(key with { NavigateLeftPressed = true }, won);
+            keyboardResults.HandleResultInput(key with { EnterPressed = true }, won);
+            Check.True(keyboardResults.ResultDetailsVisible, "results keyboard navigation reaches Statistics");
+            Check.Equal(UiAction.None, keyboardResults.HandleResultInput(key with { EscapePressed = true }, won),
+                "Escape leaves Statistics without exiting results");
+            Check.True(!keyboardResults.ResultDetailsVisible, "results return to the overview");
+            keyboardResults.HandleResultInput(key with { TabPressed = true }, won);
+            Check.Equal(won ? UiAction.ContinueEndless : UiAction.ViewField,
+                keyboardResults.HandleResultInput(key with { EnterPressed = true }, won),
+                "Tab from Statistics returns to the primary result action");
+        }
         var retryResults = new UIManager(null!);
         retryResults.PrepareResultScreen(20, retryContinuesSolo: true);
+        Check.Equal("RETRY SOLO", retryResults.RetryActionLabel, "co-op retry labels the solo continuation");
         Check.Equal(UiAction.RetryWave,
             retryResults.HandleResultInput(WorldInput(new Vector2(551, 603)) with { LeftPressed = true }, false),
             "a matching autosave enables direct retry from the defeat screen");
@@ -6898,7 +6954,7 @@ internal static class Program
         Check.Equal(TowerStatDirection.Decrease, loaderPreview.Single(stat => stat.Label == "AREA").Direction,
             "upgrade comparison exposes reduced splash area instead of hiding it in prose");
         var forgeLevels = content.Tactics.Generator.Levels;
-        var weakerForge = TacticalInfo.ForgeStats(forgeLevels[1], built: true, preview: forgeLevels[0]);
+        var weakerForge = TacticalInfo.ForgeStats(forgeLevels[1], preview: forgeLevels[0]);
         Check.True(weakerForge.All(stat => stat.Direction == TowerStatDirection.Decrease),
             "longer Forge production time, fewer storage slots, and weaker plates are all red comparisons");
         Check.Equal($"{forgeLevels[1].ProductionSeconds:0.#}s -> {forgeLevels[0].ProductionSeconds:0.#}s",
@@ -7432,6 +7488,11 @@ internal static class Program
             Check.Equal(UiAction.None,
                 slotUi.HandleSaveSlots(WorldInput(new Vector2(845, 543)) with { LeftPressed = true }),
                 "first delete click arms confirmation");
+            Check.Equal(UiAction.None, slotUi.HandleSaveSlots(WorldInput(Vector2.Zero) with { EnterPressed = true }),
+                "Enter activates Cancel during delete confirmation");
+            Check.Equal(UiAction.None,
+                slotUi.HandleSaveSlots(WorldInput(new Vector2(845, 543)) with { LeftPressed = true }),
+                "a canceled deletion needs a new confirmation");
             Check.Equal(UiAction.DeleteSaveSlot,
                 slotUi.HandleSaveSlots(WorldInput(new Vector2(845, 543)) with { LeftPressed = true }),
                 "second delete click confirms the selected save");
@@ -7801,6 +7862,12 @@ internal static class Program
                 "run details expose the archived final layout when one was captured");
             historyUi.HandleRunHistory(WorldInput(Vector2.Zero) with { EscapePressed = true });
             Check.True(!historyUi.IsRunHistoryDetailOpen, "Escape returns from run details to the history list");
+            historyUi.HandleRunHistory(WorldInput(new Vector2(840, 543)) with { LeftPressed = true });
+            Check.Equal(UiAction.None,
+                historyUi.HandleRunHistory(WorldInput(new Vector2(640, 604)) with { LeftPressed = true }),
+                "Cancel dismisses deletion without closing History");
+            historyUi.HandleRunHistory(WorldInput(Vector2.Zero) with { EnterPressed = true });
+            Check.True(historyUi.IsRunHistoryDetailOpen, "after cancellation Enter opens the selected record");
             Check.True(repository.Delete("run-a"), "individual history entries can be deleted");
             Check.Equal(1, repository.GetEntries().Count, "deleting history leaves unrelated records intact");
 

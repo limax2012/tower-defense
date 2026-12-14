@@ -11,20 +11,20 @@ public static partial class TowerProtocolArt
             "needle_turret" => (18, 1.80f, true, 0f, .18f, .045f),
             "watchtower" => (12, .80f, true, 0f, .27f, .035f),
             "shard_fan" => (18, 1.35f, false, .18f, .15f, .10f),
-            "frost_spire" => (20, .75f, true, .80f, .095f, .075f),
+            "frost_spire" => (10, .75f, true, .80f, .18f, .065f),
             "ember_coil" => (18, .95f, false, .12f, .10f, .11f),
             "breaker_cannon" => (12, .72f, false, 0f, .15f, .12f),
             "arc_relay" => (12, 1.60f, false, 0f, .075f, .055f),
             "siege_mortar" => (14, .68f, false, 0f, .19f, .10f),
             "prism_beam" => (16, 1.10f, true, .10f, .20f, .065f),
-            _ => (12, .95f, false, 0f, .12f, .065f)
+            _ => (8, .95f, false, 0f, .125f, .075f)
         };
         var color = FieldColor(id);
         for (var i = 0; i < count; i++)
         {
             var phase = d.Phase(speed, i * .618034f);
             var a = i * 2.399963f + swirl * (d.Time * .35f + phase);
-            var distance = inward ? MathHelper.Lerp(1.97f, .85f, phase) : MathHelper.Lerp(.85f, 1.97f, phase);
+            var distance = inward ? MathHelper.Lerp(1.66f, .91f, phase) : MathHelper.Lerp(.91f, 1.66f, phase);
             var at = Polar(a, distance);
             var direction = Polar(a + (inward ? MathHelper.Pi : 0), length);
             var intensity = MathF.Sin(phase * MathHelper.Pi) * .88f;
@@ -34,8 +34,9 @@ public static partial class TowerProtocolArt
             switch (id)
             {
                 case "frost_spire":
-                    var frost = Polar(a + MathHelper.PiOver2, .045f);
-                    d.Line(at - frost, at + frost, ColorPalette.Paper, .025f, intensity * .70f);
+                    var frost = Polar(a + MathHelper.PiOver2, .078f);
+                    d.Line(at - direction * .5f, at + frost, ColorPalette.Paper, .045f, intensity);
+                    d.Line(at + frost, at + direction * .5f, hot, .045f, intensity);
                     break;
                 case "prism_beam":
                     // Refraction splits a short incoming ray into two concentrated paths.
@@ -43,9 +44,9 @@ public static partial class TowerProtocolArt
                     d.Line(at, at + refracted, hot, .035f, intensity * .80f);
                     break;
                 case "signal_beacon":
-                    var offset = direction * 1.05f;
-                    d.Line(at - offset - direction * .25f, at - offset + direction * .25f,
-                        ColorPalette.BeaconHighlight, width * .70f, intensity * .65f);
+                    var offset = direction * 1.60f;
+                    d.Line(at - offset - direction * .5f, at - offset + direction * .5f,
+                        ColorPalette.BeaconHighlight, width, intensity);
                     break;
                 case "breaker_cannon":
                 case "siege_mortar":

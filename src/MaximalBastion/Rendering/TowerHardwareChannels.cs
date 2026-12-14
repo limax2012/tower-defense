@@ -300,19 +300,18 @@ internal static class TowerHardwareChannels
                 return;
             }
 
-            var beat = frame.Beat(receiver ? 4.6f : 6.8f);
-            var bright = Color.Lerp(energy, ColorPalette.Paper, receiver ? .06f : .18f);
+            var beat = frame.Beat(4.6f);
+            var bright = Color.Lerp(energy, ColorPalette.Paper, .06f);
             if (glow)
-                frame.Glow((x1 + x2) * .5f, (y1 + y2) * .5f, receiver ? .34f : .50f,
-                    energy, (receiver ? .28f : .43f + beat * .20f) * opacity);
+                frame.Glow((x1 + x2) * .5f, (y1 + y2) * .5f, .34f, energy, .28f * opacity);
             frame.Line(x1, y1, x2, y2, bright * ((.82f + .18f * beat) * opacity), width);
             var start = new Vector2(x1, y1);
             var end = new Vector2(x2, y2);
-            var phase = frame.Phase(receiver ? .70f : 1.7f);
+            var phase = frame.BeaconPhase(receiver: true);
             var first = Vector2.Lerp(start, end, phase * .64f);
             var last = Vector2.Lerp(start, end, phase * .64f + .36f);
             frame.Line(first.X, first.Y, last.X, last.Y,
-                Color.Lerp(energy, ColorPalette.Paper, receiver ? .35f : .80f) * opacity, width * .43f);
+                Color.Lerp(energy, ColorPalette.Paper, .35f) * opacity, width * .43f);
         }
     }
 }

@@ -133,6 +133,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _shopScroll.dispose();
     WidgetsBinding.instance.removeObserver(this);
     engine.removeListener(_refresh);
     if (widget.bridge == null) engine.dispose();
@@ -362,7 +363,15 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
                                 children: [
                                   Expanded(child: _battlefield()),
                                   SizedBox(
-                                    height: _hasSelection ? 224 : 182,
+                                    height: _hasSelection
+                                        ? 224
+                                        : math.min(
+                                            constraints.maxHeight * .38,
+                                            16 +
+                                                _tileHeight * 2 +
+                                                6 +
+                                                (_sandboxFree ? 0 : 60),
+                                          ),
                                     child: _dock(false),
                                   ),
                                 ],
@@ -501,19 +510,20 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(
-                Icons.hexagon_outlined,
-                color: Color(0xffe8b637),
-                size: 58,
+              Image.asset(
+                'web/icons/Icon-192.png',
+                height: 78,
+                excludeFromSemantics: true,
               ),
               const SizedBox(height: 14),
               const Text(
-                'MINIMAL\nBASTION',
+                'MAXIMAL\nBASTION',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: paper,
+                  fontFamily: 'Oxanium',
                   fontSize: 34,
-                  height: 1.05,
+                  height: 1.08,
                   letterSpacing: 4,
                   fontWeight: FontWeight.w600,
                 ),
@@ -542,6 +552,30 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
   Widget _menuButton(String label, IconData icon, VoidCallback action) =>
       _button(label, action, icon: icon);
 
+  Widget _resource(String label, IconData icon, Color color, Object? value) =>
+      Semantics(
+        label: label,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 16),
+            const SizedBox(width: 4),
+            if (_sandboxFree)
+              Icon(
+                Icons.all_inclusive,
+                semanticLabel: 'Unlimited',
+                color: color,
+                size: 18,
+              )
+            else
+              Text(
+                '${value ?? "–"}',
+                style: TextStyle(color: color, fontWeight: FontWeight.w600),
+              ),
+          ],
+        ),
+      );
+
   Widget _hud() {
     final s = engine.state;
     return Container(
@@ -552,28 +586,18 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 6,
         children: [
-          Semantics(
-            label: 'Lives',
-            child: Text(
-              '♥ ${s['isSandbox'] == true ? '∞' : s['lives'] ?? '–'}',
-              style: const TextStyle(
-                color: Color(0xffff899c),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+          _resource(
+            'Lives',
+            Icons.favorite,
+            const Color(0xffff899c),
+            s['lives'],
           ),
-
-          Semantics(
-            label: 'Credits',
-            child: Text(
-              '● ${s['isSandbox'] == true ? '∞' : s['credits'] ?? '–'}',
-              style: const TextStyle(
-                color: Color(0xfff6d679),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+          _resource(
+            'Credits',
+            Icons.monetization_on,
+            const Color(0xfff6d679),
+            s['credits'],
           ),
-
           TextButton(
             style: TextButton.styleFrom(
               foregroundColor: paper,
@@ -751,6 +775,11 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     ],
   );
 
+  final _shopScroll = ScrollController();
+
+  double get _tileHeight =>
+      _sandboxFree ? 50 : 44 + MediaQuery.textScalerOf(context).scale(14);
+
   Widget _dock(bool landscape) => ColoredBox(
     color: paper,
     child: Padding(
@@ -765,22 +794,44 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
               children: [
                 Expanded(
                   child: LayoutBuilder(
-                    builder: (context, bounds) => GridView.count(
-                      crossAxisCount:
-                          (bounds.maxWidth /
-                                  (56 *
-                                      MediaQuery.textScalerOf(context)
-                                          .scale(1)))
-                              .floor()
-                              .clamp(1, 5),
-                      mainAxisSpacing: 6,
-                      crossAxisSpacing: 6,
-                      mainAxisExtent:
-                          42 + MediaQuery.textScalerOf(context).scale(14),
-                      children: objects(engine.catalog['towers'])
-                          .map(_towerButton)
-                          .toList(),
-                    ),
+                    builder: (context, bounds) {
+                      final towers = objects(engine.catalog['towers']);
+                      final columns = ((bounds.maxWidth + 1) / 54)
+                          .floor()
+                          .clamp(1, 5);
+                      final rows = math.max(
+                        1,
+                        (towers.length / columns).ceil(),
+                      );
+                      final spacing = landscape ? 4.0 : 6.0;
+                      final available =
+                          (bounds.maxHeight - (rows - 1) * spacing) / rows;
+                      final minHeight = _sandboxFree
+                          ? 48.0
+                          : math.max(48.0, _tileHeight - 10);
+                      final extent = available.clamp(minHeight, _tileHeight);
+                      final scroll = extent > available + .01;
+                      return Scrollbar(
+                        controller: _shopScroll,
+                        thumbVisibility: scroll,
+                        child: GridView.count(
+                          controller: _shopScroll,
+                          padding: EdgeInsets.only(right: scroll ? 6 : 0),
+                          crossAxisCount: columns,
+                          mainAxisSpacing: spacing,
+                          crossAxisSpacing: 6,
+                          mainAxisExtent: extent,
+                          children: towers
+                              .map(
+                                (tower) => _towerButton(
+                                  tower,
+                                  compact: extent < _tileHeight,
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      );
+                    },
                   ),
                 ),
                 if (!_sandboxFree) ...[
@@ -794,6 +845,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
                         ? () => engine.command('StartWave')
                         : null,
                     primary: true,
+                    dock: true,
                   ),
                 ],
               ],
@@ -809,7 +861,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
   String _towerPriceAndRole(JsonMap tower) =>
       '${tower['purchaseCost']} credits · ${tower['role']}';
 
-  Widget _towerButton(JsonMap tower) {
+  Widget _towerButton(JsonMap tower, {required bool compact}) {
     final available = (engine.state['availableTowers'] as List? ?? []).contains(
       tower['id'],
     );
@@ -823,12 +875,9 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
       child: OutlinedButton(
         style: OutlinedButton.styleFrom(
           padding: const EdgeInsets.all(2),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           minimumSize: const Size(48, 48),
-          side: BorderSide(
-            color: affordable
-                ? const Color(0xffb4c2d2)
-                : const Color(0xffbc4662),
-          ),
+          side: const BorderSide(color: Color(0xffb4c2d2)),
         ),
         onPressed: enabled
             ? () => engine.issue('beginPlacement', {
@@ -843,14 +892,15 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              TowerGlyph(tower: tower, size: 28),
+              TowerGlyph(tower: tower, size: compact ? 23 : 28),
               if (!_sandboxFree)
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    '${tower['purchaseCost']} credits',
+                    '${tower['purchaseCost']}',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
                       color: affordable ? navy : const Color(0xff9f284a),
                     ),
                   ),
@@ -960,7 +1010,10 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
       if (p['kind'] == 'ChargeForge') Text('${forge['purchaseCost']} credits'),
       const SizedBox(height: 8),
       Text(status, style: TextStyle(color: color, fontSize: 14)),
-      if (tower != null && objects(p['nodes']).isNotEmpty)
+      if (valid &&
+          tower != null &&
+          objects(p['nodes']).isNotEmpty &&
+          objects(p['stats']).any((s) => s['previousValue'] != null))
         Text(
           objects(p['nodes']).map((node) => node['displayName']).join(' · '),
         ),
@@ -976,6 +1029,12 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
             : null,
         primary: true,
       ),
+      if (tower != null && valid)
+        StatRows(
+          stats: objects(p['stats'])
+              .where((s) => s['previousValue'] != null)
+              .toList(),
+        ),
       if (tower == null) ...[
         StatRows(stats: objects(p['stats'])),
         if (p['description'] is String) Text(p['description'] as String),
@@ -1273,7 +1332,23 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
               if (value != null) onChanged(value);
             },
           ),
-          if (description != null)
+          if (objects(selected['path']).length > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Row(
+                children: [
+                  CustomPaint(
+                    size: const Size(100, 76),
+                    painter: _ArenaRoute(selected),
+                  ),
+                  if (description != null) ...[
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(description.toString())),
+                  ],
+                ],
+              ),
+            )
+          else if (description != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(description.toString()),
@@ -2139,16 +2214,20 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     String label,
     VoidCallback? onPressed, {
     bool primary = false,
+    bool dock = false,
     IconData? icon,
     IconAlignment iconAlignment = IconAlignment.start,
   }) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
+    padding: EdgeInsets.only(bottom: dock ? 0 : 10),
     child: SizedBox(
       width: double.infinity,
+      height: dock ? 56 : null,
       child: OutlinedButton.icon(
         style: OutlinedButton.styleFrom(
           minimumSize: Size(48, primary ? 56 : 48),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: dock
+              ? const EdgeInsets.all(5)
+              : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           backgroundColor: actionSurface,
           foregroundColor: paper,
           disabledBackgroundColor: actionSurface,
@@ -2164,7 +2243,21 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         onPressed: onPressed,
         icon: icon == null ? null : Icon(icon, size: 20),
         iconAlignment: iconAlignment,
-        label: Text(label, textAlign: TextAlign.center),
+        label: dock
+            ? FittedBox(
+                fit: BoxFit.scaleDown,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth:
+                        MediaQuery.orientationOf(context) ==
+                            Orientation.landscape
+                        ? 138
+                        : 340,
+                  ),
+                  child: Text(label, textAlign: TextAlign.center),
+                ),
+              )
+            : Text(label, textAlign: TextAlign.center),
       ),
     ),
   );
@@ -2179,4 +2272,51 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     RegExp(r'(^|[|] )([a-z])'),
     (match) => '${match[1]}${match[2]!.toUpperCase()}',
   );
+}
+
+class _ArenaRoute extends CustomPainter {
+  const _ArenaRoute(this.arena);
+  final JsonMap arena;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = objects(arena['path']);
+    final accent = authoredColor(
+      arena['accent'] ?? object(arena['pathVisual'])['accent'],
+    );
+    final plate = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      const Radius.circular(6),
+    );
+    canvas.drawRRect(plate, Paint()..color = actionSurface);
+    final route = Path();
+    Offset position(JsonMap point) => Offset(
+      8 + (number(point['x']) + 32) / 1024 * (size.width - 16),
+      7 + number(point['y']) / 720 * (size.height - 14),
+    );
+    route.addPolygon(path.map(position).toList(), false);
+    final road = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(
+      route,
+      road
+        ..strokeWidth = 6
+        ..color = accent.withValues(alpha: .32),
+    );
+    canvas.drawPath(
+      route,
+      road
+        ..strokeWidth = 2
+        ..color = accent,
+    );
+    canvas.drawCircle(position(path.first), 3.5, Paint()..color = paper);
+    canvas.drawRect(
+      Rect.fromCenter(center: position(path.last), width: 7, height: 7),
+      Paint()..color = accent,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ArenaRoute oldDelegate) => oldDelegate.arena != arena;
 }

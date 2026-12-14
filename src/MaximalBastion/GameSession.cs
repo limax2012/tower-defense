@@ -1307,6 +1307,15 @@ public sealed class GameSession
     public TowerBuff GetSupportBuff(TowerInstance tower) => _buffSystem.Get(tower);
     public bool HasLiveSupport(TowerInstance tower) => _buffSystem.HasLiveSupport(tower, Towers);
 
+    internal TowerBuff PlacementSupport(Vector2 position) => BuffSystem.PreviewAt(position, Towers);
+
+    internal float PlacementRange(TowerDefinition definition, Vector2 position)
+    {
+        var level = definition.Levels[0];
+        if (definition.Behavior.Equals("aura", StringComparison.OrdinalIgnoreCase)) return level.AuraRange;
+        return level.Range * (1f + PlacementSupport(position).RangeBonus + Map.GetPowerBuff(position).RangeBonus);
+    }
+
     public float GetEffectiveRange(TowerInstance tower)
     {
         var support = _buffSystem.Get(tower);

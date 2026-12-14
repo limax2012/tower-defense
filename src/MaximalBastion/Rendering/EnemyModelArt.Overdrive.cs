@@ -45,6 +45,24 @@ public static partial class EnemyModelArt
         }
     }
 
+    private static void DrawOverdriveNozzles(Chassis f)
+    {
+        var rear = -.95f - .18f * f.Opening;
+        var gap = .038f + .06f * f.Opening;
+        for (var side = -1; side <= 1; side += 2)
+        {
+            var y = side * .355f;
+            for (var lip = -1; lip <= 1; lip += 2)
+            {
+                var edge = y + gap * lip;
+                f.Rail(-.89f, y + .06f * lip, rear, edge, ColorPalette.EnemyRecess, .076f);
+                f.Rail(-.89f, y + .06f * lip, rear, edge, f.Edge, .043f);
+            }
+            f.Rail(-.93f, y - gap * .6f, -.93f, y + gap * .6f,
+                ColorPalette.EnemyExhaustHighlight * f.Opening, .052f);
+        }
+    }
+
     private static void DrawOverdriveReactor(Chassis f)
     {
         var strength = OverdriveStrength(f);

@@ -185,7 +185,7 @@ public sealed class MobileSessionController
         }),
         maps = _content.Maps.Values.Select(map => new
         {
-            map.Id, map.DisplayName, map.Description, map.Path, map.StartingCredits,
+            map.Id, map.DisplayName, map.Description, map.Path, map.PathVisual.Accent, map.StartingCredits,
             waves = _content.WaveSets[map.WaveSet].Waves
         }),
         difficulties = _content.Difficulties.Values.Select(difficulty => new
@@ -268,6 +268,7 @@ public sealed class MobileSessionController
                     TacticalPlacementKind.PulsePlate => TacticalInfo.PlateStats(_content.Tactics.EmergencyDefense,
                         session.Generator?.Level.DefenseDamageBonus ?? 0),
                     TacticalPlacementKind.ChargeForge => TacticalInfo.ForgeStats(_content.Tactics.Generator.Levels[0]),
+                    _ when session.PlacementTowerId is { } id => TowerInfo.PlacementStats(session, _content.Towers[id]),
                     _ => null
                 },
                 description = session.TacticalPlacement switch
@@ -366,12 +367,12 @@ public sealed class MobileSessionController
         generator.ProductionRemaining, generator.Level.Capacity, generator.Level.ProductionSeconds,
         generator.CanUpgrade, generator.UpgradeCost, generator.SellValue,
         description = TacticalInfo.ForgeProductionExplanation,
-        stats = session.SelectedGenerator is null ? null : TacticalInfo.ForgeStats(generator.Level, built: true),
+        stats = session.SelectedGenerator is null ? null : TacticalInfo.ForgeStats(generator.Level),
         upgrade = session.SelectedGenerator is not null && !InspectingHistory && generator.CanUpgrade ? new
         {
             name = $"Plate Forge · Level {generator.LevelIndex + 2}", summary = TacticalInfo.ForgeProductionExplanation,
             command = "UpgradeGenerator", cost = generator.UpgradeCost, unlocked = true,
-            stats = TacticalInfo.ForgeStats(generator.Level, built: true, preview: generator.Definition.Levels[generator.LevelIndex + 1])
+            stats = TacticalInfo.ForgeStats(generator.Level, preview: generator.Definition.Levels[generator.LevelIndex + 1])
         } : null
     };
 

@@ -29,11 +29,22 @@ internal static class EnemyStunArt
         var routes = reducedEffects ? 2 : enemy.Definition.Id is "t2_runner" or "t1_crawler" ? 3 : 4;
         for (var route = 0; route < routes; route++)
         {
+            if (reducedEffects && route == 0 && enemy.Definition.Id is "t3_brute" or "t4_aegis" or "t5_regenerator")
+            {
+                // A fixed fork follows the broad side plate, clear of the luminous core.
+                var joint = new Vector2(.02f, -.48f);
+                filaments[filamentCount++] = new(new(-.48f, -.36f), new(-.17f, -.54f), release, true, 1.3f);
+                filaments[filamentCount++] = new(new(-.17f, -.54f), joint, release, true, 1.3f);
+                filaments[filamentCount++] = new(joint, new(.13f, -.56f), release, true, 1.3f);
+                filaments[filamentCount++] = new(new(.13f, -.56f), new(.46f, -.4f), release, true, 1.3f);
+                filaments[filamentCount++] = new(joint, new(.24f, -.32f), release, true, 1.1f);
+                continue;
+            }
             var clock = reducedEffects ? .34f : time * (12.4f + route * .83f) + route * .271f + enemy.Id * .618034f;
             var serial = (int)MathF.Floor(clock);
             var age = clock - serial;
             var seed = unchecked((uint)(enemy.Id * 92821 + route * 68917 + serial * 19349663));
-            var energy = release * (reducedEffects ? .62f :
+            var energy = release * (reducedEffects ? .92f :
                 MathHelper.SmoothStep(0, 1, Math.Clamp(age / .075f, 0, 1)) * MathF.Pow(1 - age, .62f));
             if (energy < .015f) continue;
             var ends = Endpoints(enemy, route, seed);
@@ -75,7 +86,7 @@ internal static class EnemyStunArt
                 var joint = 2 + (int)(Hash(seed + (uint)(fork * 883 + 19)) % 5);
                 var start = path[joint];
                 var sign = fork == 0 ? -1 : 1;
-                var reach = (.08f + Unit(seed + (uint)(fork * 61 + 73)) * .15f);
+                var reach = reducedEffects ? .25f : .08f + Unit(seed + (uint)(fork * 61 + 73)) * .15f;
                 var aim = normal * sign + tangent * Signed(seed + (uint)(fork * 29 + 127)) * .65f;
                 var previous = start;
                 for (var twig = 1; twig <= 3; twig++)
@@ -122,10 +133,11 @@ internal static class EnemyStunArt
             var radiance = reducedEffects ? filament.Energy : MathF.Sqrt(filament.Energy) * release;
             if (filament.Trunk && !reducedEffects)
                 p.Line(batch, first, last, ColorPalette.ArcShot * (radiance * .18f), 2.25f);
+            var width = filament.Taper * (reducedEffects ? Math.Clamp(radius / 14, 1.25f, 1.65f) : 1);
             p.Line(batch, first, last, ColorPalette.ArcShot * radiance,
-                (filament.Trunk ? 1.10f : .76f) * filament.Taper);
+                (filament.Trunk ? 1.10f : .76f) * width);
             p.Line(batch, first, last, ColorPalette.ArcHot * (radiance * .98f),
-                (filament.Trunk ? .52f : .36f) * filament.Taper);
+                (filament.Trunk ? .52f : .36f) * width);
         }
     }
 

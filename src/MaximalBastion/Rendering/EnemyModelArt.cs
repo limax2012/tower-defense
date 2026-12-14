@@ -79,6 +79,7 @@ public static partial class EnemyModelArt
         if (exhaustBoss)
             p.BossExhaustShutters(batch, exhaustCenter, f.Radius, heading,
                 enemy.BossPhaseActive ? reducedEffects || atRest ? 1 : overdriveElapsed : -1);
+        if (exhaustBoss && !atRest && f.Opening > 0) DrawOverdriveNozzles(f);
         DrawFacetedCore(f, time);
         if (exhaustBoss && enemy.BossPhaseActive) DrawOverdriveReactor(f);
     }
@@ -106,7 +107,7 @@ public static partial class EnemyModelArt
             var upper = pose.Knee - pose.Root;
             var upperAngle = MathF.Atan2(upper.Y, upper.X);
             var upperCenter = Vector2.Lerp(pose.Root, pose.Knee, .51f);
-            var upperWidth = ((f.Enemy.Definition.Id == "t1_crawler" ? 4.6f : 5.2f) + f.Rank * 1.2f) * detailScale;
+            var upperWidth = ((f.Enemy.Definition.Id == "t1_crawler" ? 3.7f : 5.2f) + f.Rank * 1.2f) * detailScale;
             f.P.ArmorLine(f.Batch, pose.Root, pose.Knee, ColorPalette.EnemyRecess, upperWidth + .8f * detailScale);
             f.P.ArmorPlate(f.Batch, upperCenter, upper.Length() * .92f, upperWidth, upperAngle, f.Shell);
             f.P.ArmorCircle(f.Batch, pose.Knee, (1.5f + f.Rank * .15f) * detailScale, ColorPalette.EnemyRecess);
@@ -118,7 +119,7 @@ public static partial class EnemyModelArt
             var armorCenter = f.Enemy.Definition.Id == "t4_aegis" ? f.Rank > 0 ? .50f : .24f : .32f;
             var center = Vector2.Lerp(pose.Knee, pose.Foot, armorCenter);
             var armorLength = MathF.Max(3.6f * detailScale, length * .85f);
-            var width = ((f.Enemy.Definition.Id == "t1_crawler" ? 4.8f : 5.4f) + f.Rank * 1.4f) * detailScale;
+            var width = ((f.Enemy.Definition.Id == "t1_crawler" ? 4.2f : 5.4f) + f.Rank * 1.4f) * detailScale;
             f.P.ArmorLine(f.Batch, pose.Knee, pose.Foot, ColorPalette.EnemyRecess, 2.2f * detailScale);
             f.P.ArmorPlate(f.Batch, center + new Vector2(.1f, .35f) * detailScale,
                 armorLength + .6f * detailScale, width + .4f * detailScale,

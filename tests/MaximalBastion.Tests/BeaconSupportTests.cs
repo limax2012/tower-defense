@@ -22,11 +22,13 @@ internal static class BeaconSupportTests
         buffs.Update(towers);
         var cached = buffs.Get(recipient);
         Check.True(cached.IsActive && buffs.HasLiveSupport(recipient, towers), "active support lights its receiver");
+        Check.Equal(cached, BuffSystem.PreviewAt(recipient.Position, towers), "preview uses the same strongest sources as combat");
         Check.Equal(stronger.Id, cached.AttackSpeedSourceTowerId, "the strongest source supplies the cached bonus");
 
         Check.True(stronger.ApplyDisruption(.3f, 0), "disrupt the strongest Beacon");
         Check.True(buffs.HasLiveSupport(recipient, towers), "an active overlapping Beacon keeps the receiver lit");
         Check.True(source.ApplyDisruption(.3f, 0), "disrupt the remaining Beacon");
+        Check.True(!BuffSystem.PreviewAt(recipient.Position, towers).IsActive, "placement ignores disrupted sources before the next simulation step");
         Check.True(!buffs.HasLiveSupport(recipient, towers), "receiver shuts off immediately before a buff refresh");
         Check.Equal(cached, buffs.Get(recipient), "presentation queries do not mutate cached combat bonuses");
         buffs.Update(towers);

@@ -35,7 +35,7 @@ public sealed partial class VisualVerificationGame
         var lensPosition = lens.Position.ToVector2();
         ui.HandleGameplayInput(Pointer(lensPosition.X, lensPosition.Y), prism);
         var lensPixels = RenderPixels(ui, GameState.Playing, prism);
-        var lensText = ColorPalette.BalancedAccentText(lens.NodeColor, ColorPalette.PanelAlt);
+        var lensText = ColorPalette.ReadableAccent(lens.NodeColor, ColorPalette.PanelAlt);
         Require(CountColorPixels(lensPixels, new Rectangle(1028, 508, 236, 20), lensText) > 10,
             "Prism Lens retains its Surge Node type in Intel.", assertions);
         ui.HandleGameplayInput(Pointer(0, 0), nodeInspection);
@@ -110,7 +110,7 @@ public sealed partial class VisualVerificationGame
             session.TrySelectTower(receiver.Id);
             var selected = RenderPixels(ui, GameState.Playing, session);
             var headerBounds = new Rectangle(980, 530, 280, 16);
-            var nodeColor = ColorPalette.BalancedAccentText(node.NodeColor, ColorPalette.PanelAlt);
+            var nodeColor = ColorPalette.ReadableAccent(node.NodeColor, ColorPalette.PanelAlt);
             Require(CountColorPixels(selected, headerBounds, ColorPalette.BeaconHighlight) >= 4 &&
                     CountColorPixels(selected, headerBounds, nodeColor) >= 4,
                 "Selected Tower Intel identifies Beacon support in green and the active node in its own color.", assertions);

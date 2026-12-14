@@ -81,22 +81,22 @@ public static class ImpactBurstArt
         {
             var radial = Axis(angle + index * 2.399963f);
             var variation = Variation(index, phase);
-            var at = position + radial * extent * (.08f + expansion * (.28f + variation * .19f));
+            var at = position + radial * extent * (.15f + expansion * (.23f + variation * .19f));
             var size = extent * (.22f + variation * .14f) * (.70f + expansion * .30f);
             p.EnergyEnvelope(batch, at, MathF.Max(3.5f, size), accent,
                 phase + index * 17 + age * 3, body * (reducedEffects ? .78f : 1.10f), filledTexture);
             p.Glow(batch, at - radial * size * .13f, MathF.Max(4, size * 1.3f),
                 accent, body * .50f);
         }
-        p.Glow(batch, position, MathF.Max(6, extent * (.45f + expansion * .15f)), accent, flash * 1.05f);
-        p.Glow(batch, position, MathF.Max(4, extent * .26f), hot, flash * 1.25f);
+        p.Glow(batch, position, MathF.Max(5, extent * (.29f + expansion * .10f)), accent, flash * .65f);
+        p.Glow(batch, position, MathF.Max(3, extent * .17f), hot, flash * .78f);
 
         var count = reducedEffects ? 4 + stage : 7 + stage * 2;
         for (var index = 0; index < count; index++)
         {
             var variation = Variation(index + 8, phase);
             var radial = Axis(angle + index * 2.399963f + variation * .37f);
-            var distance = extent * (.13f + expansion * (.40f + variation * .48f));
+            var distance = extent * (.20f + expansion * (.34f + variation * .46f));
             var length = MathF.Min(distance, (2 + extent * (.045f + variation * .07f)) * (.45f + fade * .55f));
             var at = position + radial * distance;
             var tail = at - radial * length;
@@ -106,7 +106,7 @@ public static class ImpactBurstArt
             if (!reducedEffects && index % 3 == 0)
                 p.Glow(batch, at, width * 3.8f, accent, fade * .5f);
         }
-        var coreSize = MathF.Max(1.5f, extent * .105f) * flash;
+        var coreSize = MathF.Max(1.4f, extent * .075f) * flash;
         var coreAxis = Axis(angle + .4f);
         p.Line(batch, position - coreAxis * coreSize, position + coreAxis * coreSize * .75f,
             hot * flash, MathF.Max(.7f, coreSize * .65f));
@@ -180,17 +180,17 @@ public static class ImpactBurstArt
                 break;
             case "ember_coil":
                 if (!reducedEffects)
-                    p.EnergyEnvelope(batch, position, extent * (1 + age * .15f), ColorPalette.EmberFlame,
-                        phase + age * 2, fade * .65f, 7);
+                    p.EnergyEnvelope(batch, position + forward * (extent * .28f), extent * (.82f + age * .15f),
+                        ColorPalette.EmberFlame, phase + age * 2, fade * .54f, 7);
                 for (var index = 0; index < count; index++)
                 {
                     var variation = Variation(index, phase);
-                    var ray = Axis(angle + index * 2.399963f);
-                    var at = position + ray * travel * (.35f + variation * .55f);
+                    var ray = Axis(angle + (variation - .5f) * 3.4f);
+                    var at = position + ray * travel * (.62f + variation * .48f);
                     p.Line(batch, at - ray * (1.2f + stage * .3f) * fade, at,
                         ColorPalette.EmberFlame * fade, .85f + variation * .35f);
                 }
-                p.Glow(batch, position, 3 + stage * .6f, ColorPalette.EmberCore, fade * fade * .8f);
+                p.Glow(batch, position, 2 + stage * .45f, ColorPalette.EmberCore, fade * fade * .56f);
                 break;
             case "breaker_cannon":
                 for (var index = 0; index < count + 1; index++)

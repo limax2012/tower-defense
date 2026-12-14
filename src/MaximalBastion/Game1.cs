@@ -1763,7 +1763,8 @@ public sealed class Game1 : Game
                 presentationLeadSeconds: _state == GameState.Playing
                     ? _networkRunner?.PresentationLeadSeconds ?? 0
                     : 0,
-                foregroundTowerId: _state == GameState.Playing ? _ui.RemoteCoOpSelectedTowerId : 0);
+                foregroundTowerId: _state == GameState.Playing ? _ui.RemoteCoOpSelectedTowerId : 0,
+                pinnedEnemy: _state == GameState.Playing ? _ui.SelectedEnemyIntelTarget(presentedSession) : null);
             if (_state == GameState.Playing || _state == GameState.Paused)
                 _debug.Draw(_spriteBatch, _primitives, presentedSession, gameTime.ElapsedGameTime.TotalSeconds > 0 ? (float)(1 / gameTime.ElapsedGameTime.TotalSeconds) : 0);
         }

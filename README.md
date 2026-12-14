@@ -152,7 +152,7 @@ Tower statistics do not change with difficulty, wave number, map, or elapsed tim
 | Siege Mortar | 360 | First | Predictive capped splash damage |
 | Prism Beam | 450 | Strongest | Durable-target pressure and Expose |
 
-Each tower family progresses from compact T1 hardware to larger T2, specialized T3, and expanded Apex assemblies. Fitted tier lights supplement these structural silhouettes. Tower Intel contains the exact current values, preview deltas, lifetime damage/kills/control, active boosts, node state, owner in co-op, and Apex state. Node coverage appears as a compact node-colored coupler beneath the snapped placement preview; after placement, Intel identifies the node by name and color alongside green Beacon support, keeping redundant node markers off the tower.
+Each tower family progresses from compact T1 hardware to larger T2, specialized T3, and expanded Apex assemblies. Fitted tier lights supplement these structural silhouettes. Tower Intel contains the exact current values, preview deltas, lifetime damage/kills/control, active boosts, node state, owner in co-op, and Apex state. A colored coupler marks node coverage beneath the snapped preview. Intel shows the active node and Beacon bonuses before purchase. The dashed edge on upgrade hover shows the new reach when it differs from the current solid edge.
 
 Pulse Plates begin with one stored charge, support up to 16 deployed plates, and carry two pulses. A direct active-wave purchase starts at 60 credits and rises by 15 for each additional direct purchase during that wave; the price resets on the next wave. Plates deal fixed area damage, stun and slow their blast, and use bounded knockback with reduced displacement against elites and bosses.
 
@@ -161,7 +161,7 @@ The Plate Forge costs 300 credits and creates stored Plates only while a wave is
 ## Controls
 
 - Left click selects, places, or activates a control. Right-click or press `Escape` to cancel placement.
-- Click an enemy to keep its family, rank, signal, live defenses, and active conditions open in Intel as it moves. Gold corner brackets identify the selected enemy. Right click or `Escape` clears it; clicking another enemy or structure changes the selection, and clicking empty battlefield clears it. Hover inspection is available when no enemy is selected. Placement previews retain priority.
+- Click an enemy to keep its family, rank, signal, live defenses, and active conditions open in Intel as it moves. Click again to cycle through overlapping enemies. Gold brackets and a linked meter identify the pinned enemy. Right-click, press `Escape`, or click empty ground to clear the pin. Hover inspection is available when no enemy is selected. Placement previews retain priority.
 - `1`-`0` prepares the corresponding tower.
 - `Q` prepares a Pulse Plate. Placing it uses a stored plate or buys one during an active wave. Sandbox allows free deployment at any time.
 - `G` prepares or selects the Plate Forge.
@@ -169,9 +169,10 @@ The Plate Forge costs 300 credits and creates stored Plates only while a wave is
 - `A` arms or disarms automatic Protocol use for the selected tower. With no tower selected, it selects the armed tower. The Protocol row stays visible and shows the shared manual cooldown.
 - `U` and `I` choose the upper/first and lower/second upgrade paths.
 - `X` applies an eligible Apex promotion.
-- `T` opens the targeting menu without changing the current mode; press its displayed `1`-`8` hotkey or click a replacement to apply it.
+- `T` opens targeting in Intel. The current priority stays highlighted until you click another option or use its number key.
 - `Delete` or numpad `Del` (with Num Lock on or off) sells the selected tower or Forge where selling is permitted, or removes the selected tower in Sandbox.
 - `D` enables or disables a selected tower in Sandbox.
+- Hover over Remaining to see how many enemies are on the field and how many are queued.
 - `Space` starts/readies a wave. `S` toggles 1x/2x speed.
 - `Escape` clears enemy selection or cancels placement first; otherwise it pauses solo play or requests a shared pause in co-op. `P` also pauses when placement is inactive.
 - Middle click sends a co-op location ping.

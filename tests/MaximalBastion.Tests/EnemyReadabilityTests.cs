@@ -21,6 +21,9 @@ internal static class EnemyReadabilityTests
         VisualTransitions(content);
         HoverInspection(content);
         SelectedInspection(content);
+        CrowdedInspection(content);
+        CrowdedMeters(content);
+        MeterStability(content);
         DebuffAuraComposition(content);
         VitalViewportBounds(content);
         SourceColoredExpose(content);
@@ -354,6 +357,123 @@ internal static class EnemyReadabilityTests
         session.CancelPlacement();
         enemy.ApplyHealthDamage(enemy.MaxHealth);
         Check.True(UIManager.FindEnemyIntelTarget(session, enemy.Position) is null, "dead enemies cannot retain hover details");
+    }
+
+    private static void CrowdedInspection(GameContent content)
+    {
+        var session = new GameSession(content, "foundry_loop", "normal", "sandbox_lab");
+        var ui = new UIManager(null!);
+        for (var i = 0; i < 3; i++)
+        {
+            session.SpawnEnemy("t3_brute", 1, 1);
+            session.Enemies[^1].SetSandboxPathDistance(430, session.Map.Path);
+        }
+        var first = session.Enemies[0];
+        var second = session.Enemies[1];
+        second.GrantShield(40, 100);
+        var input = default(InputSnapshot) with
+        {
+            MousePosition = PresentationFrame.Create(session, 0).EnemyPosition(first), LeftPressed = true,
+            IsMouseOverLogicalCanvas = true, TextEntered = ""
+        };
+        var checksum = SessionChecksum.Compute(session, 0);
+        foreach (var index in new[] { 0, 1, 2, 0, 1 })
+        {
+            if (ui.HandleGameplayInput(input, session) == UiAction.None) session.HandleWorldInput(input);
+            Check.Equal(session.Enemies[index], ui.SelectedEnemyIntelTarget(session)!,
+                "repeated clicks visit each overlapping body once before wrapping");
+        }
+        Check.Equal(checksum, SessionChecksum.Compute(session, 0), "cycling through a crowd is local presentation state");
+        first.ApplyHealthDamage(first.MaxHealth);
+        Check.Equal(second, ui.SelectedEnemyIntelTarget(session)!, "a neighbor dying cannot reassign the pin");
+        second.ApplyHealthDamage(second.MaxHealth);
+        Check.True(ui.SelectedEnemyIntelTarget(session) is null, "a lost target releases the pin without selecting its neighbor");
+    }
+
+    private static void CrowdedMeters(GameContent content)
+    {
+        var session = new GameSession(content, "foundry_loop", "normal", "sandbox_lab");
+        var viewport = new Rectangle(0, GameConstants.TopBarHeight, GameConstants.MapWidth,
+            GameConstants.LogicalHeight - GameConstants.TopBarHeight);
+        var layout = new EnemyMeterLayout();
+        // A mixed horizontal wave queue and a vertical queue converging at a bend.
+        Vector2[] positions = [new(345, 250), new(325, 250), new(305, 250), new(286, 250), new(266, 250),
+            new(246, 250), new(352, 250), new(315, 250), new(277, 250), new(240, 250), new(203, 250),
+            new(640, 381), new(640, 379), new(640, 386), new(640, 370), new(640, 351), new(640, 361),
+            new(640, 342), new(640, 323), new(640, 357), new(640, 338), new(635, 386), new(617, 386),
+            new(616, 386), new(640, 382), new(640, 380), new(820, 220)];
+        for (var i = 0; i < positions.Length; i++)
+            session.SpawnEnemy(i is >= 6 and <= 10 or >= 21 and <= 25 ? "t4_aegis" : "t3_brute", 1, 1);
+        var checksum = SessionChecksum.Compute(session, 0);
+        var pin = session.Enemies[6];
+        foreach (var selected in new EnemyInstance?[] { null, pin })
+        {
+            Arrange(selected);
+            var frames = layout.Meters.ToArray();
+            Check.Equal(positions.Length, frames.Length, "every visible owner keeps its durability meter");
+            for (var i = 0; i < frames.Length; i++)
+            {
+                var frame = frames[i];
+                Check.True(viewport.Contains(frame.Bounds), "the paired meter stays on the battlefield");
+                if (frame.Owner.Shield > 0)
+                    Check.True(frame.Shield.Left == frame.Health.Left && frame.Shield.Width == frame.Health.Width &&
+                        frame.Shield.Bottom < frame.Health.Top, "shield and health stay aligned after staggering");
+                if (frame.Owner == selected || i == frames.Length - 1)
+                    Check.Equal(EnemyHudPresentation.MeterFrames(frame.Owner, positions[i],
+                        EnemyModelArt.BodyRadius(frame.Owner)).Health.Width, frame.Health.Width,
+                        "pinned and isolated meters retain their full width");
+                for (var j = 0; j < i; j++)
+                    Check.True(!frames[j].Bounds.Intersects(frame.Bounds), "crowd meters leave each neighbor legible");
+                for (var j = 0; j < positions.Length; j++)
+                    Check.True(!frame.Bounds.Contains(positions[j].ToPoint()), "meters leave all reactor centers visible");
+            }
+            Arrange(selected);
+            Check.True(frames.SequenceEqual(layout.Meters), "identical scenes keep their meter placements");
+        }
+        Check.Equal(checksum, SessionChecksum.Compute(session, 0), "meter layout only reads the simulation");
+
+        void Arrange(EnemyInstance? selected)
+        {
+            layout.Begin(viewport);
+            for (var index = 0; index < positions.Length; index++)
+                layout.Add(session.Enemies[index], positions[index], 0, viewport);
+            layout.Arrange(selected);
+        }
+    }
+
+    private static void MeterStability(GameContent content)
+    {
+        var session = new GameSession(content, "foundry_loop", "normal", "sandbox_lab");
+        session.SpawnEnemy("t3_brute", 1, 1);
+        session.SpawnEnemy("t3_brute", 1, 1);
+        var owner = session.Enemies[0];
+        var neighbor = session.Enemies[1];
+        var viewport = new Rectangle(0, GameConstants.TopBarHeight, GameConstants.MapWidth,
+            GameConstants.LogicalHeight - GameConstants.TopBarHeight);
+        var lane = new EnemyMeterLayout();
+        var center = new Vector2(400, 300);
+        var defaultFrame = EnemyHudPresentation.MeterFrames(owner, center, EnemyModelArt.BodyRadius(owner)).Health;
+        var touching = defaultFrame.Top - (int)MathF.Ceiling(EnemyModelArt.CoreRadius(neighbor)) - 1;
+        var side = Place(lane, touching + 1);
+        Check.True(side.Center.X != defaultFrame.Center.X, "a blocking reactor moves the meter into a side column");
+        foreach (var delta in new[] { 0, 1, -1, 1, -2, -4 })
+            Check.Equal(side, Place(lane, touching + delta), "small changes in headroom cannot flicker the bar across the hull");
+        Check.Equal(defaultFrame, Place(new EnemyMeterLayout(), touching - 1),
+            "separate presentation views do not share a previous side");
+        Check.Equal(defaultFrame, Place(lane, touching - 6), "clear space restores the full centered meter");
+        Place(lane, touching + 1);
+        lane.Begin(viewport);
+        lane.Arrange(null);
+        Check.Equal(defaultFrame, Place(lane, touching - 1), "an absent owner loses its placement preference");
+
+        Rectangle Place(EnemyMeterLayout layout, int neighborY)
+        {
+            layout.Begin(viewport);
+            layout.Add(owner, center, 0, viewport);
+            layout.Add(neighbor, new Vector2(center.X, neighborY), 0, viewport);
+            layout.Arrange(null);
+            return layout.Meters[0].Health;
+        }
     }
 
     private static void SelectedInspection(GameContent content)

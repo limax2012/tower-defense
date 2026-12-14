@@ -6,18 +6,18 @@ namespace MaximalBastion.UI;
 public static class TacticalInfo
 {
     public const string ForgeProductionExplanation = "Produces plates during waves.";
-    public const string PlatePurchaseExplanation = "When out of plates, buy more during waves. Each purchase raises the price, which resets after each wave.";
-    public const string PlateForgeExplanation = "The Plate Forge generates plates.";
+    public const string PlatePurchaseExplanation = "Extra plates get pricier until the wave ends.";
+    public const string PlateForgeExplanation = "The Forge makes plates during waves.";
 
     public static IReadOnlyList<TowerStatDisplay> ForgeStats(GeneratorLevelDefinition current,
-        bool built = false, GeneratorLevelDefinition? preview = null)
+        GeneratorLevelDefinition? preview = null)
     {
         var next = preview ?? current;
         return
         [
             TowerStatDisplay.Compare("TIME / PLATE", $"{current.ProductionSeconds:0.#}s", $"{next.ProductionSeconds:0.#}s",
                 next.ProductionSeconds < current.ProductionSeconds),
-            TowerStatDisplay.Compare(built ? "STORAGE" : "CAPACITY", current.Capacity.ToString(), next.Capacity.ToString(),
+            TowerStatDisplay.Compare("CAPACITY", current.Capacity.ToString(), next.Capacity.ToString(),
                 next.Capacity > current.Capacity),
             TowerStatDisplay.Compare("PLATE DAMAGE", current.DefenseDamageBonus.ToString("+0%;-0%;+0%"),
                 next.DefenseDamageBonus.ToString("+0%;-0%;+0%"), next.DefenseDamageBonus > current.DefenseDamageBonus)

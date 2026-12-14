@@ -24,7 +24,7 @@ public static partial class NightGridArt
             case "breaker_cannon": DrawBreaker(brush, stage, recoil); break;
             case "shard_fan": DrawShard(brush, stage, recoil); break;
             case "frost_spire": DrawFrost(brush, stage); break;
-            case "ember_coil": DrawEmber(brush, stage, recoil, time); break;
+            case "ember_coil": DrawEmber(brush, stage, recoil); break;
             case "arc_relay": DrawArc(brush, stage, time); break;
             case "siege_mortar": DrawMortar(brush, stage, recoil); break;
             case "prism_beam": DrawPrism(brush, stage, level, apex); break;
@@ -140,6 +140,16 @@ public static partial class NightGridArt
             var start = center + new Vector2(side * .47f, .75f) * radius;
             var end = center + new Vector2(side * .72f, .60f) * radius;
             p.Line(b, start, end, ColorPalette.Muted * opacity, MathF.Max(1, radius * .09f));
+            if (stage != 4) continue;
+            // Fixed ceramic shoulders leave a break at the centerline for the Auto controller.
+            var outer = center + new Vector2(side * .84f, .59f) * radius;
+            var elbow = center + new Vector2(side * .52f, .89f) * radius;
+            var inner = center + new Vector2(side * .22f, .89f) * radius;
+            var ceramic = Color.Lerp(ColorPalette.Metal, ColorPalette.Paper, .72f) * opacity;
+            p.Line(b, outer, elbow, ColorPalette.Navy * opacity, radius * .24f);
+            p.Line(b, elbow, inner, ColorPalette.Navy * opacity, radius * .24f);
+            p.Line(b, outer, elbow, ceramic, radius * .13f);
+            p.Line(b, elbow, inner, ceramic, radius * .13f);
         }
     }
 
@@ -149,6 +159,7 @@ public static partial class NightGridArt
         var spread = stage == 1 ? .16f : stage == 2 ? .21f : .26f;
         d.Disc(-.26f, 0, stage == 1 ? .29f : .38f, d.Metal);
         d.Disc(-.26f, 0, .20f, d.Dark);
+        d.Rail(.12f, 0, end - .08f, 0, d.Dark, spread * 1.5f);
         for (var sign = -1; sign <= 1; sign += 2)
         {
             d.Rail(-.18f, sign * spread, end, sign * spread, d.Dark, .19f);
@@ -196,7 +207,7 @@ public static partial class NightGridArt
             {
                 d.Rail(-.74f, sign * .54f, -.19f, sign * .47f, d.Metal, .25f);
                 d.Rail(-.68f, sign * .54f, -.25f, sign * .48f, d.Ceramic, .14f);
-                d.Rail(.38f, sign * .19f, end - .29f, sign * .19f, d.Ceramic, .11f);
+                d.Rail(.38f, sign * .19f, end - .54f, sign * .19f, d.Metal, .12f);
             }
             if (stage == 4)
             {
@@ -211,8 +222,10 @@ public static partial class NightGridArt
         // The coaxial barrel sits above the receiver and stabilizer assembly.
         d.Rail(-.10f, 0, end, 0, d.Dark, stage == 4 ? .31f : .25f);
         d.Rail(-.03f, 0, end, 0, d.Metal, stage == 4 ? .22f : .16f);
-        d.Rail(.19f, 0, end - .02f, 0, d.White, .06f);
+        d.Rail(.19f, 0, end - .02f, 0, d.White, stage >= 3 ? .10f : .075f);
         d.Rail(end - .22f, 0, end - .02f, 0, d.Accent, .10f);
+        d.Disc(.02f, -.32f, .135f, d.Dark);
+        d.Disc(.02f, -.32f, .078f, d.White);
     }
 
     private static void DrawBreaker(TowerBrush d, int stage, float recoil)
@@ -254,7 +267,7 @@ public static partial class NightGridArt
     {
         var core = TowerTierVisuals.ShardCoreRadius(stage);
         var vaneCenter = TowerTierVisuals.ShardVaneCenter(stage);
-        var vaneSize = TowerTierVisuals.ShardVaneSize(stage);
+        var vaneSize = TowerTierVisuals.ShardVaneSize(stage) * (stage >= 3 ? .86f : 1f);
         var split = TowerTierVisuals.ShardVaneSplit(stage);
         var receiver = TowerTierVisuals.ShardReceiverRadius(stage);
         d.Poly(0, 0, core + .19f, 6, d.Metal);
@@ -361,7 +374,7 @@ public static partial class NightGridArt
         if (stage == 4) d.Diamond(0, 0, .13f, d.White);
     }
 
-    private static void DrawEmber(TowerBrush d, int stage, float recoil, float time)
+    private static void DrawEmber(TowerBrush d, int stage, float recoil)
     {
         var size = TowerTierVisuals.EmberChamberRadius(stage);
         var nozzle = TowerTierVisuals.EmberNozzleLength(stage) - recoil;
@@ -401,7 +414,17 @@ public static partial class NightGridArt
         d.Rail(size - .08f, 0, nozzle, 0, d.Ceramic, stage >= 3 ? .22f : .16f);
         d.Rail(size, 0, nozzle, 0, d.Accent, .10f);
         d.Ring(0, 0, size, d.Metal, .16f);
-        d.DashedRing(0, 0, size - .05f, d.Accent, stage == 1 ? 6 : 8, .10f, time * .35f);
+        // The exposed heating coil wraps behind the chamber, leaving the nozzle unobstructed.
+        var coil = size - .045f;
+        var heat = Color.Lerp(d.Accent, d.White, Math.Clamp(recoil * 2.5f, 0, .5f));
+        var first = new Vector2(.7071f, .7071f) * coil;
+        for (var i = 1; i <= 12; i++)
+        {
+            var angle = MathHelper.PiOver4 + i * MathHelper.Pi / 8;
+            var last = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * coil;
+            d.Rail(first.X, first.Y, last.X, last.Y, heat, .085f);
+            first = last;
+        }
         d.Disc(0, 0, size * .65f, d.Dark);
         d.Disc(0, 0, size * .42f, d.Accent);
         if (stage == 4) d.Disc(0, 0, .13f, d.White);
@@ -620,8 +643,5 @@ public static partial class NightGridArt
             _primitives.DrawPolygon(_batch, At(x, y), _radius * size, sides, false, color, _angle + rotation);
         public void Ring(float x, float y, float size, Color color, float width) =>
             _primitives.Ring(_batch, At(x, y), _radius * size, color, Math.Max(1, (int)(_radius * width)));
-        public void DashedRing(float x, float y, float size, Color color, int segments, float width, float rotation) =>
-            _primitives.DashedRing(_batch, At(x, y), _radius * size, color, segments,
-                Math.Max(1, (int)(_radius * width)), rotation);
     }
 }

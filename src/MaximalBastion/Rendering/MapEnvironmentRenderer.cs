@@ -8,15 +8,16 @@ namespace MaximalBastion.Rendering;
 /// <summary>District scenery stays below every playable deck, route, node, and combat object.</summary>
 public static class MapEnvironmentRenderer
 {
-    public static void Ground(SpriteBatch b, PrimitiveRenderer p, MapDefinition map, float time)
+    public static void Ground(SpriteBatch b, PrimitiveRenderer p, MapDefinition map, float time,
+        bool building = false, Vector2? selection = null)
     {
         var colors = ColorPalette.Environment(map.PathVisual.Style);
         p.FillRect(b, new Rectangle(0, 0, GameConstants.MapWidth, GameConstants.LogicalHeight), colors.Ground);
         switch (map.PathVisual.Style)
         {
             case "trail": RainlineDistrictArt.Ground(b, p, map, time); break;
-            case "prism": Nullspace(b, p, colors, time); break;
-            case "surge": Reactor(b, p, colors, time); break;
+            case "prism": Nullspace(b, p, colors, time, building); break;
+            case "surge": Reactor(b, p, colors, time, building, selection); break;
             default: Foundry(b, p, colors, time); break;
         }
     }
@@ -88,6 +89,20 @@ public static class MapEnvironmentRenderer
         for (var x = r.Left + 17; x < r.Right - 8; x += 30)
         for (var y = r.Top + 17; y < r.Bottom - 8; y += 30)
             p.FillRect(b, new Rectangle(x, y, 2, 2), c.Edge * .15f);
+    }
+
+    public static void DeckCorners(SpriteBatch batch, PrimitiveRenderer p, Rectangle deck, bool building, bool hovered)
+    {
+        var color = ColorPalette.Paper * (hovered ? .92f : building ? .62f : .33f);
+        var width = Math.Min(9, deck.Width / 6);
+        var height = Math.Min(9, deck.Height / 5);
+        for (var x = -1; x <= 1; x += 2)
+        for (var y = -1; y <= 1; y += 2)
+        {
+            var at = new Vector2(x < 0 ? deck.Left + 1 : deck.Right - 1, y < 0 ? deck.Top + 1 : deck.Bottom - 1);
+            p.Line(batch, at, at - new Vector2(x * width, 0), color, 2);
+            p.Line(batch, at, at - new Vector2(0, y * height), color, 2);
+        }
     }
 
     public static void DeckEdgeLights(SpriteBatch b, PrimitiveRenderer p, Rectangle deck, Color edge,
@@ -352,7 +367,7 @@ public static class MapEnvironmentRenderer
         }
     }
 
-    private static void Nullspace(SpriteBatch b, PrimitiveRenderer p, ColorPalette.EnvironmentColors c, float time)
+    private static void Nullspace(SpriteBatch b, PrimitiveRenderer p, ColorPalette.EnvironmentColors c, float time, bool building)
     {
         var convergence = new Vector2(478, 350);
         p.Glow(b, convergence, 420, c.Accent, .1f);
@@ -394,9 +409,9 @@ public static class MapEnvironmentRenderer
             }
             p.Line(b, center - new Vector2(0, r * .62f), center + new Vector2(0, r * .62f), ColorPalette.Ink, 8);
             p.Line(b, center - new Vector2(0, r * .62f), center + new Vector2(0, r * .62f), c.Accent * .65f, 3);
-            p.DrawPolygon(b, center, r * .19f, 6, false, c.Edge);
-            p.DrawPolygon(b, center, r * .10f, 6, false, ColorPalette.Paper * .8f);
-            p.Glow(b, center, r * .65f, ColorPalette.Cyan, .30f);
+            p.DrawPolygon(b, center, r * .19f, 6, false, building ? c.Detail : c.Edge);
+            p.DrawPolygon(b, center, r * .10f, 6, false, building ? c.Edge : ColorPalette.Paper * .8f);
+            if (!building) p.Glow(b, center, r * .65f, ColorPalette.Cyan, .30f);
         }
         for (var i = 0; i < 64; i++)
         {
@@ -413,7 +428,8 @@ public static class MapEnvironmentRenderer
         }
     }
 
-    private static void Reactor(SpriteBatch b, PrimitiveRenderer p, ColorPalette.EnvironmentColors c, float time)
+    private static void Reactor(SpriteBatch b, PrimitiveRenderer p, ColorPalette.EnvironmentColors c, float time,
+        bool building, Vector2? selection)
     {
         var hub = new Vector2(502, 376);
         for (var radius = 100; radius <= 460; radius += 60)
@@ -429,6 +445,8 @@ public static class MapEnvironmentRenderer
         {
             var center = reactor.Item1;
             var radius = reactor.Item2;
+            var dim = building || selection is { } focus && Vector2.DistanceSquared(focus, center) < 220 * 220;
+            var power = dim ? .40f : 1f;
             p.Glow(b, center, radius * 1.6f, c.Accent, .28f);
             p.Circle(b, center + new Vector2(4, 8), radius + 10, ColorPalette.Ink);
             p.Circle(b, center, radius + 3, ColorPalette.Metal);
@@ -439,11 +457,11 @@ public static class MapEnvironmentRenderer
             p.DashedRing(b, center, radius * .82f, c.Edge * .6f, 32, 5, MathHelper.Pi / 32);
             p.Ring(b, center, radius * .58f, c.Edge * .65f, 3);
             p.DashedRing(b, center, radius * .46f, c.Accent * .45f, 24, 2, time * .12f);
-            p.Glow(b, center, radius * .8f, c.Accent, .34f + MathF.Sin(time * 1.4f) * .05f);
+            p.Glow(b, center, radius * .8f, c.Accent, power * (.34f + MathF.Sin(time * 1.4f) * .05f));
             p.Circle(b, center, radius * .27f, c.Structure);
-            p.Ring(b, center, radius * .27f, ColorPalette.Cyan * .45f, 2);
-            p.DrawPolygon(b, center, radius * .17f, 6, false, c.Accent * .7f, time * .07f);
-            p.DrawPolygon(b, center, radius * .09f, 6, false, ColorPalette.Paper * .6f, time * .07f);
+            p.Ring(b, center, radius * .27f, ColorPalette.Cyan * (.45f * power), 2);
+            p.DrawPolygon(b, center, radius * .17f, 6, false, c.Accent * (.7f * power), time * .07f);
+            p.DrawPolygon(b, center, radius * .09f, 6, false, ColorPalette.Paper * (.6f * power), time * .07f);
             for (var i = 0; i < 8; i++)
             {
                 var a = i * MathHelper.PiOver4;

@@ -78,7 +78,7 @@ public static class TowerAttackArt
             -MathHelper.PiOver2, time, reducedEffects);
         var energy = Color.Lerp(accent, ColorPalette.Paper, .14f + d.Beat(4.4f) * .14f);
         var hot = Color.Lerp(accent, ColorPalette.Paper, .68f);
-        var phase = d.Phase(.72f);
+        var phase = d.BeaconPhase(receiver: false);
         var reach = d.Stage == 1 ? .31f : d.Stage >= 3 ? .78f : .67f;
         for (var index = 0; index < 3; index++)
         {

@@ -13,8 +13,8 @@ internal static class EnemySurfaceAnchors
 {
     internal static EnemySurfaceAnchorSet For(EnemyInstance enemy) => enemy.Definition.Id switch
     {
-        "t2_runner" => new(new(-.24f, .40f), new(-.42f, -.47f), new(-.10f, -.36f), new(-.24f, -.39f),
-            new(.30f, .18f), new(.20f, .28f), new(-.18f, .30f), new(.18f, .16f), -.72f),
+        "t2_runner" => new(new(-.24f, .32f), new(-.61f, -.59f), new(-.24f, -.41f), new(-.24f, -.32f),
+            new(.30f, .15f), new(.20f, .18f), new(-.18f, .28f), new(.18f, .16f), -.72f),
         "t3_brute" => new(new(-.50f, 0), new(-.29f, -.56f), new(.31f, -.56f), new(.04f, -.40f),
             new(.20f, .28f), new(.28f, .30f), new(.12f, -.38f), new(.42f, -.38f), -.70f),
         "t4_aegis" => new(new(-.65f, 0), new(-.35f, -.48f), new(.38f, -.48f), new(.05f, -.38f),
@@ -27,7 +27,7 @@ internal static class EnemySurfaceAnchors
 
     internal static (Vector2 First, Vector2 Last) HeatEnds(EnemyInstance enemy) => enemy.Definition.Id switch
     {
-        "t2_runner" => (new(-.34f, .46f), new(-.10f, .28f)),
+        "t2_runner" => (new(-.34f, .38f), new(-.10f, .23f)),
         "t3_brute" => (new(-.43f, -.21f), new(-.43f, .21f)),
         "t4_aegis" => (new(-.59f, -.18f), new(-.59f, .18f)),
         "t5_regenerator" => (new(-.53f, -.40f), new(-.12f, -.30f)),

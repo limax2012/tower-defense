@@ -1,4 +1,5 @@
 using MaximalBastion.Effects;
+using MaximalBastion.Core;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -113,13 +114,15 @@ public static class TransientBurstArt
 
         var escaping = effect.Purpose == EffectPurpose.EnemyEscape;
         var reach = effect.Radius * (escaping ? .8f : 1.2f);
-        p.Glow(b, effect.Start, effect.Radius * 1.3f, color, fade * fade * .7f);
+        var center = effect.Start;
+        if (escaping) center.X = Math.Min(center.X, GameConstants.MapWidth - reach - 5);
+        p.Glow(b, center, effect.Radius * 1.3f, color, fade * fade * .7f);
         var count = reduced ? 5 : 9;
         for (var i = 0; i < count; i++)
         {
             var axis = Polar(seed + i * 2.399963f);
             var distance = reach * (escaping ? 1 - age * .85f : .15f + age * .85f) * (.45f + .55f * Noise(i, seed));
-            var at = effect.Start + axis * distance;
+            var at = center + axis * distance;
             var length = (escaping ? 5 : 3) * (.6f + Noise(i + 4, seed)) * fade;
             if (!escaping)
                 p.Line(b, at - axis * length, at + axis * length * .5f,

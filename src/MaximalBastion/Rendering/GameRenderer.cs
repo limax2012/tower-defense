@@ -25,6 +25,8 @@ public sealed class GameRenderer
     private readonly EnemyVisualTimeline _enemyVisuals = new();
     private EnemyLocomotionPath? _enemyLocomotion;
     private EnemyGroundContact[] _enemyGroundContacts = [];
+    private readonly EnemyMeterLayout _enemyMeters = new();
+    internal IReadOnlyList<EnemyMeter> LastEnemyMeters => _enemyMeters.Meters;
     private readonly Dictionary<int, SupportFeedback> _supportFeedback = new();
     private readonly record struct SupportFeedback(float Repair, float Shield, float Emitter);
     private readonly Dictionary<int, EnemyContact> _enemyContacts = new();
@@ -38,7 +40,7 @@ public sealed class GameRenderer
 
     public void Draw(SpriteBatch batch, PrimitiveRenderer primitives, MaximalBastion.GameSession session,
         bool showTransientCombat = true, float presentationLeadSeconds = 0, int foregroundTowerId = 0,
-        bool? protocolVisualOverride = null)
+        bool? protocolVisualOverride = null, EnemyInstance? pinnedEnemy = null)
     {
         var presentation = PresentationFrame.Create(session, presentationLeadSeconds);
         PrepareEnemyFeedback(session, presentation, showTransientCombat);
@@ -48,8 +50,6 @@ public sealed class GameRenderer
         primitives.FillRect(batch, new Rectangle(0, 0, GameConstants.LogicalWidth, GameConstants.LogicalHeight), session.Map.Definition.Background.BaseColor);
         DrawTerrain(batch, primitives, session);
         DrawPath(batch, primitives, session);
-        if (session.Map.Definition.PathVisual.Style == "trail")
-            RainlineDistrictArt.Weather(batch, primitives, ReducedEffects ? 0 : session.Statistics.SimulatedSeconds);
         DrawMarkers(batch, primitives, session);
         DrawProtocolEnvelopes(batch, primitives, session, presentation, protocolVisualOverride);
         DrawTacticalDefenses(batch, primitives, session, presentation);
@@ -64,13 +64,13 @@ public sealed class GameRenderer
             DrawProjectiles(batch, primitives, session, presentation);
             DrawEffects(batch, primitives, session, presentation);
         }
-        DrawEnemyLayer(batch, primitives, session, presentation, signalCarriers: false);
+        DrawEnemyLayer(batch, primitives, session, presentation, signalCarriers: false, pinnedEnemy);
         if (showTransientCombat) DrawEffects(batch, primitives, session, presentation, foreground: true);
         DrawForegroundTowerOverlays(batch, primitives, session, presentation, foregroundTowerId, protocolVisualOverride);
         if (showTransientCombat) DrawShardDischarges(batch, primitives, session, presentation);
         // Each signal carrier, including its gem, is one complete foreground unit.
-        DrawEnemyLayer(batch, primitives, session, presentation, signalCarriers: true);
-        DrawEnemyMeters(batch, primitives, session, presentation);
+        DrawEnemyLayer(batch, primitives, session, presentation, signalCarriers: true, pinnedEnemy);
+        DrawEnemyMeters(batch, primitives, session, presentation, pinned: pinnedEnemy);
         DrawPlacementIndicators(batch, primitives, session);
     }
 
@@ -102,19 +102,23 @@ public sealed class GameRenderer
     private void DrawTerrain(SpriteBatch batch, PrimitiveRenderer p, GameSession session)
     {
         var time = ReducedEffects ? 0 : session.Statistics.SimulatedSeconds;
-        MapEnvironmentRenderer.Ground(batch, p, session.Map.Definition, time);
+        var building = session.PlacementTowerId is not null || session.TacticalPlacement == TacticalPlacementKind.ChargeForge;
+        MapEnvironmentRenderer.Ground(batch, p, session.Map.Definition, time, building, session.SelectedTower?.Position);
+        if (session.Map.Definition.PathVisual.Style == "trail")
+            RainlineDistrictArt.Weather(batch, p, time);
         foreach (var region in session.Map.BuildableRegions)
         {
-            var active = session.PlacementTowerId is not null || session.TacticalPlacement == TacticalPlacementKind.ChargeForge;
             var pointer = session.HasPlacementPreview ? session.PlacementPreviewPosition : session.PlacementPosition;
-            var hover = active && region.Contains(pointer.ToPoint());
+            var hover = building && region.Contains(pointer.ToPoint());
             MapEnvironmentRenderer.Deck(batch, p, region, session.Map.Definition.PathVisual.Style, hover);
+            if (building || session.Map.Definition.PathVisual.Style == "foundry")
+                MapEnvironmentRenderer.DeckCorners(batch, p, region, building, hover);
         }
         foreach (var node in session.Map.Definition.PowerNodes)
         {
             var position = node.Position.ToVector2();
             p.Ring(batch, position, node.Radius, node.NodeColor * .46f, 1);
-            PowerNodeArt.DrawDevice(batch, p, position, node.NodeColor, glow: !ReducedEffects);
+            PowerNodeArt.DrawDevice(batch, p, position, node, glow: !ReducedEffects);
         }
         p.DrawRect(batch, new Rectangle(0, 0, GameConstants.MapWidth, GameConstants.LogicalHeight), ColorPalette.MapBoundary);
     }
@@ -134,8 +138,7 @@ public sealed class GameRenderer
 
         var definition = session.Content.Towers[towerId];
         var aura = definition.Behavior.Equals("aura", StringComparison.OrdinalIgnoreCase);
-        var level = definition.Levels[0];
-        var placementRange = aura ? level.AuraRange : level.Range * (1f + session.Map.GetPowerBuff(position).RangeBonus);
+        var placementRange = session.PlacementRange(definition, position);
         p.Ring(batch, position, placementRange,
             (aura ? ColorPalette.BeaconEnergy : ColorPalette.Cyan) * .48f, 1);
     }
@@ -217,10 +220,20 @@ public sealed class GameRenderer
         // Precise support boundaries stay beneath tower silhouettes and foreground interaction art.
         foreach (var supportTower in session.Towers.Where(tower => tower.IsSupport && !tower.IsSandboxDisabled))
         {
-            var opacity = supportTower == session.SelectedTower ? .60f :
-                supportTower == session.HoveredTower ? .48f : .35f;
-            p.Ring(batch, supportTower.Position, session.GetEffectiveAuraRange(supportTower),
-                ColorPalette.BeaconEnergy * opacity, 1);
+            var inspected = supportTower == session.SelectedTower || supportTower == session.HoveredTower;
+            if (supportTower.IsDisrupted && !inspected) continue;
+            var radius = session.GetEffectiveAuraRange(supportTower);
+            var color = supportTower.IsDisrupted ? ColorPalette.Muted : ColorPalette.BeaconEnergy;
+            var opacity = supportTower == session.SelectedTower ? .60f : inspected ? .48f : .24f;
+            p.Ring(batch, supportTower.Position, radius, color * opacity, 1);
+            if (inspected)
+                for (var i = 0; i < 12; i++)
+                {
+                    var angle = i * MathHelper.TwoPi / 12;
+                    var axis = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+                    p.Line(batch, supportTower.Position + axis * (radius - 5), supportTower.Position + axis * radius,
+                        color * .8f, 1.5f);
+                }
         }
 
         foreach (var tower in session.Towers)
@@ -546,19 +559,44 @@ public sealed class GameRenderer
     }
 
     private void DrawEnemyMeters(SpriteBatch batch, PrimitiveRenderer p, GameSession session,
-        PresentationFrame presentation, Rectangle? hudBounds = null)
+        PresentationFrame presentation, Rectangle? hudBounds = null, EnemyInstance? pinned = null)
     {
         LastEnemyGlyphCount = LastEnemyHealthBarCount = LastEnemyShieldBarCount = 0;
         LastEnemyStrips = Array.Empty<EnemyHudStrip>();
-        // Durability stays screen-facing above complete enemy bodies.
+        var bounds = hudBounds ?? new Rectangle(0, GameConstants.TopBarHeight,
+            GameConstants.SidebarX, GameConstants.LogicalHeight - GameConstants.TopBarHeight);
+        _enemyMeters.Begin(bounds);
+        if (HideEnemyHud) return;
         foreach (var enemy in session.Enemies)
         {
             if (enemy.IsDead || enemy.HasEscaped) continue;
-            var position = presentation.EnemyPosition(enemy);
-            var radius = EnemyModelArt.BodyRadius(enemy);
-            var heading = EnemyHeading(session, enemy, presentation.LeadSeconds);
-            if (HideEnemyHud) continue;
-            DrawEnemyVitals(batch, p, session, enemy, position, radius, heading, hudBounds);
+            _enemyMeters.Add(enemy, presentation.EnemyPosition(enemy),
+                EnemyHeading(session, enemy, presentation.LeadSeconds), bounds);
+        }
+        _enemyMeters.Arrange(pinned);
+        EnemyMeter? selected = null;
+        for (var index = 0; index < LastEnemyMeters.Count; index++)
+        {
+            var meter = LastEnemyMeters[index];
+            if (meter.Owner == pinned) selected = meter;
+            else DrawEnemyVitals(batch, p, session, meter);
+        }
+        if (selected is { } owner)
+        {
+            var frame = owner.Health;
+            var start = new Vector2(frame.Center.X, frame.Bottom);
+            var toward = owner.Position - start;
+            var length = toward.Length();
+            if (length > 1)
+            {
+                var end = start + toward / length * Math.Min(10, length * .45f);
+                p.Line(batch, start, end, ColorPalette.Ink, 3);
+                p.Line(batch, start, end, ColorPalette.Gold, 1);
+            }
+            var rim = owner.Bounds;
+            rim.Inflate(1, 1);
+            p.DrawRect(batch, rim, ColorPalette.Gold);
+            DrawEnemyVitals(batch, p, session, owner);
         }
     }
     private void DrawEnemyGroundShadows(SpriteBatch batch, PrimitiveRenderer p, GameSession session,
@@ -583,14 +621,24 @@ public sealed class GameRenderer
     }
 
     private void DrawEnemyLayer(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session,
-        PresentationFrame presentation, bool signalCarriers)
+        PresentationFrame presentation, bool signalCarriers, EnemyInstance? pinned = null)
     {
         var time = presentation.TimeSeconds;
         for (var index = 0; index < session.Enemies.Count; index++)
         {
             var enemy = session.Enemies[index];
-            if (enemy.IsDead || enemy.HasEscaped ||
+            if (enemy.IsDead || enemy.HasEscaped || enemy == pinned ||
                 (enemy.SignalRole != EnemySignalRole.None) != signalCarriers) continue;
+            DrawBody(enemy, index);
+        }
+        if (signalCarriers && pinned is { IsDead: false, HasEscaped: false })
+        {
+            var index = session.Enemies.IndexOf(pinned);
+            if (index >= 0) DrawBody(pinned, index);
+        }
+
+        void DrawBody(EnemyInstance enemy, int index)
+        {
             var position = presentation.EnemyPosition(enemy);
             var radius = EnemyModelArt.BodyRadius(enemy);
             var headingAngle = EnemyHeading(session, enemy, presentation.LeadSeconds);
@@ -612,15 +660,9 @@ public sealed class GameRenderer
         }
     }
 
-    private void DrawEnemyVitals(SpriteBatch batch, PrimitiveRenderer p, GameSession session,
-        EnemyInstance enemy, Vector2 position, float radius, float heading, Rectangle? hudBounds = null)
+    private void DrawEnemyVitals(SpriteBatch batch, PrimitiveRenderer p, GameSession session, EnemyMeter frames)
     {
-        var visible = EnemyHudPresentation.VisibleBounds(enemy, position, heading);
-        var bounds = hudBounds ?? new Rectangle(0, GameConstants.TopBarHeight,
-            GameConstants.SidebarX, GameConstants.LogicalHeight - GameConstants.TopBarHeight);
-        if (visible.Z < bounds.Left || visible.X >= bounds.Right ||
-            visible.W < bounds.Top || visible.Y >= bounds.Bottom) return;
-        var frames = EnemyHudPresentation.MeterFrames(enemy, position, radius, bounds);
+        var enemy = frames.Owner;
         var healthRatio = enemy.MaxHealth > 0 ? enemy.Health / enemy.MaxHealth : 0;
         Meter(frames.Health, healthRatio, ColorPalette.Health(healthRatio));
         LastEnemyHealthBarCount++;
@@ -770,9 +812,11 @@ public sealed class GameRenderer
             if (effect.Kind == EffectKind.Ping)
             {
                 var expansion = 1f - progress;
-                var radius = effect.Radius + expansion * 34f;
+                var radius = effect.Radius + (ReducedEffects ? 0 : expansion * 34f);
                 p.DashedRing(batch, effect.Start, radius, effectColor, 18, 3);
-                if (!ReducedEffects)
+                if (ReducedEffects)
+                    p.DrawPolygonOutline(batch, effect.Start, 5, 4, false, ColorPalette.Paper * progress, 0, 1.5f);
+                else
                 {
                     p.Ring(batch, effect.Start, Math.Max(7, effect.Radius * progress), ColorPalette.WithAlpha(ColorPalette.Paper, alpha), 2);
                     p.DrawShape(batch, effect.Start, 8, "diamond", effectColor, ColorPalette.Paper, 1, false);
@@ -849,51 +893,55 @@ public sealed class GameRenderer
 
     private static void DrawMarkers(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
     {
-        var points = session.Map.Definition.Path.Select(point => point.ToVector2()).ToArray();
-        if (points.Length < 2) return;
+        var map = session.Map.Definition;
+        if (map.Path.Count < 2) return;
+        var entry = map.Path[0].ToVector2();
+        var exit = map.Path[^1].ToVector2();
+        var rail = map.PathWidth * .5f;
+        var style = map.PathVisual.Style;
+        var colors = ColorPalette.Environment(style);
 
-        var entryDirection = SafeDirection(points[1] - points[0]);
-        var inset = Math.Max(30f, session.Map.Definition.PathWidth * 0.75f);
-        var markerSpan = Math.Clamp(session.Map.Definition.PathWidth * 0.28f, 10f, 18f);
-
-        var entry = ClampMarkerToField(points[0] + entryDirection * inset, markerSpan);
-
-        // A quiet map-colored plaque sits beside the route rather than on top of
-        // it. The exit marker is intentionally omitted: the path already ends at
-        // the field boundary, and another symbol competes with defenses.
-        DrawEntryMark(batch, p, entry, entryDirection, session.Map.Definition.PathWidth,
-            session.Map.Definition.PathVisual);
-    }
-
-    private static void DrawEntryMark(SpriteBatch batch, PrimitiveRenderer p, Vector2 center,
-        Vector2 direction, float pathWidth, PathVisualData visual)
-    {
-        var normal = new Vector2(-direction.Y, direction.X);
-        // Entrance paths currently enter from the left, so the positive normal
-        // consistently places this below the conduit: away from the HUD on
-        // Foundry and away from Prism's nearby build zone.
-        var plaqueCenter = ClampMarkerToField(center + normal * (pathWidth * 0.5f + 9f), 14f);
-        var plaque = new Rectangle((int)plaqueCenter.X - 12, (int)plaqueCenter.Y - 6, 24, 12);
-        p.FillRect(batch, plaque, visual.SecondaryColor);
-        p.DrawRect(batch, plaque, Color.Lerp(visual.SecondaryColor, visual.AccentColor, 0.42f), 1);
-        for (var offset = -4f; offset <= 4f; offset += 4f)
+        // All districts enter from the left. Keep the signal below the approach, clear of the HUD.
+        var inlet = new Vector2(MathF.Max(17, entry.X + 48), entry.Y + rail + 10);
+        p.FillRect(batch, new Rectangle((int)inlet.X - 13, (int)inlet.Y - 7, 26, 14), ColorPalette.Ink);
+        p.DrawRect(batch, new Rectangle((int)inlet.X - 13, (int)inlet.Y - 7, 26, 14), colors.Edge * .8f);
+        for (var i = 0; i < 2; i++)
         {
-            var barCenter = plaqueCenter + direction * offset;
-            p.Line(batch, barCenter - normal * 2f, barCenter + normal * 2f,
-                Color.Lerp(visual.SecondaryColor, visual.AccentColor, 0.62f), 1);
+            var tip = inlet + new Vector2(i * 8 - 1, 0);
+            var light = colors.Accent * (i == 0 ? .65f : .95f);
+            p.Line(batch, tip - new Vector2(5, 4), tip, light, 2);
+            p.Line(batch, tip + new Vector2(-5, 4), tip, light, 2);
         }
-    }
 
-    private static Vector2 ClampMarkerToField(Vector2 position, float markerSpan)
-    {
-        var margin = markerSpan + 3f;
-        return new Vector2(
-            Math.Clamp(position.X, margin, GameConstants.MapWidth - margin),
-            Math.Clamp(position.Y, margin, GameConstants.LogicalHeight - margin));
-    }
-
-    private static Vector2 SafeDirection(Vector2 delta)
-    {
-        return delta.LengthSquared() > 0.001f ? Vector2.Normalize(delta) : Vector2.UnitX;
+        // Paired service posts frame the last section of the lane without crossing the traffic.
+        var gate = exit - new Vector2(5, 0);
+        p.Line(batch, gate - Vector2.UnitY * rail, gate + Vector2.UnitY * rail, colors.Edge * .65f, 2);
+        for (var sign = -1; sign <= 1; sign += 2)
+        {
+            var post = gate + new Vector2(0, sign * (rail - 1));
+            var shell = new Rectangle((int)post.X - 10, (int)post.Y - 7, 20, 14);
+            p.FillRect(batch, shell, ColorPalette.Navy);
+            p.DrawRect(batch, shell, ColorPalette.Metal, 2);
+            p.Line(batch, post + new Vector2(6, -sign * 6), post + new Vector2(6, -sign * 15), ColorPalette.Metal, 5);
+            p.Line(batch, post + new Vector2(6, -sign * 6), post + new Vector2(6, -sign * 14), colors.Accent, 1.5f);
+            switch (style)
+            {
+                case "trail":
+                    for (var i = -1; i <= 1; i += 2)
+                        p.Circle(batch, post + new Vector2(i * 3.5f, 0), 2, colors.Accent);
+                    break;
+                case "prism":
+                    p.DrawPolygonOutline(batch, post, 4, 4, false, colors.Accent, 0, 1.6f);
+                    break;
+                case "surge":
+                    p.Ring(batch, post, 3.7f, colors.Accent, 1);
+                    p.Circle(batch, post, 1.5f, colors.Accent);
+                    break;
+                default:
+                    for (var x = -5; x <= 5; x += 5)
+                        p.Line(batch, post + new Vector2(x - 1, -3), post + new Vector2(x + 1, 3), colors.Accent, 2);
+                    break;
+            }
+        }
     }
 }

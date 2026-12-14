@@ -24,15 +24,16 @@ internal static class EnemyRankArtTests
         var shapes = new (string Family, string Rank, float Radius, Vector2[] Upper)[]
         {
             ("t2_runner", "Standard", 12,
-                [new(.96f, 0), new(.12f, -.25f), new(-.48f, -.70f), new(-.32f, -.16f), new(-.65f, 0)]),
+                [new(.96f, 0), new(.12f, -.25f), new(-.82f, -.79f), new(-.38f, -.15f), new(-.65f, 0)]),
             ("t2_runner", "Elite", 15,
-                [new(.96f, 0), new(.14f, -.40f), new(-.28f, -.76f), new(-.58f, -.76f), new(-.52f, -.32f), new(-.30f, 0)]),
+                [new(.96f, 0), new(.14f, -.40f), new(-.56f, -.83f), new(-.86f, -.83f), new(-.42f, -.22f), new(-.52f, 0)]),
             ("t1_crawler", "Standard", 16,
                 [new(.70f, 0), new(.70f, -.40f), new(.47f, -.53f), new(-.12f, -.48f), new(-.54f, -.31f), new(-.64f, -.19f), new(-.64f, 0)]),
             ("t3_brute", "Standard", 20.5f,
-                [new(.74f, 0), new(.37f, -.68f), new(-.37f, -.68f), new(-.74f, 0)]),
+                [new(.81f, 0), new(.81f, -.38f), new(.37f, -.68f), new(-.37f, -.68f), new(-.74f, 0)]),
             ("t4_aegis", "Standard", 27,
-                [new(.75f, 0), new(.75f, -.28f), new(.34f, -.62f), new(-.34f, -.62f), new(-.75f, -.28f), new(-.75f, 0)]),
+                [new(.61f, 0), new(.61f, -.12f), new(.82f, -.18f), new(.82f, -.32f), new(.34f, -.62f),
+                 new(-.34f, -.62f), new(-.75f, -.28f), new(-.75f, 0)]),
             ("t5_regenerator", "Standard", 34,
                 [new(.85f, 0), new(.85f, -.28f), new(.64f, -.45f), new(.48f, -.61f), new(.32f, -.70f), new(-.32f, -.70f), new(-.48f, -.61f), new(-.64f, -.45f), new(-.85f, -.28f), new(-.85f, 0)])
         };

@@ -27,10 +27,11 @@ public sealed partial class UIManager
     private int _careerCategory;
     private bool _resultDetails;
     internal static readonly Rectangle ResultDetailsBounds = new(824, 101, 158, 32);
-    internal static readonly Rectangle SandboxPlateBounds = new(1120, 205, 140, 19);
+    internal static readonly Rectangle SandboxPlateBounds = new(1124, 205, 144, 19);
     internal static Rectangle SettingsCategoryBounds(int index) => new(350 + index * 196, 164, 188, 38);
     internal static Rectangle CareerCategoryBounds(int index) => new(330 + index * 210, 105, 200, 36);
     internal bool ResultDetailsVisible => _resultDetails;
+    internal string RetryActionLabel => _retryContinuesSolo ? "RETRY SOLO" : "RETRY WAVE";
 
     internal IReadOnlyList<(UiAction Action, string Label)> MainMenuActions()
     {
@@ -88,6 +89,26 @@ public sealed partial class UIManager
         _ => ""
     };
 
+    internal string SetupSummary
+    {
+        get
+        {
+            if (_difficulties.Count == 0 || _challenges.Count == 0) return "";
+            var point = _hudPointer.ToPoint();
+            var difficulty = _difficulties[_selectedDifficultyIndex];
+            var mode = _challenges[_selectedChallengeIndex];
+            for (var i = 0; i < _difficulties.Count; i++)
+                if (SetupCardRectangle(1, i, _difficulties.Count).Contains(point))
+                    return $"{_difficulties[i].DisplayName}  ·  {FormatFieldSeparators(_difficulties[i].Description)}";
+            var modes = SetupChallenges();
+            for (var i = 0; i < modes.Count; i++)
+                if (SetupCardRectangle(2, i, modes.Count).Contains(point))
+                    return $"{modes[i].MenuLabel}  ·  {ModeSummary(modes[i].Id)}";
+            return mode.IsSandbox ? ModeSummary(mode.Id)
+                : $"{FormatFieldSeparators(difficulty.Description)}  ·  {ModeSummary(mode.Id)}";
+        }
+    }
+
     private void DrawSettings(SpriteBatch b, PrimitiveRenderer p)
     {
         DrawMenuFrame(b, p);
@@ -97,30 +118,120 @@ public sealed partial class UIManager
             DrawSetupChoice(b, p, SettingsCategoryBounds(i), categories[i], ColorPalette.Cyan, i == _settingsCategory);
         if (_settingsCategory == 0)
         {
-            DrawButton(b, p, _windowModeButton, _settings.Fullscreen ? "FULLSCREEN" : "WINDOWED", true, ColorPalette.CardOutline);
+            DrawSetting(b, p, _windowModeButton, "Fullscreen", _settings.Fullscreen);
             if (PlatformCapabilities.ConfigurableVSync)
-                DrawButton(b, p, _vsyncButton, "V-SYNC  " + (_settings.VSync ? "ON" : "OFF"), true, ColorPalette.CardOutline);
-            DrawButton(b, p, _effectsButton, "EFFECTS  " + (_settings.ReducedEffects ? "REDUCED" : "FULL"), true, ColorPalette.CardOutline);
+                DrawSetting(b, p, _vsyncButton, "V-Sync", _settings.VSync);
+            DrawSetting(b, p, _effectsButton, "Reduced effects", _settings.ReducedEffects);
         }
         else if (_settingsCategory == 1)
         {
-            DrawVolumeSlider(b, p, _volumeButton, "SOUND", _settings.SfxVolume, ColorPalette.Cyan);
-            DrawVolumeSlider(b, p, _musicVolumeButton, "MUSIC", _settings.MusicVolume, ColorPalette.Cyan);
+            DrawVolumeSlider(b, p, _volumeButton, "Sound", _settings.SfxVolume, ColorPalette.Cyan);
+            DrawVolumeSlider(b, p, _musicVolumeButton, "Music", _settings.MusicVolume, ColorPalette.Cyan);
         }
         else
         {
-            DrawButton(b, p, _autoStartButton, "AUTO WAVES  " + (_settings.AutoStartWaves ? $"{_settings.AutoStartDelaySeconds}s" : "OFF"), true, ColorPalette.CardOutline);
-            DrawButton(b, p, _hotkeyBadgesButton, "HOTKEY LABELS  " + (_settings.ShowHotkeyBadges ? "ON" : "OFF"), true, ColorPalette.CardOutline);
+            DrawSetting(b, p, _autoStartButton, "Auto waves", null);
+            DrawSetting(b, p, _hotkeyBadgesButton, "Hotkey labels", _settings.ShowHotkeyBadges);
         }
         DrawButton(b, p, _settingsBackButton, "BACK", true, ColorPalette.CardOutline);
         if (!string.IsNullOrWhiteSpace(_settingsStatus)) DrawMenuStatus(b, _settingsStatus, ColorPalette.Muted);
+    }
+
+    private Rectangle DelayArrow(int direction) => new(
+        _autoStartButton.Right + (direction < 0 ? -158 : -54), _autoStartButton.Center.Y - 18, 36, 36);
+
+    private void DrawSetting(SpriteBatch b, PrimitiveRenderer p, Rectangle bounds, string label, bool? value)
+    {
+        var hovered = bounds.Contains(_hudPointer.ToPoint());
+        p.FillRect(b, bounds, hovered ? ColorPalette.Surface(ColorPalette.Cyan, .10f) : ColorPalette.PanelAlt);
+        p.DrawRect(b, bounds, hovered ? ColorPalette.Cyan : ColorPalette.CardOutline);
+        var center = bounds.Center.Y;
+        DrawText(b, label, new Vector2(bounds.Left + 20, center - 12), ColorPalette.Paper, .78f);
+        if (value is bool toggled)
+        {
+            var color = toggled ? ColorPalette.Cyan : ColorPalette.Muted;
+            DrawTextRight(b, toggled ? "ON" : "OFF", new Vector2(bounds.Right - 82, center - 10), color, .64f);
+            var rail = new Rectangle(bounds.Right - 64, center - 10, 44, 20);
+            p.FillRect(b, rail, toggled ? ColorPalette.Surface(color, .25f) : ColorPalette.Navy);
+            p.DrawRect(b, rail, color);
+            p.FillRect(b, new Rectangle(rail.Left + (toggled ? 25 : 3), rail.Top + 3, 16, 14), color);
+            return;
+        }
+
+        var delay = _settings.AutoStartWaves ? $"{_settings.AutoStartDelaySeconds}s" : "OFF";
+        DrawText(b, delay, new Vector2(bounds.Right - 88, center), ColorPalette.Paper, .72f, true);
+        DrawButton(b, p, DelayArrow(-1), "<", true, ColorPalette.Cyan);
+        DrawButton(b, p, DelayArrow(1), ">", true, ColorPalette.Cyan);
+    }
+
+    private static void DrawKeyboardFocus(SpriteBatch b, PrimitiveRenderer p, Rectangle bounds)
+    {
+        bounds.Inflate(4, 4);
+        p.DrawRect(b, bounds, ColorPalette.Paper, 2);
+    }
+
+    private const float HostTextScale = .70f;
+    private const float ConnectionScale = .66f;
+
+    private string? _wrappedConnectionDetail;
+    private int _wrappedConnectionWidth;
+    private string[] _wrappedConnectionLines = [];
+
+    private string _addressSource = "";
+    private string _visibleAddress = "";
+
+    internal string VisibleHostAddress()
+    {
+        if (_addressSource == _joinHostInput) return _visibleAddress;
+        var visible = _joinHostInput;
+        for (var start = 1; start < _joinHostInput.Length &&
+             _font.MeasureString(visible).X * GameConstants.FontDrawScale * HostTextScale > _joinHostField.Width - 32; start++)
+            visible = "..." + _joinHostInput[start..];
+        _addressSource = _joinHostInput;
+        return _visibleAddress = visible;
+    }
+
+    internal string[] ConnectionLines(int width)
+    {
+        if (width == _wrappedConnectionWidth && CoOpLobbyDetail == _wrappedConnectionDetail)
+            return _wrappedConnectionLines;
+
+        var lines = new List<string>();
+        var text = CoOpLobbyDetail.Trim();
+        while (text.Length > 0)
+        {
+            if (lines.Count == 3)
+            {
+                lines.Add(Ellipsize(text, ConnectionScale, width));
+                break;
+            }
+            var count = 0;
+            while (count < text.Length &&
+                   _font.MeasureString(text[..(count + 1)]).X * GameConstants.FontDrawScale * ConnectionScale <= width)
+                count++;
+            if (count < text.Length && text.LastIndexOf(' ', count) is var space && space > 0)
+                count = space;
+            count = Math.Max(1, count);
+            lines.Add(text[..count]);
+            text = text[count..].TrimStart();
+        }
+        _wrappedConnectionDetail = CoOpLobbyDetail;
+        _wrappedConnectionWidth = width;
+        _wrappedConnectionLines = lines.Count > 0 ? lines.ToArray() : [""];
+        return _wrappedConnectionLines;
+    }
+
+    private void DrawConnectionDetail(SpriteBatch batch, string[] lines, int top)
+    {
+        for (var i = 0; i < lines.Length; i++)
+            DrawText(batch, lines[i], new Vector2(640, top + 22 * i), ColorPalette.Paper, ConnectionScale, true);
     }
 
     private void DrawMenuStatus(SpriteBatch b, string status, Color color)
     {
         if (string.IsNullOrWhiteSpace(status) ||
             status == "Completed campaigns and endless progress are recorded locally.") return;
-        DrawFittedCenteredText(b, status, new Vector2(640, 666), color, .45f, 1120);
+        DrawFittedCenteredText(b, status, new Vector2(640, 666), color, .56f, 1120);
     }
 
     private void DrawCareerProgress(SpriteBatch b, PrimitiveRenderer p)
@@ -171,11 +282,14 @@ public sealed partial class UIManager
                 var accent = achievements ? ColorPalette.Cyan : ColorPalette.Gold;
                 p.FillRect(b, new Rectangle(84, y - 3, 1112, 47), complete
                     ? ColorPalette.Surface(accent, .045f) : ColorPalette.Panel * .88f);
-                DrawCompletionInsignia(b, p, new Vector2(106, y + 20), 15, complete, accent);
+                if (achievements)
+                    DrawCompletionInsignia(b, p, new Vector2(110, y + 20), 15, complete, accent);
+                else
+                    DrawMedal(b, p, new Vector2(108, y + 20), career.Medals[index].Definition.Id, complete);
                 p.Line(b, new Vector2(134, y + 47), new Vector2(1196, y + 47), ColorPalette.Divider);
-                DrawText(b, name, new Vector2(140, y), ColorPalette.Paper, .66f);
-                DrawFittedText(b, description, new Vector2(140, y + 24), ColorPalette.Muted, .45f, 800);
-                DrawTextRight(b, progress, new Vector2(1186, y + 2), complete ? ColorPalette.GreenText : ColorPalette.Muted, .48f);
+                DrawText(b, name, new Vector2(140, y), ColorPalette.Paper, .72f);
+                DrawFittedText(b, description, new Vector2(140, y + 23), ColorPalette.Muted, .56f, 800);
+                DrawTextRight(b, progress, new Vector2(1186, y + 2), complete ? ColorPalette.GreenText : ColorPalette.Muted, .56f);
                 DrawAchievementProgress(b, p, new Rectangle(1048, y + 30, 138, 3),
                     complete ? 1 : achievements ? AchievementProgressFraction(career.Achievements[index].Progress) : 0, accent);
             }

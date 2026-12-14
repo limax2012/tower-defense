@@ -41,10 +41,10 @@ public static partial class EnemyModelArt
         Window(f, new(.76f, 0), new(.91f, 0), .055f);
         for (var sign = -1; sign <= 1; sign += 2)
         {
-            var start = new Vector2(-.47f, sign * .54f);
+            var start = new Vector2(-.69f, sign * .67f);
             var end = new Vector2(.06f, sign * .24f);
-            SegmentPlate(f, start, end, .21f, f.Edge);
-            Window(f, Vector2.Lerp(start, end, .10f), Vector2.Lerp(start, end, .42f), .06f);
+            SegmentPlate(f, start, end, f.Rank > 0 ? .26f : .18f, f.Edge);
+            Window(f, Vector2.Lerp(start, end, .03f), Vector2.Lerp(start, end, .43f), .075f);
             f.P.ArmorLine(f.Batch, f.At(start.X, start.Y), f.At(start.X - .08f, start.Y + sign * .08f),
                 ColorPalette.EnemyRecess, 1.1f);
         }
@@ -76,11 +76,25 @@ public static partial class EnemyModelArt
         f.P.ArmorPolygon(f.Batch, f.Center + new Vector2(.3f, 1), f.Radius * (radius + .035f),
             sides, ColorPalette.EnemyRecess, rotation);
         f.P.BeveledArmorRing(f.Batch, f.Center, f.Radius * radius, sides, f.Edge, rotation);
-        for (var end = -1; end <= 1; end += 2)
+        Plate(f, new(-.66f, 0), .18f, .28f, 0, f.Edge);
+        f.Rail(-.67f, -.07f, -.67f, .07f, ColorPalette.EnemyRecess, .05f);
+        DrawFrontArmor(f, sides == 8);
+    }
+
+    private static void DrawFrontArmor(Chassis f, bool aegis)
+    {
+        if (aegis)
         {
-            Plate(f, new(end * .66f, 0), .18f, .28f, 0, f.Edge);
-            f.Rail(end * .67f, -.07f, end * .67f, .07f, ColorPalette.EnemyRecess, .05f);
+            for (var side = -1; side <= 1; side += 2)
+            {
+                InsetArmorPlate(f, .68f, side * .27f, .34f, .19f, -side * .24f);
+                f.Rail(.66f, side * .22f, .79f, side * .19f, ColorPalette.EnemyRecess, .06f);
+            }
+            return;
         }
+        var front = f.Rank > 0 ? .79f : .70f;
+        InsetArmorPlate(f, front, 0, .23f, f.Rank > 0 ? .83f : .72f, 0);
+        f.Rail(front, -.23f, front, .23f, ColorPalette.EnemyRecess, .06f);
     }
 
     private static void DrawTankArmor(Chassis f)
@@ -155,6 +169,49 @@ public static partial class EnemyModelArt
                 f.P.ArmorLine(f.Batch, f.Center, f.Center + new Vector2(MathF.Cos(a), MathF.Sin(a)) * radius * .28f,
                     energy * .58f, .45f);
             }
+        }
+        if (signal) DrawSignalSocket(f, radius, EnemySignalGlyphRenderer.Accent(f.Enemy.SignalRole));
+    }
+
+    private static void DrawSignalSocket(Chassis f, float radius, Color accent)
+    {
+        var width = Math.Clamp(radius * .15f, 1, 1.9f);
+        for (var sign = -1; sign <= 1; sign += 2)
+        {
+            switch (f.Enemy.SignalRole)
+            {
+                case EnemySignalRole.Jammer:
+                    // Two chevrons on the leading edge repeat the paired transmission rails.
+                    Rail(.47f, sign * .53f, .76f, 0);
+                    Rail(.68f, sign * .65f, 1.08f, 0);
+                    break;
+                case EnemySignalRole.Disruptor:
+                    for (var tip = -1; tip <= 1; tip += 2)
+                        Rail(.16f * tip, .94f * sign, .94f * tip, .16f * sign);
+                    break;
+                case EnemySignalRole.Accelerator:
+                    Rail(-.65f, sign * .81f, .56f, sign * .67f);
+                    Rail(.56f, sign * .67f, .29f, sign * .92f);
+                    break;
+                case EnemySignalRole.Restorer:
+                    Rail(.84f * sign, -.28f, .84f * sign, .28f);
+                    Rail(.84f * sign, 0, 1.06f * sign, 0);
+                    Rail(-.26f, .86f * sign, .26f, .86f * sign);
+                    break;
+                case EnemySignalRole.Bulwark:
+                    Rail(.99f, 0, .62f, sign * .79f);
+                    Rail(.62f, sign * .79f, -.44f, sign * .87f);
+                    Rail(-.44f, sign * .87f, -.61f, sign * .58f);
+                    break;
+            }
+        }
+
+        void Rail(float x, float y, float u, float v)
+        {
+            var first = f.Center + (f.Forward * x + f.Side * y) * radius;
+            var last = f.Center + (f.Forward * u + f.Side * v) * radius;
+            f.P.ArmorLine(f.Batch, first, last, ColorPalette.EnemyRecess, width + 1);
+            f.P.ArmorLine(f.Batch, first, last, accent, width);
         }
     }
 

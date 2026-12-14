@@ -103,15 +103,12 @@ public sealed partial class UIManager
 
     private void DrawPlacementTooltip(SpriteBatch batch, PrimitiveRenderer p, GameSession session)
     {
-        var canvas = new Rectangle(0, 0, GameConstants.LogicalWidth, GameConstants.LogicalHeight);
+        if (!GameSession.IsInteractiveBattlefieldPosition(_hudPointer)) return;
+        var canvas = new Rectangle(0, GameConstants.TopBarHeight, GameConstants.SidebarX,
+            GameConstants.LogicalHeight - GameConstants.TopBarHeight);
         var pointer = _hudPointer.ToPoint();
-        if (!canvas.Contains(pointer)) return;
-        var onField = GameSession.IsInteractiveBattlefieldPosition(_hudPointer);
-        if (!onField)
-            GameRenderer.DrawHeldPlacement(batch, p, session, _hudPointer, canPlace: false, _settings.ReducedEffects);
-
         var (message, accent) = PlacementStatus(session);
-        var placement = onField ? session.ValidPlacementPosition : null;
+        var placement = session.ValidPlacementPosition;
         var nodeRows = placement is { } position && session.PlacementTowerId is { } towerId &&
                        !session.Content.Towers[towerId].Behavior.Equals("aura", StringComparison.OrdinalIgnoreCase)
             ? session.Map.GetPowerNodes(position).Select(node =>
@@ -134,7 +131,7 @@ public sealed partial class UIManager
         {
             var row = nodeRows[i];
             DrawFittedCenteredText(batch, row.Text, new Vector2(rect.Center.X, rect.Top + 28 + 16 * i),
-                ColorPalette.BalancedAccentText(row.NodeColor, ColorPalette.Navy), nodeScale, rect.Width - 2 * TooltipPadding);
+                ColorPalette.ReadableAccent(row.NodeColor, ColorPalette.Navy), nodeScale, rect.Width - 2 * TooltipPadding);
         }
     }
 
@@ -142,6 +139,7 @@ public sealed partial class UIManager
     {
         var onField = GameSession.IsInteractiveBattlefieldPosition(session.PlacementPosition);
         var plate = session.TacticalPlacement == TacticalPlacementKind.PulsePlate;
+        if (!onField) return (plate ? "Choose a road segment" : "Choose a build pad", ColorPalette.Muted);
         var outsideZone = plate ? "NOT ON ROAD" : "OUTSIDE BUILD ZONE";
         var cost = session.PlacementTowerId is { } towerId
             ? session.Content.Towers[towerId].PurchaseCost : session.Content.Tactics.Generator.PurchaseCost;
@@ -155,7 +153,6 @@ public sealed partial class UIManager
             PlacementFailure.TowerUnavailable or PlacementFailure.UnknownTower => "TOWER UNAVAILABLE",
             PlacementFailure.TacticalSystemsDisabled => "RESERVES DISABLED",
             PlacementFailure.IdentityCapacityReached => "DEPLOYMENT LIMIT",
-            _ when !onField => outsideZone,
             PlacementFailure.OutsideBuildableRegion or PlacementFailure.MustBeOnPath => outsideZone,
             PlacementFailure.BlocksPath => "TOO CLOSE TO ROAD",
             PlacementFailure.OverlapsTower => "SPACE OCCUPIED",

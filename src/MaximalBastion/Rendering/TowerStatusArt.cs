@@ -26,6 +26,23 @@ public static class TowerStatusArt
     {
         var d = new TowerStatusFrame(batch, p, center, radius, towerId, level, apex, aim, time, reducedEffects);
         TowerHardwareChannels.DrawInterference(d, towerId, shutdown: false, glow: !reducedEffects);
+        // Opposing stops on the fixed mount distinguish suppression even on amber hardware.
+        var offset = radius * TowerTierVisuals.MountScale(d.Stage);
+        for (var side = -1; side <= 1; side += 2)
+        {
+            var at = center + new Vector2(side * offset * .88f, 0);
+            var half = new Vector2(0, radius * .20f);
+            var inward = new Vector2(-side * radius * .16f, 0);
+            Stop(ColorPalette.Navy, 4);
+            Stop(ColorPalette.Orange, 1.8f);
+
+            void Stop(Color color, float width)
+            {
+                p.Line(batch, at - half, at + half, color, width);
+                p.Line(batch, at - half, at - half + inward, color, width);
+                p.Line(batch, at + half, at + half + inward, color, width);
+            }
+        }
     }
 
     public static Vector2 SignalContact(Vector2 center, float radius, string towerId, int level, bool apex, float aim)
@@ -75,7 +92,12 @@ internal readonly struct TowerStatusFrame
     }
 
     internal float Beat(float rate) => _reducedEffects ? 1 : .5f + .5f * MathF.Sin(_time * rate);
-    internal float Phase(float rate) => _reducedEffects ? .5f : _time * rate - MathF.Floor(_time * rate);
+    internal float Phase(float rate, float delay = 0)
+    {
+        var cycle = _time * rate - delay;
+        return _reducedEffects ? .5f : cycle - MathF.Floor(cycle);
+    }
+    internal float BeaconPhase(bool receiver) => Phase(.70f, receiver ? .16f : 0);
     internal Vector2 At(float x, float y) => _center + new Vector2(_cos * x - _sin * y, _sin * x + _cos * y) * _radius;
     internal void Line(float x1, float y1, float x2, float y2, Color color, float width) =>
         _primitives.Line(_batch, At(x1, y1), At(x2, y2), color, MathF.Max(.65f, width * _radius));

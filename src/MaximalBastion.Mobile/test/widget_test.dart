@@ -25,7 +25,7 @@ EngineBridge playing([EngineBridge? bridge]) => (bridge ?? EngineBridge())
         'id': 'tower$i',
         'displayName': 'Tower $i',
         'role': 'Area control',
-        'purchaseCost': 100,
+        'purchaseCost': 100 + i,
         'visual': {'shape': 'triangle', 'primary': '#2192aa'},
       },
     ),
@@ -75,6 +75,14 @@ void main() {
         );
         expect(tester.takeException(), isNull);
         expect(find.byTooltip('Fit whole map'), findsOneWidget);
+        if (size.height > size.width || scale == 1) {
+          final lastPrice = find.text('109');
+          expect(lastPrice, findsOneWidget);
+          expect(
+            tester.getBottomRight(lastPrice).dy,
+            lessThan(tester.getTopLeft(find.text('Start wave 13')).dy),
+          );
+        }
         expect(
           find.byTooltip('Tower 0\n100 credits · Area control'),
           findsOneWidget,
@@ -227,7 +235,7 @@ void main() {
   });
 
   testWidgets(
-    'Forge shows capacity, storage and a confirmable upgrade preview',
+    'Forge shows capacity before and after purchase and previews upgrades',
     (tester) async {
       final bridge = _DragBridge();
       playing(bridge);
@@ -272,7 +280,7 @@ void main() {
         'description': 'Produces plates during waves.',
         'stats': [
           {'label': 'TIME / PLATE', 'value': '34s'},
-          {'label': 'STORAGE', 'value': '3'},
+          {'label': 'CAPACITY', 'value': '3'},
           {'label': 'PLATE DAMAGE', 'value': '+0%'},
         ],
         'upgrade': {
@@ -289,7 +297,7 @@ void main() {
               'direction': 'Increase',
             },
             {
-              'label': 'STORAGE',
+              'label': 'CAPACITY',
               'previousValue': '3',
               'value': '4',
               'direction': 'Increase',
@@ -339,6 +347,7 @@ void main() {
       BastionApp(bridge: bridge, surface: const SizedBox()),
     );
     expect(tester.takeException(), isNull);
+    expect(find.text('MAXIMAL\nBASTION'), findsOneWidget);
     await tester.ensureVisible(find.text('Settings'));
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();

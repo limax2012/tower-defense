@@ -108,6 +108,12 @@ public sealed partial class VisualVerificationGame
                         enemyGlyphs = _renderer.LastEnemyGlyphCount,
                         enemyHealthBars = _renderer.LastEnemyHealthBarCount,
                         enemyShieldBars = _renderer.LastEnemyShieldBarCount,
+                        meters = _renderer.LastEnemyMeters.Select(meter => new
+                        {
+                            meter.Owner.Id, x = meter.Health.X, y = meter.Health.Y,
+                            width = meter.Health.Width, height = meter.Health.Height,
+                            shieldTop = meter.Shield.IsEmpty ? (int?)null : meter.Shield.Top
+                        }).ToArray(),
                         statusStrips = CaptureEnemyRailGeometry(session),
                         transientEffectInstances = session.Effects.Effects.Count,
                         projectiles = session.Projectiles.Projectiles.Count,

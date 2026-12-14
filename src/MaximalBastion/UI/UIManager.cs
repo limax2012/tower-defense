@@ -58,9 +58,9 @@ public sealed partial class UIManager
     internal static readonly Rectangle SandboxWavePreviousBounds = new(1120, 59, 36, 28);
     internal static readonly Rectangle SandboxWaveNextBounds = new(1160, 59, 36, 28);
     internal static readonly Rectangle SandboxWaveSignalsBounds = new(1200, 59, 68, 28);
-    internal static readonly Rectangle CoOpTacticalTitleBounds = new(980, 56, 178, 34);
-    internal static readonly Rectangle CoOpLinkStatusBounds = new(1164, 58, 96, 14);
-    internal static readonly Rectangle CoOpReadyStatusBounds = new(1164, 74, 96, 14);
+    internal static readonly Rectangle CoOpTacticalTitleBounds = new(980, 56, 140, 42);
+    internal static readonly Rectangle CoOpLinkStatusBounds = new(1128, 59, 140, 17);
+    internal static readonly Rectangle CoOpReadyStatusBounds = new(1128, 78, 140, 17);
     internal static readonly Rectangle CoOpPauseResumeBounds = new(986, 196, 268, 46);
     internal static readonly Rectangle CoOpPauseRestartBounds = new(986, 254, 268, 42);
     internal static readonly Rectangle CoOpPauseMenuBounds = new(986, 308, 268, 42);
@@ -162,6 +162,8 @@ public sealed partial class UIManager
     private int _runHistoryPage;
     private bool _runHistoryDeleteArmed;
     private bool _runHistoryDetailOpen;
+    private RunHistoryTowerEntry[] _historyTowers = [];
+    private int _historyTowerIndex;
     private bool _runHistoryCareerOpen;
     private int _careerMedalPage;
     private int _careerAchievementPage;
@@ -175,6 +177,11 @@ public sealed partial class UIManager
     private int _previousCredits;
     private int _creditChange;
     private float _creditPulse;
+    private int _lastLives;
+    private int _livesLost;
+    private float _lifeNotice;
+    private int _lastInventory;
+    private float _plateNotice;
     private MainMenuBattleScene? _mainMenuBattleScene;
     private ReleaseNotesCatalog _releaseNotes = new();
 
@@ -210,13 +217,13 @@ public sealed partial class UIManager
         new(330, 358, 620, 66),
         new(330, 434, 620, 66)
     };
-    private readonly Rectangle _saveSlotConfirmButton = new(330, 520, PlatformCapabilities.OnlineCoOp ? 170 : 200, 46);
-    private readonly Rectangle _saveSlotHostButton = new(510, 520, 170, 46);
+    private readonly Rectangle _saveSlotConfirmButton = new(330, 520, PlatformCapabilities.OnlineCoOp ? 140 : 200, 46);
+    private readonly Rectangle _saveSlotHostButton = new(480, 520, 140, 46);
     private readonly Rectangle _saveSlotDuplicateButton = PlatformCapabilities.OnlineCoOp
-        ? new Rectangle(690, 520, 130, 46)
+        ? new Rectangle(630, 520, 140, 46)
         : new Rectangle(540, 520, 200, 46);
     private readonly Rectangle _saveSlotDeleteButton = PlatformCapabilities.OnlineCoOp
-        ? new Rectangle(830, 520, 120, 46)
+        ? new Rectangle(780, 520, 170, 46)
         : new Rectangle(750, 520, 200, 46);
     private readonly Rectangle _saveSlotWriteConfirmButton = new(330, 520, 400, 46);
     private readonly Rectangle _saveSlotWriteDeleteButton = new(740, 520, 210, 46);
@@ -303,6 +310,8 @@ public sealed partial class UIManager
         _visualTimeSeconds = (_visualTimeSeconds + Math.Min(elapsedSeconds, 0.25f)) % 120f;
         AdvanceTooltip(elapsedSeconds);
         _creditPulse = MathF.Max(0, _creditPulse - elapsedSeconds);
+        _lifeNotice = MathF.Max(0, _lifeNotice - elapsedSeconds);
+        _plateNotice = MathF.Max(0, _plateNotice - elapsedSeconds);
         _loadDoubleClickRemaining = MathF.Max(0, _loadDoubleClickRemaining - elapsedSeconds);
     }
 
@@ -561,7 +570,6 @@ public sealed partial class UIManager
         {
             var option = SetupCardRectangle(1, index, _difficulties.Count);
             if (!option.Contains(point)) continue;
-            SetTooltipHover(option, FormatFieldSeparators(_difficulties[index].Description));
             if (input.LeftPressed) _selectedDifficultyIndex = index;
             return UiAction.None;
         }
@@ -571,11 +579,9 @@ public sealed partial class UIManager
             var option = SetupCardRectangle(2, index, setupChallenges.Count);
             if (!option.Contains(point)) continue;
             var mode = setupChallenges[index];
-            SetTooltipHover(option, ModeSummary(mode.Id));
             if (input.LeftPressed) _selectedChallengeIndex = _challenges.IndexOf(mode);
             return UiAction.None;
         }
-        SetTooltipHover(Rectangle.Empty, "");
         if (!input.LeftPressed) return UiAction.None;
         for (var index = 0; index < _maps.Count; index++)
         {
@@ -652,15 +658,18 @@ public sealed partial class UIManager
         for (var index = 0; index < 8; index++)
         {
             if (!SettingVisible(index) || !SettingsOptionRectangle(index).Contains(point)) continue;
-            _settingsSelection = index;
             if (index is 3 or 4)
             {
+                if (!VolumeSliderHitArea(SettingsOptionRectangle(index)).Contains(point)) return UiAction.None;
+                _settingsSelection = index;
                 SetVolumeFromSlider(index, input.MousePosition.X);
                 if (!input.LeftDown) return UiAction.ApplySettings;
                 _activeVolumeSlider = index;
                 return UiAction.PreviewSettings;
             }
-            return index == 7 ? UiAction.CloseSettings : ApplySelectedSetting(1);
+            _settingsSelection = index;
+            if (index == 7) return UiAction.CloseSettings;
+            return ApplySelectedSetting(index == 5 && DelayArrow(-1).Contains(point) ? -1 : 1);
         }
         return UiAction.None;
     }
@@ -680,7 +689,7 @@ public sealed partial class UIManager
                 _settings.ReducedEffects = !_settings.ReducedEffects;
                 break;
             case 5:
-                _settings.CycleAutoStart();
+                _settings.CycleAutoStart(direction);
                 break;
             case 6:
                 _settings.ShowHotkeyBadges = !_settings.ShowHotkeyBadges;
@@ -702,6 +711,13 @@ public sealed partial class UIManager
 
     private static Rectangle VolumeSliderTrack(Rectangle bounds) =>
         new(bounds.X + 210, bounds.Center.Y - 3, bounds.Width - 300, 6);
+
+    private static Rectangle VolumeSliderHitArea(Rectangle bounds)
+    {
+        var area = VolumeSliderTrack(bounds);
+        area.Inflate(10, 15);
+        return area;
+    }
 
     private Rectangle SettingsOptionRectangle(int index) => index switch
     {
@@ -743,7 +759,7 @@ public sealed partial class UIManager
             input.EnterPressed || input.NavigateUpPressed || input.NavigateDownPressed ||
             input.NavigateLeftPressed || input.NavigateRightPressed)
             _loadDoubleClickRemaining = 0;
-        if (input.EscapePressed)
+        if (input.EscapePressed || input.EnterPressed && _saveSlotDeleteArmed)
         {
             if (_saveSlotDeleteArmed)
             {
@@ -828,7 +844,11 @@ public sealed partial class UIManager
             if (!_saveStatusIsError) _persistenceStatus = "";
             return UiAction.None;
         }
-        if (_saveSlotBackButton.Contains(point)) return UiAction.CloseSaveSlots;
+        if (_saveSlotBackButton.Contains(point))
+        {
+            if (!_saveSlotDeleteArmed) return UiAction.CloseSaveSlots;
+            _saveSlotDeleteArmed = false;
+        }
         return UiAction.None;
     }
 
@@ -861,11 +881,18 @@ public sealed partial class UIManager
             var detailPoint = input.MousePosition.ToPoint();
             if (input.LeftPressed && _runHistoryLayoutButton.Contains(detailPoint) && SelectedRunHistoryEntry?.FinalLayout is not null)
                 return UiAction.ViewRunHistoryField;
-            if (input.EscapePressed || input.LeftPressed && _runHistoryDetailBackButton.Contains(input.MousePosition.ToPoint()))
+            if (input.EscapePressed || input.LeftPressed && _runHistoryDetailBackButton.Contains(detailPoint))
                 _runHistoryDetailOpen = false;
+            else if (_historyTowers.Length > 0 && (input.NavigateUpPressed || input.NavigateDownPressed))
+                _historyTowerIndex = Math.Clamp(_historyTowerIndex + (input.NavigateUpPressed ? -1 : 1), 0, _historyTowers.Length - 1);
+            else if (input.LeftPressed)
+            {
+                for (var index = 0; index < _historyTowers.Length; index++)
+                    if (HistoryTowerRow(index).Contains(detailPoint)) _historyTowerIndex = index;
+            }
             return UiAction.None;
         }
-        if (input.EscapePressed)
+        if (input.EscapePressed || input.EnterPressed && _runHistoryDeleteArmed)
         {
             if (_runHistoryDeleteArmed)
             {
@@ -874,9 +901,9 @@ public sealed partial class UIManager
             }
             return UiAction.CloseRunHistory;
         }
-        if (input.EnterPressed && SelectedRunHistoryEntry is not null)
+        if (input.EnterPressed && SelectedRunHistoryEntry is { } selectedRun)
         {
-            _runHistoryDetailOpen = true;
+            OpenRunHistoryDetail(selectedRun);
             return UiAction.None;
         }
         if (input.NavigateUpPressed || input.NavigateDownPressed)
@@ -924,10 +951,9 @@ public sealed partial class UIManager
             _runHistoryDeleteArmed = false;
             return UiAction.None;
         }
-        if (_runHistoryViewButton.Contains(point) && SelectedRunHistoryEntry is not null)
+        if (_runHistoryViewButton.Contains(point) && SelectedRunHistoryEntry is { } viewedRun)
         {
-            _runHistoryDeleteArmed = false;
-            _runHistoryDetailOpen = true;
+            OpenRunHistoryDetail(viewedRun);
             return UiAction.None;
         }
         if (_runHistoryDeleteButton.Contains(point) && SelectedRunHistoryEntry is not null)
@@ -940,7 +966,11 @@ public sealed partial class UIManager
             _runHistoryDeleteArmed = true;
             return UiAction.None;
         }
-        if (_saveSlotBackButton.Contains(point)) return UiAction.CloseRunHistory;
+        if (_saveSlotBackButton.Contains(point))
+        {
+            if (!_runHistoryDeleteArmed) return UiAction.CloseRunHistory;
+            _runHistoryDeleteArmed = false;
+        }
         return UiAction.None;
     }
 
@@ -1122,7 +1152,8 @@ public sealed partial class UIManager
     {
         _hudPointer = input.IsMouseOverLogicalCanvas ? input.MousePosition : new Vector2(-1, -1);
         _hudPressed = input.LeftPressed;
-        SetTooltipHover(_lockedApexButton, ApexUnlockTooltipText);
+        if (!HudThreatBounds.Contains(_hudPointer.ToPoint()) && !_autoProtocolButton.Contains(_hudPointer.ToPoint()))
+            SetTooltipHover(_lockedApexButton, ApexUnlockTooltipText);
     }
 
     public UiAction HandleGameplayInput(InputSnapshot input, MaximalBastion.GameSession session, Action<GameCommand>? commandSink = null, int playerId = 1)
@@ -1840,8 +1871,7 @@ public sealed partial class UIManager
         if (input.EnterPressed) return ActivateResultSelection(victory);
         if (!input.LeftPressed) return UiAction.None;
         var point = input.MousePosition.ToPoint();
-        if (ResultDetailsBounds.Contains(point)) { _resultDetails = !_resultDetails; return UiAction.None; }
-        var optionCount = victory ? 3 : 4;
+        var optionCount = victory ? 4 : 5;
         for (var selection = 0; selection < optionCount; selection++)
         {
             if (!ResultOptionRectangle(selection, victory).Contains(point)) continue;
@@ -1854,7 +1884,7 @@ public sealed partial class UIManager
 
     private void MoveResultSelection(bool victory, int delta)
     {
-        var optionCount = victory ? 3 : 4;
+        var optionCount = victory ? 4 : 5;
         for (var attempts = 0; attempts < optionCount; attempts++)
         {
             _resultMenuSelection = (_resultMenuSelection + delta + optionCount) % optionCount;
@@ -1864,6 +1894,12 @@ public sealed partial class UIManager
 
     private UiAction ActivateResultSelection(bool victory)
     {
+        if (_resultMenuSelection == (victory ? 3 : 4))
+        {
+            _restartArmed = false;
+            _resultDetails = !_resultDetails;
+            return UiAction.None;
+        }
         var restartSelection = victory ? 1 : 2;
         if (_resultMenuSelection == restartSelection)
         {
@@ -1896,6 +1932,7 @@ public sealed partial class UIManager
             0 => _resultContinueButton,
             1 => _resultRestartButton,
             2 => _resultMenuButton,
+            3 => ResultDetailsBounds,
             _ => Rectangle.Empty
         }
         : selection switch
@@ -1904,6 +1941,7 @@ public sealed partial class UIManager
         1 => _defeatRetryButton,
         2 => _defeatRestartButton,
         3 => _defeatMenuButton,
+        4 => ResultDetailsBounds,
         _ => Rectangle.Empty
     };
 
@@ -1935,7 +1973,7 @@ public sealed partial class UIManager
             CloseTargetPicker();
         }
         var battlefieldTooltips = (state == GameState.Playing || _readOnlyInspection) && session is { IsCoOpPaused: false };
-        if (state != GameState.GameSetup && !battlefieldTooltips) ResetTooltip();
+        if (!battlefieldTooltips) ResetTooltip();
         if (state == GameState.MainMenu)
         {
             DrawMainMenu(batch, p, transform ?? Matrix.Identity);
@@ -1984,6 +2022,17 @@ public sealed partial class UIManager
 
         if (session is null) return;
         DrawEnemySelection(batch, p, session);
+        if (state == GameState.Playing && !_targetPickerOpen && _hoveredUpgradePreview is { } upgrade &&
+            session.SelectedTower is { } selected)
+        {
+            var current = selected.IsSupport ? selected.EffectiveAuraRange : session.GetEffectiveRange(selected);
+            var prospective = selected.IsSupport
+                ? upgrade.AuraRange * (1f + (selected.IsOverdriven ? selected.Protocol.AuraRangeBonus : 0))
+                : upgrade.Range * current / MathF.Max(1, selected.Level.Range);
+            if (MathF.Abs(prospective - current) >= 2)
+                p.DashedRing(batch, selected.Position, prospective, ColorPalette.Violet * .82f,
+                    2 * (int)MathF.Ceiling(prospective * .20f), 1);
+        }
         DrawHud(batch, p, session);
         DrawSidebar(batch, p, session);
         if (state == GameState.Playing && session.IsCoOp) DrawRemoteCoOpCursor(batch, p, session);
@@ -2008,7 +2057,15 @@ public sealed partial class UIManager
         }
         else if (battlefieldTooltips)
         {
-            SetTooltipHover(_lockedApexButton, ApexUnlockTooltipText);
+            if (HudThreatBounds.Contains(_hudPointer.ToPoint()))
+            {
+                var live = session.Enemies.Count(enemy => !enemy.IsDead && !enemy.HasEscaped);
+                SetTooltipHover(HudThreatBounds, $"{live} on field · {Math.Max(0, session.EnemiesRemaining - live)} queued");
+            }
+            else if (_autoProtocolButton.Contains(_hudPointer.ToPoint()) && session.SelectedTower is null &&
+                     session.Towers.FirstOrDefault(t => t.Id == session.AutoOverdriveTowerId) is { } armed)
+                SetTooltipHover(_autoProtocolButton, $"Auto · {armed.Definition.DisplayName}");
+            else SetTooltipHover(_lockedApexButton, ApexUnlockTooltipText);
             DrawHoverTooltip(batch, p);
         }
     }
@@ -2041,38 +2098,26 @@ public sealed partial class UIManager
         if (_remoteCoOpSelectedTowerId > 0 && session.Towers.FirstOrDefault(tower => tower.Id == _remoteCoOpSelectedTowerId) is { } tower)
         {
             var radius = tower.Definition.Visual.Radius;
-            const int tagWidth = 34;
-            const int tagHeight = 15;
-            var tagY = (int)MathF.Round(tower.Position.Y - radius - tagHeight - 6f);
-            if (tagY < GameConstants.TopBarHeight + 2)
-                tagY = (int)MathF.Round(tower.Position.Y + radius + 7f);
-            var tag = new Rectangle((int)MathF.Round(tower.Position.X - tagWidth * 0.5f), tagY,
-                tagWidth, tagHeight);
+            var tag = RemoteSelectionTag(session, tower);
+            var tagAnchor = Vector2.Clamp(tower.Position, new Vector2(tag.Left, tag.Top), new Vector2(tag.Right, tag.Bottom));
+            var direction = Vector2.Normalize(tagAnchor - tower.Position);
+            var towerAnchor = tower.Position + direction * (radius + 2);
+            p.Line(batch, tagAnchor, towerAnchor, ColorPalette.Ink, 3);
+            p.Line(batch, tagAnchor, towerAnchor, color * .8f, 1);
             var shadow = new Rectangle(tag.X - 2, tag.Y - 2, tag.Width + 4, tag.Height + 4);
             p.FillRect(batch, shadow, ColorPalette.WithAlpha(ColorPalette.Ink, 245));
             p.FillRect(batch, tag, ColorPalette.PanelAlt);
             p.DrawRect(batch, tag, Color.Lerp(ColorPalette.Metal, color, .28f), 1);
             p.FillRect(batch, new Rectangle(tag.Left + 2, tag.Top + 3, 2, tag.Height - 6), color);
             p.Line(batch, new Vector2(tag.Left + 6, tag.Top + 2), new Vector2(tag.Right - 3, tag.Top + 2), color * .55f);
-            // SpriteFont exposes line bounds rather than tight glyph ink bounds.
-            // Each short label needs its own optical correction; keep these
-            // independent so tuning one player never shifts the other.
-            var playerLabelOffsetY = _remoteCoOpCursorPlayerId == 2 ? 1.25f : 0.25f;
-            DrawFittedCenteredText(batch, $"P{_remoteCoOpCursorPlayerId}",
-                tag.Center.ToVector2() + new Vector2(0, playerLabelOffsetY),
-                ColorPalette.Paper, 0.34f, tag.Width - 6, preserveInk: true);
-
-            var tagAboveTower = tag.Center.Y < tower.Position.Y;
-            var tagAnchor = new Vector2(tag.Center.X, tagAboveTower ? tag.Bottom : tag.Top);
-            var towerAnchor = tower.Position + new Vector2(0, tagAboveTower ? -radius - 2f : radius + 2f);
-            p.Line(batch, tagAnchor, towerAnchor, ColorPalette.Ink, 3);
-            p.Line(batch, tagAnchor, towerAnchor, color * .7f, 1);
+            DrawFittedCenteredText(batch, $"P{_remoteCoOpCursorPlayerId}", tag.Center.ToVector2() + Vector2.UnitX,
+                ColorPalette.Paper, .54f, tag.Width - 8, preserveInk: true);
         }
         var cursorTail = position + new Vector2(8, 11);
         p.Line(batch, position, cursorTail, ColorPalette.Ink, 6);
         p.Line(batch, position + new Vector2(2, 3), cursorTail, ColorPalette.Metal, 3);
         p.Line(batch, position, position + new Vector2(4, 5.5f), color, 2);
-        DrawText(batch, $"P{_remoteCoOpCursorPlayerId}", position + new Vector2(13, -17), color, 0.36f);
+        DrawText(batch, $"P{_remoteCoOpCursorPlayerId}", position + new Vector2(13, -17), color, .48f);
     }
 
     private void DrawRemotePlacementGhost(SpriteBatch batch, PrimitiveRenderer p, Vector2 modelPosition,
@@ -2093,7 +2138,20 @@ public sealed partial class UIManager
         {
             _resourceSession = session;
             _previousCredits = session.Economy.Credits;
-            _creditPulse = 0;
+            _creditPulse = _lifeNotice = _plateNotice = 0;
+            _lastLives = session.Economy.Lives;
+            _lastInventory = session.EmergencyInventory;
+        }
+        if (session.Economy.Lives < _lastLives)
+        {
+            _livesLost = (_lifeNotice > 0 ? _livesLost : 0) + _lastLives - session.Economy.Lives;
+            _lifeNotice = 1.2f;
+        }
+        _lastLives = session.Economy.Lives;
+        if (session.EmergencyInventory != _lastInventory)
+        {
+            _plateNotice = session.EmergencyInventory > _lastInventory && session.Generator is not null ? 1.2f : 0;
+            _lastInventory = session.EmergencyInventory;
         }
         if (_previousCredits != session.Economy.Credits)
         {
@@ -2195,6 +2253,9 @@ public sealed partial class UIManager
                 ColorPalette.Gold, ColorPalette.Ink, "Q", centerHotkeyVertically: true,
                 selected: session.TacticalPlacement == TacticalPlacementKind.PulsePlate);
 
+            if (_plateNotice > 0)
+                DrawFittedCenteredText(batch, "+1", new Vector2(993, _emergencyButton.Center.Y), ColorPalette.GreenText, .65f, 30);
+
             var generator = session.Content.Tactics.Generator;
             var generatorLabel = session.Generator is { } active
                 ? session.EmergencyInventory >= active.Level.Capacity
@@ -2289,7 +2350,7 @@ public sealed partial class UIManager
             var role = TowerInfo.ShortRole(tower);
             return placedCount > 0 ? $"{placedCount} PLACED  {role}" : role;
         }
-        return available ? TowerInfo.PriceAndRole(tower) : "MODE LOCKED";
+        return available ? TowerInfo.ShortRole(tower) : "MODE LOCKED";
     }
 
     private void DrawSidebar(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
@@ -2300,12 +2361,12 @@ public sealed partial class UIManager
         p.FillRect(batch, new Rectangle(972, 56, 296, 34), ColorPalette.Navy);
         if (session.IsCoOp && !session.IsSandbox)
         {
-            DrawDisplayText(batch, "Defenses", CoOpTacticalTitleBounds.Center.ToVector2(), ColorPalette.Paper, .82f, true);
+            DrawSidebarHeading(batch, "Defenses", CoOpTacticalTitleBounds.Left, CoOpTacticalTitleBounds.Center.Y, 1f);
         }
         else
         {
-            DrawDisplayText(batch, session.IsSandbox ? "Targets" : _archivedLayoutInspection ? "Defense archive" : "Defenses",
-                new Vector2(986, 64), ColorPalette.Paper,
+            DrawSidebarHeading(batch, session.IsSandbox ? "Targets" : _archivedLayoutInspection ? "Defense archive" : "Defenses",
+                980, session.IsSandbox ? 73 : 77,
                 session.IsSandbox ? .9f : _archivedLayoutInspection ? 0.88f : 1.0f);
         }
         if (session.IsSandbox)
@@ -2317,13 +2378,13 @@ public sealed partial class UIManager
                 _coOpLinkSilenceSeconds >= 5 ? ColorPalette.Coral : _coOpLinkSilenceSeconds >= 1.5f ? ColorPalette.Gold : ColorPalette.Green;
             p.FillRect(batch, CoOpLinkStatusBounds, ColorPalette.WithAlpha(ColorPalette.Ink, 120));
             p.DrawRect(batch, CoOpLinkStatusBounds, ColorPalette.WithAlpha(linkColor, 190), 1);
-            DrawFittedCenteredText(batch, linkLabel, CoOpLinkStatusBounds.Center.ToVector2(), linkColor, 0.37f,
+            DrawFittedCenteredText(batch, linkLabel, CoOpLinkStatusBounds.Center.ToVector2(), linkColor, .56f,
                 CoOpLinkStatusBounds.Width - 6);
             if (session.CanStartWave)
             {
                 p.FillRect(batch, CoOpReadyStatusBounds, ColorPalette.WithAlpha(ColorPalette.Ink, 72));
                 DrawFittedCenteredText(batch, CoOpReadyStatusLabel(_coOpWaveReadyMask), CoOpReadyStatusBounds.Center.ToVector2(),
-                    ColorPalette.Gold, 0.30f, CoOpReadyStatusBounds.Width - 8);
+                    ColorPalette.Gold, .56f, CoOpReadyStatusBounds.Width - 8);
             }
         }
 
@@ -2335,8 +2396,8 @@ public sealed partial class UIManager
             return;
         }
 
-        DrawSidebarDivider(batch, p, session.IsSandbox ? 200.5f : 203f);
-        DrawDisplayText(batch, "Towers", new Vector2(980, 207), ColorPalette.Paper, 0.78f);
+        DrawSidebarDivider(batch, p, session.IsSandbox ? 200.5f : 203.5f);
+        DrawSidebarHeading(batch, "Towers", 980, session.IsSandbox ? 214.5f : 215.5f, .78f);
         if (session.IsSandbox)
             DrawSandboxPlateCard(batch, p, session);
 
@@ -2347,10 +2408,10 @@ public sealed partial class UIManager
             var definition = towers[index];
             var column = index % 2;
             var row = index / 2;
-            var rect = new Rectangle(972 + column * 148, 228 + row * 44, 140, 39);
+            var rect = new Rectangle(972 + column * 152, 228 + row * 44, 144, 39);
             _towerCards[definition.Id] = rect;
             var available = session.IsTowerAvailable(definition.Id);
-            var affordable = available && session.Economy.CanAfford(definition.PurchaseCost);
+            var affordable = session.IsSandbox || session.Economy.CanAfford(definition.PurchaseCost);
             var selected = _readOnlyInspection
                 ? session.SelectedTower?.Definition.Id == definition.Id
                 : session.PlacementTowerId == definition.Id;
@@ -2373,26 +2434,52 @@ public sealed partial class UIManager
                 : selected ? ColorPalette.Surface(NightGridArt.TowerAccent(definition.Id), .22f) : ColorPalette.PanelAlt;
             var cardOutline = _readOnlyInspection
                 ? selected ? definition.Visual.PrimaryColor : ColorPalette.CardOutline
-                : !available ? ColorPalette.Muted : selected ? definition.Visual.PrimaryColor : affordable ? ColorPalette.CardOutline : ColorPalette.Coral;
+                : !available ? ColorPalette.Muted : selected ? definition.Visual.PrimaryColor : ColorPalette.CardOutline;
             p.FillRect(batch, rect, cardFill);
             if (selected || hovered)
                 p.DrawRect(batch, rect, locateTowers && placedCount > 0 ? definition.Visual.AccentColor : cardOutline, selected ? 2 : 1);
-            NightGridArt.Tower(batch, p, new Vector2(rect.X + 17, rect.Center.Y), 10, definition.Id, time: _settings.ReducedEffects ? 0 : _visualTimeSeconds);
-            if (!_readOnlyInspection && _settings.ShowHotkeyBadges)
-                DrawHotkeyBadge(batch, p, rect, index == 9 ? "0" : (index + 1).ToString(), available);
-            DrawFittedText(batch, definition.DisplayName, new Vector2(rect.X + 38, rect.Center.Y - 14), ColorPalette.Ink, 0.53f, 80);
-            var cardSubtitle = TowerCardSubtitle(definition, available, _readOnlyInspection, _archivedLayoutInspection, placedCount);
-            DrawFittedText(batch, cardSubtitle, new Vector2(rect.X + 38, rect.Center.Y + 2),
-                _readOnlyInspection ? placedCount > 0
-                    ? definition.Visual.AccentColor
-                    : ColorPalette.Muted
-                    : available ? affordable ? ColorPalette.Muted : ColorPalette.Coral : ColorPalette.Muted,
-                0.44f, 92);
+            NightGridArt.Tower(batch, p, new Vector2(rect.X + 18, rect.Center.Y), 12, definition.Id,
+                time: _settings.ReducedEffects ? 0 : _visualTimeSeconds);
+            var showKey = !_readOnlyInspection && _settings.ShowHotkeyBadges;
+            if (showKey) DrawHotkeyBadge(batch, p, rect, index == 9 ? "0" : (index + 1).ToString(), available);
+            var x = rect.X + 36;
+            DrawCardLine(batch, definition.DisplayName, x, rect.Y + 12, ColorPalette.Paper, .61f, rect.Right - x - (showKey ? 22 : 6));
+            if (!_readOnlyInspection && available && !session.IsSandbox)
+            {
+                var price = definition.PurchaseCost.ToString();
+                DrawCardLine(batch, price, x, rect.Y + 28, affordable ? ColorPalette.Gold : ColorPalette.Coral, .64f, 32);
+                x += (int)MathF.Ceiling(_font.MeasureString(price).X * .64f * GameConstants.FontDrawScale) + 7;
+            }
+            var subtitle = TowerCardSubtitle(definition, available, _readOnlyInspection, _archivedLayoutInspection, placedCount);
+            DrawCardLine(batch, subtitle, x, rect.Y + 28, _readOnlyInspection && placedCount > 0
+                ? ColorPalette.ReadableAccent(definition.Visual.AccentColor, cardFill) : ColorPalette.Muted,
+                .53f, rect.Right - x - 5);
         }
 
         DrawSidebarDivider(batch, p, 449);
-        DrawDisplayText(batch, "Intel", new Vector2(980, 453), ColorPalette.Paper, 0.78f);
+        DrawSidebarHeading(batch, "Intel", 980, 461.5f, .78f);
         DrawTowerIntel(batch, p, session);
+        if ((session.PlacementTowerId is not null || session.TacticalPlacement != TacticalPlacementKind.None) &&
+            !GameSession.IsInteractiveBattlefieldPosition(_hudPointer))
+        {
+            var (prompt, color) = PlacementStatus(session);
+            DrawFittedCenteredText(batch, prompt, new Vector2(1120, 691), color, .65f, 280);
+        }
+    }
+
+    private void DrawCardLine(SpriteBatch batch, string text, float x, float centerY, Color color, float scale, int width)
+    {
+        (text, scale) = FitCenteredText(text, scale, width);
+        var ink = TextInkExtents(_font, text);
+        DrawText(batch, text, new Vector2(x, centerY - (ink.X + ink.Y) * .5f * scale * GameConstants.FontDrawScale),
+            color, scale);
+    }
+
+    private void DrawSidebarHeading(SpriteBatch batch, string text, int x, float centerY, float scale)
+    {
+        var ink = TextInkExtents(_displayFont, text);
+        var offset = (ink.X + ink.Y) * .5f * scale * _displayRasterScale * GameConstants.FontDrawScale;
+        DrawDisplayText(batch, text, new Vector2(x, centerY - offset), ColorPalette.Paper, scale);
     }
 
     private static void DrawSidebarDivider(SpriteBatch batch, PrimitiveRenderer p, float centerY) =>
@@ -2432,9 +2519,10 @@ public sealed partial class UIManager
             p.DrawRect(batch, rect, !available ? ColorPalette.Muted : selected ? accent : ColorPalette.CardOutline,
                 selected ? 2 : 1);
         NightGridArt.Tower(batch, p, new Vector2(rect.X + 17, rect.Y + rect.Height * .5f), 7, "pulse_plate",
-            opacity: available ? 1 : .5f, lights: available && !_settings.ReducedEffects);
-        DrawPlateLabel("Plates", 38, .48f, available ? ColorPalette.Ink : ColorPalette.Muted);
-        DrawPlateLabel($"{plateCount}/{maximumPlates}", 90, .40f, ColorPalette.Muted);
+            level: session.Content.Tactics.EmergencyDefense.Charges, opacity: available ? 1 : .5f,
+            lights: available && !_settings.ReducedEffects);
+        DrawPlateLabel("Plates", 34, .59f, available ? ColorPalette.Ink : ColorPalette.Muted);
+        DrawPlateLabel($"{plateCount}/{maximumPlates}", 84, .55f, ColorPalette.Muted);
         if (_settings.ShowHotkeyBadges)
             DrawHotkeyBadge(batch, p, rect, "Q", available);
 
@@ -2481,31 +2569,27 @@ public sealed partial class UIManager
         _sandboxEnemyIndex = Math.Clamp(_sandboxEnemyIndex, 0, Math.Max(0, enemies.Count - 1));
         var enemy = enemies.Count > 0 ? enemies[_sandboxEnemyIndex] : null;
 
-        _sandboxEnemyPreviousButton = new Rectangle(972, 98, 38, 28);
-        var enemyDisplay = new Rectangle(1014, 98, 208, 28);
-        _sandboxEnemyNextButton = new Rectangle(1226, 98, 42, 28);
+        _sandboxEnemyPreviousButton = new Rectangle(972, 96, 38, 28);
+        var enemyDisplay = new Rectangle(1014, 96, 208, 28);
+        _sandboxEnemyNextButton = new Rectangle(1226, 96, 42, 28);
         DrawSandboxButton(batch, p, _sandboxEnemyPreviousButton, "<", enemies.Count > 1, ColorPalette.Cyan, "[");
         var enemyFill = enemy?.Visual.PrimaryColor ?? ColorPalette.Cyan;
         DrawButton(batch, p, enemyDisplay, enemy?.DisplayName.ToUpperInvariant() ?? "NO TARGETS", enemy is not null,
             enemyFill, enemy is null ? ColorPalette.Muted : SandboxEnemyButtonTextColor(enemy));
         DrawSandboxButton(batch, p, _sandboxEnemyNextButton, ">", enemies.Count > 1, ColorPalette.Cyan, "]");
 
-        _sandboxGroupButton = new Rectangle(972, 132, 70, 28);
-        _sandboxRankButton = new Rectangle(1046, 132, 70, 28);
-        _sandboxHealthButton = new Rectangle(1120, 132, 70, 28);
-        _sandboxSignalButton = new Rectangle(1194, 132, 74, 28);
-        var groupLabel = SandboxGroupSizes[_sandboxGroupIndex] switch
-        {
-            1 => "1 TARGET",
-            5 => "5 PACK",
-            _ => "12 SWARM"
-        };
+        _sandboxGroupButton = new Rectangle(972, 128, 70, 28);
+        _sandboxRankButton = new Rectangle(1046, 128, 70, 28);
+        _sandboxHealthButton = new Rectangle(1120, 128, 70, 28);
+        _sandboxSignalButton = new Rectangle(1194, 128, 74, 28);
+        var groupSize = SandboxGroupSizes[_sandboxGroupIndex];
+        var groupLabel = groupSize == 1 ? "1 TARGET" : $"{groupSize} TARGETS";
         var rank = SelectedSandboxRank(enemy?.Id ?? "");
         var rankLabel = rank.ToString().ToUpperInvariant();
         var healthLabel = _sandboxHealthIndex switch
         {
             1 => $"W10 {session.SandboxHealthMultiplierForWave(Math.Min(10, session.TotalWaves)):0.##}x",
-            2 => $"W20 {session.SandboxHealthMultiplierForWave(session.TotalWaves):0.##}x",
+            2 => $"W{session.TotalWaves} {session.SandboxHealthMultiplierForWave(session.TotalWaves):0.##}x",
             3 => "IMMORTAL",
             _ => "BASE HP"
         };
@@ -2553,9 +2637,8 @@ public sealed partial class UIManager
             DrawEnemyIntel(batch, p, session, selectedEnemy);
             return;
         }
-        var tacticalPreview = _hoveredTacticalPlacement != TacticalPlacementKind.None
-            ? _hoveredTacticalPlacement
-            : session.TacticalPlacement;
+        var tacticalPreview = session.TacticalPlacement != TacticalPlacementKind.None || session.PlacementTowerId is not null
+            ? session.TacticalPlacement : _hoveredTacticalPlacement;
         if (tacticalPreview == TacticalPlacementKind.PulsePlate)
         {
             DrawEmergencyIntel(batch, p, session);
@@ -2567,12 +2650,12 @@ public sealed partial class UIManager
             return;
         }
 
-        var previewId = _hoveredTowerCardId ?? session.PlacementTowerId;
+        var previewId = session.PlacementTowerId ?? _hoveredTowerCardId;
         TowerDefinition? preview = null;
         if (previewId is not null) session.Content.Towers.TryGetValue(previewId, out preview);
         if (preview is not null)
         {
-            DrawDefinitionIntel(batch, p, preview);
+            DrawDefinitionIntel(batch, p, session, preview);
             return;
         }
 
@@ -2596,8 +2679,8 @@ public sealed partial class UIManager
                 return;
             }
             var intelArea = new Rectangle(972, 474, 296, 238);
-            DrawFittedCenteredText(batch, "Select or hover over something to view details.",
-                intelArea.Center.ToVector2(), ColorPalette.Muted, .52f, intelArea.Width - 16);
+            DrawFittedCenteredText(batch, "Hover or select for details",
+                intelArea.Center.ToVector2(), ColorPalette.Muted, .62f, intelArea.Width - 16);
             return;
         }
 
@@ -2623,26 +2706,29 @@ public sealed partial class UIManager
             DrawSandboxButton(batch, p, _sandboxToggleTowerButton, tower.IsSandboxDisabled ? "ENABLE" : "DISABLE",
                 true, toggleFill, "D");
         }
-        var power = session.Map.GetPowerBuff(tower.Position);
-        var powerNodes = session.Map.GetPowerNodes(tower.Position);
-        var supportBuff = session.GetSupportBuff(tower);
-        var statHeader = tower.IsSandboxDisabled
-            ? "TOWER DISABLED"
-            : tower.IsDisrupted
-                ? $"DISRUPTED  {tower.DisruptionRemaining:0.0}s"
-                : tower.IsSuppressed
-                    ? $"SUPPRESSED  {tower.SuppressionRemaining:0.0}s"
-                : _hoveredUpgradePreviewLabel;
-        var showBoostSources = !tower.IsSandboxDisabled && !tower.IsDisrupted && !tower.IsSuppressed;
-        DrawTowerStatHeader(batch, statHeader,
-            tower.IsSandboxDisabled ? ColorPalette.Coral : tower.IsDisrupted ? ColorPalette.Disruption :
-            tower.IsSuppressed ? ColorPalette.Orange : _hoveredUpgradePreview is not null ? ColorPalette.Violet : ColorPalette.Muted,
-            showBoostSources ? supportBuff : default, showBoostSources ? powerNodes : Array.Empty<PowerNodeData>());
-        var comparisonStats = TowerInfo.ComparisonStats(tower.Definition, tower.Level, _hoveredUpgradePreview,
-            supportBuff, power, tower.IsOverdriven ? tower.Protocol : null,
-            session.GetSignalDamageMultiplier(tower), session.GetSignalRateMultiplier(tower));
-        DrawTowerStatGrid(batch, comparisonStats, 548);
-        DrawFittedText(batch, TowerLifetimeSummary(tower), new Vector2(980, 628), ColorPalette.Muted, 0.43f, 280);
+        if (!_targetPickerOpen || _targetPickerTowerId != tower.Id)
+        {
+            var power = session.Map.GetPowerBuff(tower.Position);
+            var powerNodes = session.Map.GetPowerNodes(tower.Position);
+            var supportBuff = session.GetSupportBuff(tower);
+            var statHeader = tower.IsSandboxDisabled
+                ? "TOWER DISABLED"
+                : tower.IsDisrupted
+                    ? $"DISRUPTED  {tower.DisruptionRemaining:0.0}s"
+                    : tower.IsSuppressed
+                        ? $"SUPPRESSED  {tower.SuppressionRemaining:0.0}s"
+                    : _hoveredUpgradePreviewLabel;
+            var showBoostSources = !tower.IsSandboxDisabled && !tower.IsDisrupted && !tower.IsSuppressed;
+            DrawTowerStatHeader(batch, statHeader,
+                tower.IsSandboxDisabled ? ColorPalette.Coral : tower.IsDisrupted ? ColorPalette.Disruption :
+                tower.IsSuppressed ? ColorPalette.Orange : _hoveredUpgradePreview is not null ? ColorPalette.Violet : ColorPalette.Muted,
+                showBoostSources ? supportBuff : default, showBoostSources ? powerNodes : Array.Empty<PowerNodeData>());
+            var comparisonStats = TowerInfo.ComparisonStats(tower.Definition, tower.Level, _hoveredUpgradePreview,
+                supportBuff, power, tower.IsOverdriven ? tower.Protocol : null,
+                session.GetSignalDamageMultiplier(tower), session.GetSignalRateMultiplier(tower));
+            DrawTowerStatGrid(batch, comparisonStats, 548);
+            DrawFittedText(batch, TowerLifetimeSummary(tower), new Vector2(980, 628), ColorPalette.Muted, .5f, 280);
+        }
 
         if (_readOnlyInspection)
         {
@@ -2721,7 +2807,7 @@ public sealed partial class UIManager
     }
 
     private string TargetButtonLabel(TowerInstance tower) =>
-        tower.TargetMode.ToString().ToUpperInvariant();
+        _targetPickerOpen && _targetPickerTowerId == tower.Id ? "CLOSE" : tower.TargetMode.ToString().ToUpperInvariant();
 
     private void DrawTargetPicker(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session,
         TowerInstance tower, bool enabled)
@@ -2731,13 +2817,14 @@ public sealed partial class UIManager
         var modes = session.AvailableTargetModes;
         const int columns = 4;
         const int buttonWidth = 68;
-        const int buttonHeight = 25;
+        const int buttonHeight = 34;
         const int gap = 3;
         var rows = (modes.Count + columns - 1) / columns;
         var contentWidth = columns * buttonWidth + (columns - 1) * gap;
         var contentHeight = rows * buttonHeight + (rows - 1) * gap;
         var contentX = 980;
-        var contentY = _targetButton.Top - 4 - contentHeight;
+        var contentY = 560;
+        DrawFittedCenteredText(batch, "TARGET PRIORITY", new Vector2(1120, 540), ColorPalette.Muted, .6f, 280);
         _targetPickerBounds = new Rectangle(contentX - 4, contentY - 4, contentWidth + 8, contentHeight + 8);
         p.FillRect(batch, _targetPickerBounds, ColorPalette.Panel);
         p.DrawRect(batch, _targetPickerBounds, ColorPalette.CardOutline);
@@ -2755,7 +2842,7 @@ public sealed partial class UIManager
             _targetModeButtons[mode] = bounds;
             var fill = mode == tower.TargetMode ? ColorPalette.Gold : ColorPalette.Cyan;
             DrawButton(batch, p, bounds, mode.ToString().ToUpperInvariant(), enabled, fill,
-                ContrastAwareButtonTextColor(fill), (index + 1).ToString());
+                ContrastAwareButtonTextColor(fill), (index + 1).ToString(), selected: mode == tower.TargetMode);
         }
     }
 
@@ -2801,8 +2888,8 @@ public sealed partial class UIManager
         ContrastAwareButtonTextColor(definition.Visual.PrimaryColor);
     internal static int TowerStatGridColumns(int statCount) => statCount > 9 ? 4 : 3;
     internal static int TowerStatGridRowHeight(int statCount) => statCount > 6 ? 24 : 32;
-    internal static float TowerStatGridLabelScale(int statCount) => TowerStatGridColumns(statCount) == 4 ? 0.40f : 0.48f;
-    internal static float TowerStatGridValueScale(int statCount) => TowerStatGridColumns(statCount) == 4 ? 0.48f : 0.57f;
+    internal static float TowerStatGridLabelScale(int statCount) => TowerStatGridColumns(statCount) == 4 ? .48f : .52f;
+    internal static float TowerStatGridValueScale(int statCount) => TowerStatGridColumns(statCount) == 4 ? .55f : .60f;
 
     private static string TowerLifetimeSummary(TowerInstance tower)
     {
@@ -2823,19 +2910,21 @@ public sealed partial class UIManager
         return utility is null ? summary : $"{summary}  {utility}";
     }
 
-    private void DrawDefinitionIntel(SpriteBatch batch, PrimitiveRenderer p, TowerDefinition definition)
+    private void DrawDefinitionIntel(SpriteBatch batch, PrimitiveRenderer p, GameSession session, TowerDefinition definition)
     {
-        var level = definition.Levels[0];
-        var comparisonStats = TowerInfo.ComparisonStats(definition, level);
+        var comparisonStats = TowerInfo.PlacementStats(session, definition);
         NightGridArt.Tower(batch, p, TowerIntelIconCenter, IntelIconRadius(definition.Visual.Radius), definition.Id);
         DrawDisplayValue(batch, definition.DisplayName, new Vector2(1036, 486), ColorPalette.Paper, .86f, 228);
-        DrawFittedText(batch, TowerInfo.PriceAndRole(definition),
+        DrawFittedText(batch, session.IsSandbox ? TowerInfo.ShortRole(definition) : TowerInfo.PriceAndRole(definition),
             new Vector2(1036, 510), ColorPalette.Muted, .57f, 228);
+        if (session.PlacementTowerId == definition.Id && session.ValidPlacementPosition is { } position &&
+            !definition.Behavior.Equals("aura", StringComparison.OrdinalIgnoreCase))
+            DrawTowerStatHeader(batch, null, ColorPalette.Muted, session.PlacementSupport(position), session.Map.GetPowerNodes(position));
         DrawTowerStatGrid(batch, comparisonStats, 548);
     }
 
     private static Color PowerNodeIntelTextColor(Color nodeColor) =>
-        ColorPalette.BalancedAccentText(nodeColor, ColorPalette.PanelAlt);
+        ColorPalette.ReadableAccent(nodeColor, ColorPalette.PanelAlt);
 
     private void DrawTowerStatHeader(SpriteBatch batch, string? label, Color labelColor,
         TowerBuff supportBuff, IReadOnlyList<PowerNodeData> powerNodes)
@@ -2858,7 +2947,7 @@ public sealed partial class UIManager
 
         const float maximumWidth = 280;
         var measuredWidth = parts.Sum(part => _font.MeasureString(part.Text).X) * GameConstants.FontDrawScale;
-        var scale = MathF.Max(TowerStatGridMinimumScale, MathF.Min(.45f, maximumWidth / MathF.Max(1, measuredWidth)));
+        var scale = MathF.Max(TowerStatGridMinimumScale, MathF.Min(.54f, maximumWidth / MathF.Max(1, measuredWidth)));
         var sourceWidth = parts.Skip(1).Sum(part => _font.MeasureString(part.Text).X) * GameConstants.FontDrawScale * scale;
         if (label is not null && parts.Count > 1 && measuredWidth * scale > maximumWidth)
             parts[0] = (Ellipsize(label, scale, MathF.Max(0, maximumWidth - sourceWidth)), labelColor);
@@ -2879,7 +2968,7 @@ public sealed partial class UIManager
     private void DrawEmergencyIntel(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
     {
         var definition = session.Content.Tactics.EmergencyDefense;
-        var card = new Rectangle(972, 474, 296, session.IsSandbox ? 178 : session.Waves.IsActive ? 222 : 202);
+        var card = new Rectangle(972, 474, 296, session.IsSandbox ? 178 : 198);
         p.FillRect(batch, card, ColorPalette.PanelAlt);
         p.DrawRect(batch, card, definition.Visual.PrimaryColor, 1);
         NightGridArt.Tower(batch, p, TowerIntelIconCenter, definition.Visual.Radius + 2, definition.Id, definition.Charges);
@@ -2893,12 +2982,14 @@ public sealed partial class UIManager
             DrawText(batch, "Reset Test clears plates.", new Vector2(980, 625), ColorPalette.Green, .52f);
             return;
         }
-        DrawWrappedText(batch, TacticalInfo.PlatePurchaseExplanation, new Rectangle(980, 625, 280, 30),
-            ColorPalette.Green, .52f, 2);
-        DrawText(batch, TacticalInfo.PlateForgeExplanation, new Vector2(980, 657), ColorPalette.Green, .52f);
-        if (session.Waves.IsActive)
-            DrawFittedText(batch, $"BUY 1 PLATE FOR {session.CurrentEmergencyDirectPurchaseCost}",
-                new Vector2(980, 677), ColorPalette.Gold, .52f, 280);
+        var buying = session.Waves.IsActive && session.EmergencyInventory == 0 &&
+                     session.EmergencyDefenses.Count < definition.MaximumActive;
+        var priceRule = buying
+            ? $"Next plate {session.CurrentEmergencyDirectPurchaseCost} · +{definition.DirectPurchaseCostIncrease} each this wave"
+            : TacticalInfo.PlatePurchaseExplanation;
+        DrawFittedText(batch, priceRule, new Vector2(980, 626),
+            buying && session.CanDirectPurchaseEmergencyDefense ? ColorPalette.Gold : ColorPalette.Muted, .58f, 280);
+        DrawFittedText(batch, TacticalInfo.PlateForgeExplanation, new Vector2(980, 646), ColorPalette.Muted, .58f, 280);
     }
 
     private void DrawSurgeZoneIntel(SpriteBatch batch, PrimitiveRenderer p, PowerNodeData zone)
@@ -2913,7 +3004,7 @@ public sealed partial class UIManager
         var card = new Rectangle(972, 474, 296, bonusTop + 54 - 474);
         p.FillRect(batch, card, ColorPalette.PanelAlt);
         p.DrawRect(batch, card, zone.NodeColor, 1);
-        PowerNodeArt.DrawDevice(batch, p, TowerIntelIconCenter, zone.NodeColor, 1.3f, !_settings.ReducedEffects);
+        PowerNodeArt.DrawDevice(batch, p, TowerIntelIconCenter, zone, 1.3f, !_settings.ReducedEffects);
         const int titleX = 1026;
         var (title, titleScale) = FitCenteredText(zone.DisplayName, .82f, card.Right - 4 - titleX);
         var ink = TextInkExtents(_font, title);
@@ -2948,7 +3039,7 @@ public sealed partial class UIManager
         var preview = active is { CanUpgrade: true } && active == session.SelectedGenerator &&
                       _upgradeButton.Contains(_hudPointer.ToPoint())
             ? definition.Levels[active.LevelIndex + 1] : null;
-        DrawTowerStatGrid(batch, TacticalInfo.ForgeStats(level, built: active is not null, preview: preview), 546);
+        DrawTowerStatGrid(batch, TacticalInfo.ForgeStats(level, preview), 546);
         if (!_archivedLayoutInspection)
             DrawText(batch, TacticalInfo.ForgeProductionExplanation, new Vector2(980, 589), ColorPalette.Muted, .52f);
 
@@ -3007,12 +3098,22 @@ public sealed partial class UIManager
             new Vector2(panel.Right - 28, panel.Y + 72), ColorPalette.Divider, 1);
 
         var changes = release?.Changes ?? [];
+        if (changes.Count == 1)
+        {
+            var lineup = new[] { "needle_turret", "prism_beam", "siege_mortar" };
+            for (var i = 0; i < lineup.Length; i++)
+            {
+                var center = new Vector2(panel.Right - 202 + 73 * i, panel.Y + 144);
+                NightGridArt.Tower(batch, p, center, 29, lineup[i], level: 3,
+                    angle: -MathHelper.PiOver2 + (i - 1) * .32f);
+            }
+        }
         for (var index = 0; index < changes.Count; index++)
         {
-            var y = panel.Y + 100 + index * 38;
-            p.FillRect(batch, new Rectangle(panel.X + 30, y + 6, 7, 7), ColorPalette.Gold);
+            var y = panel.Y + (changes.Count == 1 ? 132 : 96 + index * 38);
+            p.FillRect(batch, new Rectangle(panel.X + 30, y + 8, 7, 7), ColorPalette.Gold);
             DrawFittedText(batch, changes[index], new Vector2(panel.X + 52, y),
-                ColorPalette.Ink, 0.66f, panel.Width - 82);
+                ColorPalette.Paper, .78f, changes.Count == 1 ? 354 : panel.Width - 82);
         }
 
         DrawButton(batch, p, _releaseNotesBackButton, "BACK", true, ColorPalette.Violet);
@@ -3058,7 +3159,7 @@ public sealed partial class UIManager
 
         DrawButton(batch, p, _setupConfirmButton, _setupForCoOp ? "HOST" : "START", true, ColorPalette.Gold, primary: true);
         DrawButton(batch, p, _setupBackButton, "BACK", true, ColorPalette.CardOutline);
-        DrawHoverTooltip(batch, p);
+        DrawFittedCenteredText(batch, SetupSummary, new Vector2(640, 560), ColorPalette.Paper, .65f, 938);
     }
 
     private string _loadingTransitionTitle = "LOADING DEFENSE SYSTEMS";
@@ -3105,7 +3206,8 @@ public sealed partial class UIManager
         var ink = TextInkExtents(_displayFont, label);
         var scale = 12f / MathF.Max(1, ink.Y - ink.X);
         var origin = new Vector2(measured.X * .5f, (ink.X + ink.Y) * .5f);
-        batch.DrawString(_displayFont, label, new Vector2(bounds.Center.X, bounds.Top - 20),
+        var previousBottom = SetupCardRectangle(row - 1, 0, 1).Bottom;
+        batch.DrawString(_displayFont, label, new Vector2(bounds.Center.X, (previousBottom + bounds.Top) * .5f),
             ColorPalette.Paper, 0, origin, scale, SpriteEffects.None, 0);
     }
 
@@ -3113,6 +3215,8 @@ public sealed partial class UIManager
         bool selected, string? mapStyle = null, bool useMapBorder = false)
     {
         DrawSetupCardFrame(batch, p, rect, accent, selected, useMapBorder);
+        if (selected && useMapBorder)
+            p.MapSelectionCheck(batch, new Rectangle(rect.X + 12, rect.Center.Y - 10, 20, 20), accent);
         if (mapStyle is not null)
             MapEnvironmentRenderer.Emblem(batch, p, new Vector2(rect.X + 24, rect.Center.Y), mapStyle, 10);
         DrawFittedCenteredText(batch, label.ToUpperInvariant(), new Vector2(rect.Center.X + (mapStyle is null ? 0 : 14), rect.Center.Y),
@@ -3132,12 +3236,13 @@ public sealed partial class UIManager
         Color accent)
     {
         p.FillRect(batch, bounds, ColorPalette.PanelAlt);
-        p.FillRect(batch, new Rectangle(bounds.X, bounds.Y, 6, bounds.Height), accent);
-        p.DrawRect(batch, bounds, accent, _settingsSelection is 3 or 4 && SettingsOptionRectangle(_settingsSelection) == bounds ? 2 : 1);
+        var active = VolumeSliderHitArea(bounds).Contains(_hudPointer.ToPoint())
+            || _activeVolumeSlider is 3 or 4 && SettingsOptionRectangle(_activeVolumeSlider) == bounds;
+        p.DrawRect(batch, bounds, active ? accent : ColorPalette.CardOutline, active ? 2 : 1);
 
-        DrawFittedText(batch, label, new Vector2(bounds.X + 18, bounds.Center.Y - 9), ColorPalette.Ink, 0.52f, 174);
-        DrawTextRight(batch, $"{MathF.Round(volume * 100):0}%", new Vector2(bounds.Right - 18, bounds.Center.Y - 9),
-            ColorPalette.Ink, 0.52f);
+        DrawFittedText(batch, label, new Vector2(bounds.X + 20, bounds.Center.Y - 12), ColorPalette.Paper, .78f, 174);
+        DrawTextRight(batch, $"{MathF.Round(volume * 100):0}%", new Vector2(bounds.Right - 20, bounds.Center.Y - 11),
+            ColorPalette.Paper, .70f);
 
         var track = VolumeSliderTrack(bounds);
         p.FillRect(batch, track, ColorPalette.CardOutline);
@@ -3146,7 +3251,7 @@ public sealed partial class UIManager
         if (filledWidth > 0) p.FillRect(batch, new Rectangle(track.X, track.Y, filledWidth, track.Height), accent);
         var knobX = (int)MathF.Round(track.X + track.Width * clamped);
         var knob = new Rectangle(knobX - 5, track.Center.Y - 12, 10, 24);
-        p.FillRect(batch, knob, accent);
+        p.FillRect(batch, knob, active ? ColorPalette.Paper : accent);
         p.DrawRect(batch, knob, ColorPalette.Ink, 1);
     }
 
@@ -3174,21 +3279,24 @@ public sealed partial class UIManager
             p.DrawRect(batch, rect, selected ? ColorPalette.Cobalt : ColorPalette.CardOutline, selected ? 3 : 1);
             p.FillRect(batch, new Rectangle(rect.X, rect.Y, 8, rect.Height),
                 !slot.IsOccupied ? ColorPalette.Disabled : slot.IsCoOp ? ColorPalette.Violet : ColorPalette.Cyan);
-            DrawText(batch, SaveSlotLabel(slot.Slot), new Vector2(rect.X + 22, rect.Y + 13), ColorPalette.Navy, 0.68f);
+            DrawText(batch, SaveSlotLabel(slot.Slot), new Vector2(rect.X + 22, rect.Center.Y - 10), ColorPalette.Paper, .68f);
 
             if (!slot.IsOccupied)
             {
-                DrawText(batch, "EMPTY", new Vector2(rect.X + 150, rect.Center.Y), ColorPalette.Muted, 0.62f, true);
+                DrawText(batch, "EMPTY", new Vector2(rect.X + 150, rect.Center.Y - 10), ColorPalette.Muted, .62f);
                 continue;
             }
             if (slot.Error is not null)
             {
                 DrawText(batch, "UNREADABLE SAVE", new Vector2(rect.X + 150, rect.Y + 13), ColorPalette.Coral, 0.58f);
-                DrawText(batch, slot.Error, new Vector2(rect.X + 150, rect.Y + 39), ColorPalette.Muted, 0.42f);
+                DrawFittedText(batch, slot.Error, new Vector2(rect.X + 150, rect.Y + 36), ColorPalette.Muted, .56f, rect.Width - 170);
                 continue;
             }
 
-            var mapName = _maps.FirstOrDefault(map => map.Id.Equals(slot.MapId, StringComparison.OrdinalIgnoreCase)).Name;
+            var district = _maps.FirstOrDefault(map => map.Id.Equals(slot.MapId, StringComparison.OrdinalIgnoreCase));
+            var mapName = district.Name;
+            if (district.PathStyle is { } style)
+                MapEnvironmentRenderer.Emblem(batch, p, new Vector2(rect.Right - 36, rect.Center.Y), style, 15);
             if (string.IsNullOrWhiteSpace(mapName)) mapName = slot.MapId.Replace('_', ' ');
             var progress = slot.IsEndless && slot.CurrentWave > GameConstants.CampaignWaveCount
                 ? $"ENDLESS {slot.CurrentWave}"
@@ -3197,13 +3305,13 @@ public sealed partial class UIManager
                 ?? (string.IsNullOrWhiteSpace(slot.DifficultyId) ? "Hard" : slot.DifficultyId);
             var challengeName = _challenges.FirstOrDefault(x => x.Id.Equals(slot.ChallengeId, StringComparison.OrdinalIgnoreCase))?.DisplayName
                 ?? (string.IsNullOrWhiteSpace(slot.ChallengeId) ? "Standard" : slot.ChallengeId.Replace('_', ' '));
-            DrawFittedText(batch, $"{mapName.ToUpperInvariant()} · {difficultyName.ToUpperInvariant()}",
-                new Vector2(rect.X + 150, rect.Y + 12), ColorPalette.Ink, 0.58f, rect.Width - 164);
+            DrawFittedText(batch, $"{mapName}  ·  {difficultyName}  ·  {challengeName}",
+                new Vector2(rect.X + 150, rect.Y + 9), ColorPalette.Paper, .72f, rect.Width - 224);
             var localTime = slot.SavedAtUtc.Kind == DateTimeKind.Unspecified
                 ? DateTime.SpecifyKind(slot.SavedAtUtc, DateTimeKind.Utc).ToLocalTime()
                 : slot.SavedAtUtc.ToLocalTime();
             DrawFittedText(batch, $"{progress} · {localTime:g}{(slot.IsCoOp ? " · CO-OP" : "")}",
-                new Vector2(rect.X + 150, rect.Y + 39), ColorPalette.Muted, 0.48f, rect.Width - 164);
+                new Vector2(rect.X + 150, rect.Y + 36), ColorPalette.Muted, .56f, rect.Width - 224);
         }
 
         var selectedSlot = _saveSlots.FirstOrDefault(slot => slot.Slot == _selectedSaveSlot);
@@ -3228,9 +3336,8 @@ public sealed partial class UIManager
         DrawButton(batch, p, deleteButton,
             _saveSlotDeleteArmed ? $"CONFIRM DELETE {selectedLabel}" : $"DELETE {selectedLabel}",
             canDelete, _saveSlotDeleteArmed ? ColorPalette.Coral : ColorPalette.Orange);
-        DrawListNavigation(batch, p, _saveSlotPage, pageCount);
-        DrawMenuStatus(batch, _saveSlotDeleteArmed ? "Esc cancels." : _persistenceStatus,
-            _saveSlotDeleteArmed || _saveStatusIsError ? ColorPalette.Coral : ColorPalette.Muted);
+        DrawListNavigation(batch, p, _saveSlotPage, pageCount, _saveSlotDeleteArmed);
+        DrawMenuStatus(batch, _persistenceStatus, _saveStatusIsError ? ColorPalette.Coral : ColorPalette.Muted);
     }
 
     private static string SaveSlotLabel(int slot) =>
@@ -3270,19 +3377,22 @@ public sealed partial class UIManager
             p.FillRect(batch, rect, selected ? ColorPalette.Panel : ColorPalette.PanelAlt);
             p.DrawRect(batch, rect, selected ? ColorPalette.Cobalt : ColorPalette.CardOutline, selected ? 3 : 1);
             p.FillRect(batch, new Rectangle(rect.X, rect.Y, 8, rect.Height), accent);
-            DrawText(batch, entry.Victory ? "SECURED" : "BREACHED", new Vector2(rect.X + 22, rect.Y + 13), accent, 0.62f);
+            DrawText(batch, entry.Victory ? "SECURED" : "BREACHED", new Vector2(rect.X + 22, rect.Center.Y - 10), accent, .66f);
 
             var progress = entry.IsEndless && entry.CurrentWave > GameConstants.CampaignWaveCount
                 ? $"ENDLESS {entry.CurrentWave}"
                 : $"WAVE {entry.CurrentWave}/{RecordedCampaignTotal(entry)}";
-            DrawFittedText(batch, $"{entry.MapName.ToUpperInvariant()} · {entry.DifficultyName.ToUpperInvariant()} · {progress}",
-                new Vector2(rect.X + 150, rect.Y + 12), ColorPalette.Ink, 0.56f, rect.Width - 164);
+            var district = _maps.FirstOrDefault(map => map.Id.Equals(entry.MapId, StringComparison.OrdinalIgnoreCase));
+            if (district.PathStyle is { } style)
+                MapEnvironmentRenderer.Emblem(batch, p, new Vector2(rect.Right - 36, rect.Center.Y), style, 15);
+            DrawFittedText(batch, $"{entry.MapName}  ·  {entry.DifficultyName}  ·  {entry.ChallengeName}",
+                new Vector2(rect.X + 150, rect.Y + 9), ColorPalette.Paper, .72f, rect.Width - 224);
             var localTime = entry.CompletedAtUtc.Kind == DateTimeKind.Unspecified
                 ? DateTime.SpecifyKind(entry.CompletedAtUtc, DateTimeKind.Utc).ToLocalTime()
                 : entry.CompletedAtUtc.ToLocalTime();
             DrawFittedText(batch,
-                $"{localTime:g}{(entry.IsCoOp ? " · CO-OP" : "")}",
-                new Vector2(rect.X + 150, rect.Y + 39), ColorPalette.Muted, 0.44f, rect.Width - 164);
+                $"{progress} · {localTime:g}{(entry.IsCoOp ? " · CO-OP" : "")}",
+                new Vector2(rect.X + 150, rect.Y + 36), ColorPalette.Muted, .56f, rect.Width - 224);
         }
 
         if (pageEntries.Length > 0)
@@ -3293,19 +3403,21 @@ public sealed partial class UIManager
                 _runHistoryDeleteArmed ? "CONFIRM DELETE" : "DELETE",
                 SelectedRunHistoryEntry is not null, _runHistoryDeleteArmed ? ColorPalette.Coral : ColorPalette.Orange);
         }
-        DrawListNavigation(batch, p, _runHistoryPage, pageCount);
+        DrawListNavigation(batch, p, _runHistoryPage, pageCount, _runHistoryDeleteArmed);
         DrawMenuStatus(batch, _runHistoryStatus, ColorPalette.Muted);
     }
 
-    private void DrawListNavigation(SpriteBatch batch, PrimitiveRenderer p, int page, int pageCount)
+    private void DrawListNavigation(SpriteBatch batch, PrimitiveRenderer p, int page, int pageCount, bool deleting)
     {
         if (pageCount > 1)
         {
-            DrawText(batch, $"PAGE {page + 1}/{pageCount}", new Vector2(640, 574), ColorPalette.Muted, .48f, true);
+            var pageCenter = (_saveSlotRows[^1].Bottom + _saveSlotConfirmButton.Top) * .5f;
+            DrawText(batch, $"PAGE {page + 1}/{pageCount}", new Vector2(640, pageCenter), ColorPalette.Muted, .56f, true);
             DrawButton(batch, p, _saveSlotPreviousButton, "<", page > 0, ColorPalette.Cyan);
             DrawButton(batch, p, _saveSlotNextButton, ">", page + 1 < pageCount, ColorPalette.Cyan);
         }
-        DrawButton(batch, p, _saveSlotBackButton, "BACK", true, ColorPalette.Violet);
+        DrawButton(batch, p, _saveSlotBackButton, deleting ? "CANCEL  ·  ESC" : "BACK", true, ColorPalette.Violet);
+        if (deleting) DrawKeyboardFocus(batch, p, _saveSlotBackButton);
     }
 
     private static string CareerRunLabel(RunHistoryEntry? entry, Func<RunHistoryEntry, string> value) => entry is null
@@ -3317,6 +3429,72 @@ public sealed partial class UIManager
         if (entry.IsEndless && entry.CurrentWave > entry.TotalWaves)
             return GameConstants.CampaignWaveCount;
         return entry.TotalWaves > 0 ? entry.TotalWaves : GameConstants.CampaignWaveCount;
+    }
+
+    private void OpenRunHistoryDetail(RunHistoryEntry run)
+    {
+        _runHistoryDeleteArmed = false;
+        _runHistoryDetailOpen = true;
+        _historyTowerIndex = 0;
+        _historyTowers = run.Towers.OrderByDescending(tower => tower.ContributionDamage)
+            .ThenBy(tower => tower.DisplayName).Take(10).ToArray();
+    }
+
+    private static Rectangle HistoryTowerRow(int index) => new(50, 233 + index * 31, 738, 30);
+
+    private void DrawHistoryContributions(SpriteBatch batch, PrimitiveRenderer p, RunHistoryEntry entry)
+    {
+        var panel = new Rectangle(40, 170, 758, 460);
+        p.FillRect(batch, panel, ColorPalette.PanelAlt);
+        p.DrawRect(batch, panel, ColorPalette.CardOutline, 1);
+        DrawText(batch, "TOWER CONTRIBUTION", new Vector2(54, 182), ColorPalette.Paper, .68f);
+        p.FillRect(batch, new Rectangle(54, 205, 730, 2), ColorPalette.Cyan);
+        if (_historyTowers.Length == 0)
+        {
+            var summary = entry.TopTowerName == "NONE" ? "NO TOWER CONTRIBUTION RECORDED"
+                : $"SUMMARY ONLY  |  TOP {entry.TopTowerName.ToUpperInvariant()}  |  {entry.TopTowerContribution:0} IMPACT";
+            DrawFittedText(batch, summary, new Vector2(56, 250), ColorPalette.Muted, .60f, 720);
+            return;
+        }
+
+        DrawText(batch, "UNIT", new Vector2(62, 212), ColorPalette.Muted, .54f);
+        DrawTextRight(batch, "DAMAGE", new Vector2(354, 212), ColorPalette.Muted, .54f);
+        DrawTextRight(batch, "ASSIST", new Vector2(490, 212), ColorPalette.Muted, .54f);
+        DrawTextRight(batch, "KILLS", new Vector2(604, 212), ColorPalette.Muted, .54f);
+        DrawTextRight(batch, "IMPACT / CREDIT", new Vector2(772, 212), ColorPalette.Muted, .54f);
+        for (var index = 0; index < _historyTowers.Length; index++)
+        {
+            var tower = _historyTowers[index];
+            var row = HistoryTowerRow(index);
+            var y = row.Y + 7;
+            var accent = NightGridArt.TowerAccent(tower.TowerId);
+            if (_historyTowerIndex == index)
+            {
+                p.FillRect(batch, row, ColorPalette.Surface(accent, .15f));
+                p.FillRect(batch, new Rectangle(row.X, row.Y, 4, row.Height), accent);
+            }
+            else if ((index & 1) == 1) p.FillRect(batch, row, ColorPalette.Panel);
+            if (row.Contains(_hudPointer.ToPoint())) p.DrawRect(batch, row, ColorPalette.Paper, 1);
+            DrawFittedText(batch, CurrentTowerDisplayName(tower.TowerId, tower.DisplayName).ToUpperInvariant(),
+                new Vector2(62, y), ColorPalette.Paper, .62f, 162);
+            DrawTextRight(batch, tower.Damage.ToString("N0"), new Vector2(354, y), ColorPalette.Cobalt, .62f);
+            DrawTextRight(batch, tower.AssistDamageEquivalent.ToString("N0"), new Vector2(490, y), ColorPalette.Violet, .62f);
+            DrawTextRight(batch, tower.Kills.ToString("N0"), new Vector2(604, y), ColorPalette.Paper, .62f);
+            DrawTextRight(batch, tower.ImpactPerCredit.ToString("N1"), new Vector2(772, y), ColorPalette.AmberText, .62f);
+        }
+
+        var selected = _historyTowers[_historyTowerIndex];
+        var color = NightGridArt.TowerAccent(selected.TowerId);
+        p.FillRect(batch, new Rectangle(50, 553, 738, 66), ColorPalette.Panel);
+        p.FillRect(batch, new Rectangle(50, 553, 738, 2), color);
+        NightGridArt.Tower(batch, p, new Vector2(78, 587), 16, selected.TowerId, groundEffects: false);
+        DrawFittedText(batch, CurrentTowerDisplayName(selected.TowerId, selected.DisplayName),
+            new Vector2(106, 578), ColorPalette.Paper, .70f, 130);
+        DrawSummaryMetric(batch, "BUILT", selected.Purchases.ToString(), 252, 570, ColorPalette.Paper);
+        DrawSummaryMetric(batch, "UPGRADES", selected.Upgrades.ToString(), 339, 570, ColorPalette.Paper);
+        DrawSummaryMetric(batch, "SOLD", selected.Sales.ToString(), 460, 570, ColorPalette.Paper);
+        DrawSummaryMetric(batch, "PROTOCOLS", selected.ProtocolActivations.ToString(), 550, 570, ColorPalette.GreenText);
+        DrawSummaryMetric(batch, "CONTROL", $"{selected.ControlSeconds:0.0}s", 669, 570, ColorPalette.Cyan);
     }
 
     private void DrawRunHistoryDetail(SpriteBatch batch, PrimitiveRenderer p)
@@ -3333,11 +3511,11 @@ public sealed partial class UIManager
             ? DateTime.SpecifyKind(entry.CompletedAtUtc, DateTimeKind.Utc).ToLocalTime()
             : entry.CompletedAtUtc.ToLocalTime();
         var identity = $"{entry.MapName.ToUpperInvariant()}  |  {entry.DifficultyName.ToUpperInvariant()}  |  {entry.ChallengeName.ToUpperInvariant()}  |  {(entry.IsCoOp ? "CO-OP" : "SOLO")}  |  {localTime:g}";
-        DrawHeading(batch, "Run details", PageHeadingBand(CenteredTextTop(identity, 76, .46f, 1120)), 1.34f,
+        DrawHeading(batch, "Run details", PageHeadingBand(CenteredTextTop(identity, 76, .60f, 1120)), 1.34f,
             lowerBoundary: "Run identity");
         DrawFittedCenteredText(batch,
             identity,
-            new Vector2(640, 76), ColorPalette.Muted, 0.46f, 1120);
+            new Vector2(640, 76), ColorPalette.Muted, 0.60f, 1120);
 
         const int cardY = 94;
         DrawResultStatCard(batch, p, new Rectangle(50, cardY, 224, 58), "RESULT", entry.Victory ? "SECURED" : "BREACHED",
@@ -3352,48 +3530,9 @@ public sealed partial class UIManager
         var earnedMedals = CareerProgression.MedalsFor(entry);
         if (earnedMedals.Count > 0)
             DrawFittedCenteredText(batch, $"MEDALS  {string.Join(" · ", earnedMedals.Select(medal => medal.DisplayName.ToUpperInvariant()))}",
-                new Vector2(640, 160), ColorPalette.AmberText, 0.34f, 1160);
+                new Vector2(640, 160), ColorPalette.AmberText, 0.52f, 1160);
 
-        var towerPanel = new Rectangle(40, 170, 758, 460);
-        p.FillRect(batch, towerPanel, ColorPalette.PanelAlt);
-        p.DrawRect(batch, towerPanel, ColorPalette.CardOutline, 1);
-        DrawText(batch, "TOWER CONTRIBUTION", new Vector2(towerPanel.X + 14, towerPanel.Y + 12), ColorPalette.Navy, 0.68f);
-        p.FillRect(batch, new Rectangle(towerPanel.X + 14, towerPanel.Y + 35, towerPanel.Width - 28, 2), ColorPalette.Cyan);
-        DrawText(batch, "UNIT", new Vector2(56, 213), ColorPalette.Muted, 0.34f);
-        DrawFittedText(batch, "BUILT", new Vector2(176, 213), ColorPalette.Muted, 0.30f, 38);
-        DrawFittedText(batch, "UPGRADES", new Vector2(216, 213), ColorPalette.Muted, 0.30f, 54);
-        DrawFittedText(batch, "SOLD", new Vector2(272, 213), ColorPalette.Muted, 0.30f, 34);
-        DrawFittedText(batch, "DAMAGE", new Vector2(310, 213), ColorPalette.Muted, 0.30f, 70);
-        DrawFittedText(batch, "ASSIST", new Vector2(383, 213), ColorPalette.Muted, 0.30f, 70);
-        DrawFittedText(batch, "KILLS", new Vector2(456, 213), ColorPalette.Muted, 0.30f, 44);
-        DrawFittedText(batch, "PROTOCOLS", new Vector2(504, 213), ColorPalette.Muted, 0.30f, 64);
-        DrawFittedText(batch, "CONTROL", new Vector2(572, 213), ColorPalette.Muted, 0.30f, 74);
-        DrawTextRight(batch, "IMPACT / CREDIT", new Vector2(780, 213), ColorPalette.Muted, 0.30f);
-
-        var towers = entry.Towers.OrderByDescending(tower => tower.ContributionDamage).ThenBy(tower => tower.DisplayName).Take(10).ToArray();
-        if (towers.Length == 0)
-        {
-            DrawText(batch, entry.TopTowerName == "NONE" ? "NO TOWER CONTRIBUTION RECORDED" : $"SUMMARY ONLY  |  TOP {entry.TopTowerName.ToUpperInvariant()}  |  {entry.TopTowerContribution:0} IMPACT",
-                new Vector2(56, 250), ColorPalette.Muted, 0.52f);
-        }
-        for (var index = 0; index < towers.Length; index++)
-        {
-            var tower = towers[index];
-            var y = 239 + index * 36;
-            if ((index & 1) == 1) p.FillRect(batch, new Rectangle(50, y - 5, 738, 32), ColorPalette.Panel);
-            DrawFittedText(batch, CurrentTowerDisplayName(tower.TowerId, tower.DisplayName).ToUpperInvariant(),
-                new Vector2(56, y), ColorPalette.Ink, 0.43f, 116);
-            DrawFittedText(batch, tower.Purchases.ToString(), new Vector2(176, y), ColorPalette.Ink, 0.40f, 38);
-            DrawFittedText(batch, tower.Upgrades.ToString(), new Vector2(216, y), ColorPalette.Ink, 0.40f, 54);
-            DrawFittedText(batch, tower.Sales.ToString(), new Vector2(272, y), ColorPalette.Ink, 0.40f, 34);
-            DrawFittedText(batch, tower.Damage.ToString("0"), new Vector2(310, y), ColorPalette.Cobalt, 0.40f, 70);
-            DrawFittedText(batch, tower.AssistDamageEquivalent.ToString("0"), new Vector2(383, y), ColorPalette.Violet, 0.40f, 70);
-            DrawFittedText(batch, tower.Kills.ToString(), new Vector2(456, y), ColorPalette.Ink, 0.40f, 44);
-            DrawFittedText(batch, tower.ProtocolActivations.ToString(), new Vector2(504, y), ColorPalette.GreenText, 0.40f, 64);
-            DrawFittedText(batch, $"{tower.ControlSeconds:0.0}s", new Vector2(572, y), ColorPalette.Cyan, 0.40f, 74);
-            DrawTextRight(batch, tower.ImpactPerCredit.ToString("0.0"), new Vector2(780, y),
-                ColorPalette.BalancedAccentText(ColorPalette.Gold, ColorPalette.PanelAlt), 0.40f);
-        }
+        DrawHistoryContributions(batch, p, entry);
 
         var analysisPanel = new Rectangle(818, 170, 422, 460);
         p.FillRect(batch, analysisPanel, ColorPalette.PanelAlt);
@@ -3412,9 +3551,9 @@ public sealed partial class UIManager
         if (entry.FinalLayout is { } layout)
         {
             var towerCount = layout.Towers.Count;
-            DrawText(batch, "FINAL DEFENSE", new Vector2(834, 333), ColorPalette.Muted, 0.38f);
+            DrawText(batch, "FINAL DEFENSE", new Vector2(834, 333), ColorPalette.Muted, .54f);
             DrawFittedText(batch, $"{towerCount} {(towerCount == 1 ? "TOWER" : "TOWERS")}  |  {layout.Towers.Count(tower => tower.IsApex)} APEX",
-                new Vector2(940, 333), ColorPalette.Cobalt, 0.42f, 284);
+                new Vector2(964, 333), ColorPalette.Cobalt, .54f, 260);
             defensesY = 358;
         }
 
@@ -3453,35 +3592,53 @@ public sealed partial class UIManager
 
         DrawButton(batch, p, _hostCoOpButton, "HOST", true, ColorPalette.Cyan, primary: true);
 
-        DrawText(batch, "HOST ADDRESS", new Vector2(500, 307), _editingJoinCode ? ColorPalette.Muted : ColorPalette.Cobalt, 0.48f);
+        DrawText(batch, "HOST ADDRESS", new Vector2(500, 302), _editingJoinCode ? ColorPalette.Muted : ColorPalette.Cobalt, .61f);
+        DrawTextRight(batch, "Default port 28741", new Vector2(780, 302), ColorPalette.Muted, .61f);
         p.FillRect(batch, _joinHostField, ColorPalette.PanelAlt);
         p.DrawRect(batch, _joinHostField, !_editingJoinCode ? ColorPalette.Cobalt : ColorPalette.CardOutline, 2);
-        var hostText = string.IsNullOrWhiteSpace(_joinHostInput) ? "203.0.113.10  or  friend.example" : _joinHostInput;
-        DrawText(batch, hostText, new Vector2(640, _joinHostField.Center.Y), string.IsNullOrWhiteSpace(_joinHostInput) ? ColorPalette.Muted : ColorPalette.Ink, 0.66f, true);
-        DrawText(batch, "Default port 28741", new Vector2(798, _joinHostField.Y + 12), ColorPalette.Muted, 0.44f);
+        var address = VisibleHostAddress();
+        var placeholder = string.IsNullOrEmpty(address);
+        var x = _joinHostField.X + 16;
+        DrawText(batch, placeholder ? "203.0.113.10  or  friend.example" : address,
+            new Vector2(x, _joinHostField.Center.Y - 11), placeholder ? ColorPalette.Muted : ColorPalette.Paper, HostTextScale);
+        if (!_editingJoinCode)
+        {
+            var end = x + (int)MathF.Ceiling(_font.MeasureString(address).X * HostTextScale * GameConstants.FontDrawScale);
+            p.FillRect(batch, new Rectangle(end + (placeholder ? -5 : 2), _joinHostField.Center.Y - 9, 2, 18), ColorPalette.Paper);
+        }
 
-        DrawText(batch, "JOIN CODE", new Vector2(500, 375), _editingJoinCode ? ColorPalette.Cobalt : ColorPalette.Muted, 0.48f);
+        DrawText(batch, "JOIN CODE", new Vector2(500, 371), _editingJoinCode ? ColorPalette.Cobalt : ColorPalette.Muted, .61f);
         p.FillRect(batch, _joinCodeField, ColorPalette.PanelAlt);
         p.DrawRect(batch, _joinCodeField, _editingJoinCode ? ColorPalette.Cobalt : _joinCodeInput.Length == 6 ? ColorPalette.Green : ColorPalette.CardOutline, 2);
-        DrawText(batch, _joinCodeInput.PadRight(6, '_'), new Vector2(640, _joinCodeField.Center.Y), ColorPalette.Ink, 0.86f, true);
+        for (var i = 0; i < 6; i++)
+        {
+            var point = new Vector2(580 + i * 24, _joinCodeField.Center.Y);
+            if (i < _joinCodeInput.Length)
+                DrawText(batch, _joinCodeInput[i].ToString(), point, ColorPalette.Paper, .94f, true);
+            else
+                p.Line(batch, point + new Vector2(-7, 9), point + new Vector2(7, 9), ColorPalette.Muted, 2);
+        }
+        if (_editingJoinCode)
+            p.FillRect(batch, new Rectangle(568 + _joinCodeInput.Length * 24, _joinCodeField.Center.Y - 10, 2, 20), ColorPalette.Paper);
 
         DrawButton(batch, p, _joinCoOpButton, "JOIN", CanJoinOnline, ColorPalette.Cyan, primary: CanJoinOnline);
         DrawButton(batch, p, _backButton, "BACK", true, ColorPalette.Violet);
-        var focus = CoOpMenuActionRectangle(Math.Clamp(_coOpMenuSelection, 0, 2));
-        focus.Inflate(3, 3);
-        p.DrawRect(batch, focus, ColorPalette.Ink, 2);
+        if (_coOpMenuSelection != 1 || CanJoinOnline)
+            DrawKeyboardFocus(batch, p, CoOpMenuActionRectangle(_coOpMenuSelection));
         DrawText(batch, "Two players. Shared defenses.", new Vector2(640, 590), ColorPalette.Muted, 0.56f, true);
         DrawFittedCenteredText(batch, "Internet hosting requires TCP port 28741 forwarding.",
-            new Vector2(640, 672), ColorPalette.Gold, 0.46f, 900);
+            new Vector2(640, 672), ColorPalette.Gold, .58f, 900);
     }
 
     private void DrawCoOpLobby(SpriteBatch batch, PrimitiveRenderer p)
     {
         DrawMenuFrame(batch, p);
         DrawMenuPanel(batch, p, new Rectangle(390, 150, 500, 330), ColorPalette.Cyan);
-        var headingBottom = string.IsNullOrEmpty(CoOpLobbyCode)
-            ? CenteredTextTop(CoOpLobbyDetail, 392, .62f, 440)
-            : CenteredTextTop("JOIN CODE", 260, .62f);
+        var hasCode = !string.IsNullOrEmpty(CoOpLobbyCode);
+        var detail = ConnectionLines(440);
+        var top = (hasCode ? 417 : 370) - (detail.Length - 1) * 11;
+        var headingBottom = hasCode ? CenteredTextTop("JOIN CODE", 260, .62f)
+            : CenteredTextTop(detail[0], top, ConnectionScale);
         DrawHeading(batch, CoOpLobbyTitle, new Rectangle(414, 152, 452, headingBottom - 152), 1.25f,
             lowerBoundary: string.IsNullOrEmpty(CoOpLobbyCode) ? "Connection detail" : "Join code label");
         if (!string.IsNullOrEmpty(CoOpLobbyCode))
@@ -3491,9 +3648,9 @@ public sealed partial class UIManager
             p.DrawRect(batch, _coOpLobbyCodeButton, ColorPalette.Cobalt, 2);
             DrawText(batch, CoOpLobbyCode, new Vector2(640, 302), ColorPalette.Cobalt, 1.55f, true);
             DrawText(batch, _coOpLobbyCopyStatus, new Vector2(640, 348),
-                _coOpLobbyCopyStatus == "COPIED" ? ColorPalette.Green : ColorPalette.Muted, 0.48f, true);
+                _coOpLobbyCopyStatus == "COPIED" ? ColorPalette.GreenText : ColorPalette.Muted, .56f, true);
         }
-        DrawFittedCenteredText(batch, CoOpLobbyDetail, new Vector2(640, 392), ColorPalette.Muted, 0.62f, 440);
+        DrawConnectionDetail(batch, detail, top);
         DrawButton(batch, p, _backButton, "CANCEL", true, ColorPalette.Coral);
     }
 
@@ -3502,12 +3659,13 @@ public sealed partial class UIManager
         p.FillRect(batch, new Rectangle(0, 0, GameConstants.LogicalWidth, GameConstants.LogicalHeight), ColorPalette.WithAlpha(ColorPalette.Navy, 205));
         var panel = new Rectangle(370, 204, 540, 292);
         DrawMenuPanel(batch, p, panel, _coOpPeerConnected ? ColorPalette.Cyan : ColorPalette.Coral);
-        // The compact status line's first raster row sits inside its glyph crop.
-        var detailTop = CenteredTextTop(CoOpLobbyDetail, 320, .60f, panel.Width - 48) + 1;
+        var detail = ConnectionLines(panel.Width - 48);
+        var top = 313 - (detail.Length - 1) * 11;
+        var detailTop = CenteredTextTop(detail[0], top, ConnectionScale);
         DrawHeading(batch, CoOpLobbyTitle, new Rectangle(panel.X + 24, panel.Top + 2, panel.Width - 48,
             detailTop - panel.Top - 2), 1.15f,
             lowerBoundary: "Connection detail");
-        DrawFittedCenteredText(batch, CoOpLobbyDetail, new Vector2(640, 320), ColorPalette.Muted, .60f, panel.Width - 48);
+        DrawConnectionDetail(batch, detail, top);
         if (!string.IsNullOrEmpty(CoOpLobbyCode))
         {
             DrawText(batch, "REJOIN CODE", new Vector2(640, 360), ColorPalette.Muted, 0.50f, true);
@@ -3515,9 +3673,9 @@ public sealed partial class UIManager
             p.DrawRect(batch, _coOpReconnectCodeButton, ColorPalette.Cobalt, 2);
             DrawText(batch, CoOpLobbyCode, new Vector2(640, 393), ColorPalette.Cobalt, 1.2f, true);
             DrawText(batch, _coOpLobbyCopyStatus, new Vector2(640, 432),
-                _coOpLobbyCopyStatus == "COPIED" ? ColorPalette.Green : ColorPalette.Muted, 0.44f, true);
+                _coOpLobbyCopyStatus == "COPIED" ? ColorPalette.GreenText : ColorPalette.Muted, .56f, true);
         }
-        DrawText(batch, "The match is paused and preserved.  ESC leaves the session.", new Vector2(640, 466), ColorPalette.Coral, 0.54f, true);
+        DrawText(batch, "Match paused. Press Esc to leave.", new Vector2(640, 466), ColorPalette.Coral, .62f, true);
     }
 
     private void DrawMenuPanel(SpriteBatch batch, PrimitiveRenderer p, Rectangle panel, Color accent)
@@ -3558,10 +3716,10 @@ public sealed partial class UIManager
         }
         else
         {
-            DrawResultDistrict(batch, p, session.Map.Definition, new Rectangle(310, 282, 300, 195), victory);
-            DrawFittedText(batch, session.Map.Definition.DisplayName, new Vector2(658, 285), ColorPalette.Paper, 1.08f, 315);
-            DrawText(batch, FormatRunDuration(session.Statistics.SimulatedSeconds), new Vector2(658, 334), ColorPalette.Muted, .8f);
-            DrawOutcomeEmblem(batch, p, new Vector2(814, 455), victory);
+            DrawResultDistrict(batch, p, session, new Rectangle(316, 284, 330, 224), victory);
+            DrawOutcomeEmblem(batch, p, new Vector2(820, 348), session.Map.Definition.PathVisual.Style, victory);
+            DrawDisplayText(batch, session.Map.Definition.DisplayName, new Vector2(820, 428), ColorPalette.Paper, 1.05f, true);
+            DrawText(batch, FormatRunDuration(session.Statistics.SimulatedSeconds), new Vector2(820, 464), ColorPalette.Muted, .8f, true);
         }
         DrawButton(batch, p, ResultDetailsBounds, _resultDetails ? "OVERVIEW" : "STATISTICS", true, ColorPalette.CardOutline);
 
@@ -3576,7 +3734,8 @@ public sealed partial class UIManager
         else
         {
             DrawButton(batch, p, _defeatFieldButton, "VIEW FIELD", true, ColorPalette.Cyan);
-            DrawButton(batch, p, _defeatRetryButton, "RETRY WAVE", _retryCheckpointWave.HasValue, ColorPalette.Cyan, primary: true);
+            DrawButton(batch, p, _defeatRetryButton, RetryActionLabel,
+                _retryCheckpointWave.HasValue, ColorPalette.Cyan, primary: true);
             DrawButton(batch, p, _defeatRestartButton,
                 _restartArmed ? "CONFIRM RESTART" : session.IsCoOp ? "RESTART CO-OP" : "RESTART", true,
                 _restartArmed ? ColorPalette.Coral : ColorPalette.Cobalt);
@@ -3584,13 +3743,7 @@ public sealed partial class UIManager
         }
         if (_restartArmed)
             DrawFittedCenteredText(batch, RestartPreservationLabel, new Vector2(640, 562), ColorPalette.Coral, 0.42f, 620);
-        else if (!victory && _retryContinuesSolo)
-            DrawFittedCenteredText(batch, "CO-OP CHECKPOINT CONTINUES SOLO", new Vector2(640, 562),
-                ColorPalette.GreenText, 0.42f, 650);
-        var optionCount = victory ? 3 : 4;
-        var focus = ResultOptionRectangle(Math.Clamp(_resultMenuSelection, 0, optionCount - 1), victory);
-        focus.Inflate(3, 3);
-        p.DrawRect(batch, focus, ColorPalette.Ink, 2);
+        DrawKeyboardFocus(batch, p, ResultOptionRectangle(_resultMenuSelection, victory));
     }
 
     private void DrawDefeatFieldControls(SpriteBatch batch, PrimitiveRenderer p)
@@ -3637,26 +3790,20 @@ public sealed partial class UIManager
         {
             var tower = leaders[index];
             var y = rect.Y + 54 + index * 53 + (index > 0 ? 16 : 0);
-            var color = index switch
-            {
-                0 => ColorPalette.Cobalt,
-                1 => ColorPalette.Violet,
-                2 => ColorPalette.Cyan,
-                _ => ColorPalette.Orange
-            };
+            var color = NightGridArt.TowerAccent(tower.TowerId);
             DrawFittedText(batch, CurrentTowerDisplayName(tower.TowerId, tower.DisplayName).ToUpperInvariant(),
                 new Vector2(rect.X + 14, y), ColorPalette.Paper, 0.58f, (rect.Width - 28) * .4f);
             var contribution = tower.AssistDamageEquivalent > 0
                 ? $"{tower.Damage:N0} DAMAGE +{tower.AssistDamageEquivalent:N0} ASSIST"
                 : $"{tower.Damage:N0} DAMAGE   {tower.Kills:N0} KILLS";
-            DrawTextRight(batch, Ellipsize(contribution, .44f, (rect.Width - 28) * .58f),
-                new Vector2(rect.Right - 14, y + 1), ColorPalette.Muted, .44f);
+            DrawTextRight(batch, Ellipsize(contribution, .54f, (rect.Width - 28) * .60f),
+                new Vector2(rect.Right - 14, y + 1), ColorPalette.Muted, .54f);
             var bar = new Rectangle(rect.X + 14, y + 23, rect.Width - 28, 7);
             p.FillRect(batch, bar, ColorPalette.Disabled);
             p.FillRect(batch, new Rectangle(bar.X, bar.Y, Math.Max(2, (int)(bar.Width * tower.ContributionDamage / maximum)), bar.Height), color);
             if (index == 0)
                 DrawText(batch, $"{tower.DamagePerCredit:N1} IMPACT / CREDIT", new Vector2(bar.X, bar.Bottom + 4),
-                    ColorPalette.Cobalt, .46f);
+                    ColorPalette.BalancedAccentText(color, ColorPalette.PanelAlt), .54f);
         }
     }
 
@@ -3671,7 +3818,7 @@ public sealed partial class UIManager
 
         var economy = session.Economy;
         var stats = session.Statistics;
-        var elapsed = TimeSpan.FromSeconds(stats.SimulatedSeconds);
+        var elapsed = FormatRunDuration(stats.SimulatedSeconds);
         var left = rect.X + 14;
         var right = rect.X + 134;
         DrawSummaryMetric(batch, "CREDITS EARNED", economy.TotalCreditsEarned.ToString(), left, rect.Y + 53, ColorPalette.Gold);
@@ -3684,7 +3831,7 @@ public sealed partial class UIManager
             ("PLATE DAMAGE", stats.EmergencyDamage.ToString("0"), ColorPalette.Coral, stats.EmergencyDamage != 0),
             ("FORGED", stats.GeneratedCharges.ToString(), ColorPalette.GreenText, stats.GeneratedCharges != 0));
         p.FillRect(batch, new Rectangle(rect.X + 14, rect.Bottom - 49, rect.Width - 28, 1), ColorPalette.Divider);
-        DrawText(batch, $"DEFENSE TIME  {elapsed.Minutes:00}:{elapsed.Seconds:00}", new Vector2(rect.X + 14, rect.Bottom - 27), ColorPalette.Cobalt, 0.52f);
+        DrawText(batch, $"DEFENSE TIME  {elapsed}", new Vector2(rect.X + 14, rect.Bottom - 31), ColorPalette.Cobalt, .64f);
     }
 
     private void DrawDefenseMetrics(SpriteBatch batch, Point origin, Point spacing, bool devicesEnabled,
@@ -3702,9 +3849,9 @@ public sealed partial class UIManager
 
     private void DrawSummaryMetric(SpriteBatch batch, string label, string value, int x, int y, Color valueColor)
     {
-        DrawText(batch, label, new Vector2(x, y), ColorPalette.Muted, 0.38f);
-        DrawText(batch, value, new Vector2(x, y + 15),
-            ColorPalette.BalancedAccentText(ColorPalette.Text(valueColor), ColorPalette.PanelAlt), 0.58f);
+        DrawText(batch, label, new Vector2(x, y), ColorPalette.Muted, .54f);
+        DrawText(batch, value, new Vector2(x, y + 16),
+            ColorPalette.BalancedAccentText(ColorPalette.Text(valueColor), ColorPalette.PanelAlt), .66f);
     }
 
     private void DrawPauseOverlay(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
@@ -3713,11 +3860,11 @@ public sealed partial class UIManager
         DrawMenuPanel(batch, p, PausePanelBounds, ColorPalette.Muted);
         var gameTime = PauseGameTimeLabel(session);
         DrawHeading(batch, "Paused", new Rectangle(444, 135, 392,
-            CenteredTextTop(gameTime, PauseGameTimeBounds.Center.Y, .48f, 360) - 135),
+            CenteredTextTop(gameTime, PauseGameTimeBounds.Center.Y, .60f, 360) - 135),
             lowerBoundary: "Game time");
         DrawFittedCenteredText(batch,
             gameTime,
-            PauseGameTimeBounds.Center.ToVector2(), ColorPalette.Muted, 0.48f, 360);
+            PauseGameTimeBounds.Center.ToVector2(), ColorPalette.Muted, .60f, 360);
 
         DrawButton(batch, p, PauseResumeBounds, "RESUME", true, ColorPalette.Gold, primary: true);
         DrawButton(batch, p, PauseSettingsBounds, "SETTINGS", true, ColorPalette.Muted);
@@ -3753,13 +3900,17 @@ public sealed partial class UIManager
         var hovered = enabled && rect.Contains(_hudPointer.ToPoint());
         var actionColor = fillColor == ColorPalette.Cyan ? ColorPalette.Muted : fillColor;
         var accent = enabled || statusActive ? Color.Lerp(actionColor, ColorPalette.Muted, .22f) : ColorPalette.Disabled;
-        var background = selected ? ColorPalette.Surface(fillColor, .22f)
+        var goldAction = enabled && primary && rect.Height >= 40 && fillColor == ColorPalette.Gold;
+        var background = goldAction ? ColorPalette.Surface(fillColor, hovered ? .24f : .14f)
+            : selected ? ColorPalette.Surface(fillColor, .22f)
             : ColorPalette.Surface(accent, hovered ? HoverSurfaceTint : SecondarySurfaceTint);
         p.FillRect(batch, new Rectangle(rect.X + 2, rect.Y + ButtonShadowDepth, rect.Width, rect.Height), ColorPalette.Canvas);
         p.FillRect(batch, rect, background);
         var outline = selected ? fillColor : hovered ? accent : Color.Lerp(ColorPalette.CardOutline, accent, .30f);
         p.DrawRect(batch, rect, outline, selected ? 2 : 1);
-        if (!selected)
+        if (goldAction)
+            p.FillRect(batch, new Rectangle(rect.X, rect.Y + 4, 5, rect.Height - 8), ColorPalette.Gold);
+        else if (!selected)
             p.FillRect(batch, new Rectangle(rect.X, rect.Y + 3, hovered ? 3 : 2, rect.Height - 6),
                 accent * (hovered ? 1 : .65f));
         if (hovered)
@@ -3769,34 +3920,41 @@ public sealed partial class UIManager
             p.FillRect(batch, new Rectangle(rect.X + 4 + sweep, rect.Bottom - 3, 4, 1), ColorPalette.Paper);
             if (_hudPressed) p.FillRect(batch, rect, accent * .14f);
         }
-        var scale = primary && rect.Height >= 40 ? ControlTextScale * 1.1f : ControlTextScale;
+        var scale = goldAction ? .83f : primary && rect.Height >= 40 ? ControlTextScale * 1.1f : ControlTextScale;
         var measured = _font.MeasureString(text).X * scale * GameConstants.FontDrawScale;
         var showHotkeyBadge = _settings.ShowHotkeyBadges && !string.IsNullOrWhiteSpace(hotkey);
+        var height = HotkeyHeight(rect, centerHotkeyVertically);
         var badgeAllowance = showHotkeyBadge
-            ? (centerHotkeyVertically ? 2 * TacticalKeycapSize : Math.Min(12, rect.Width / 8))
+            ? Math.Max(height, MathF.Ceiling(_font.MeasureString(hotkey!).X * HotkeyScale(height)) + 5)
             : 0;
         var symbolAllowance = symbol == ButtonSymbol.None ? 0 : 16;
-        var textWidth = rect.Width - 12 - badgeAllowance - symbolAllowance;
+        var textWidth = rect.Width - (rect.Width < 96 ? 8 : 12) - badgeAllowance - symbolAllowance;
         if (measured > textWidth) scale *= textWidth / measured;
-        scale = MathF.Max(0.38f, scale);
+        scale = MathF.Max(0.36f, scale);
         var foreground = enabled || statusActive ? ColorPalette.Text(textColor ?? ColorPalette.Paper) : ColorPalette.Muted;
-        DrawText(batch, text, new Vector2(rect.Center.X - symbolAllowance * .5f, rect.Center.Y), foreground, scale, true);
+        var labelCenter = rect.Center.X - (symbolAllowance + badgeAllowance) * .5f;
+        DrawText(batch, text, new Vector2(labelCenter, rect.Center.Y), foreground, scale, true);
         if (symbol != ButtonSymbol.None)
         {
             var width = _font.MeasureString(text).X * scale * GameConstants.FontDrawScale;
-            DrawButtonSymbol(batch, p, symbol, new Vector2(rect.Center.X + width * .5f + 2, rect.Center.Y), foreground);
+            DrawButtonSymbol(batch, p, symbol, new Vector2(labelCenter + width * .5f + 2, rect.Center.Y), foreground);
         }
         if (showHotkeyBadge) DrawHotkeyBadge(batch, p, rect, hotkey!, enabled, centerHotkeyVertically);
     }
 
-    private const int TacticalKeycapSize = 10;
+    private const int TacticalKeycapSize = 14;
+
+    private static int HotkeyHeight(Rectangle button, bool centerVertically) =>
+        centerVertically ? TacticalKeycapSize : button.Height >= 38 ? 15 : 12;
+
+    private static float HotkeyScale(int height) => (height - 5) * .054f * GameConstants.FontDrawScale;
 
     private void DrawHotkeyBadge(SpriteBatch batch, PrimitiveRenderer p, Rectangle button, string hotkey,
         bool enabled, bool centerVertically = false)
     {
         var label = hotkey.ToUpperInvariant();
-        var height = centerVertically ? TacticalKeycapSize : Math.Clamp(button.Height / 3, 9, 12);
-        const float scale = .30f * GameConstants.FontDrawScale;
+        var height = HotkeyHeight(button, centerVertically);
+        var scale = HotkeyScale(height);
         var measuredWidth = _font.MeasureString(label).X * scale;
         var width = Math.Max(height, (int)MathF.Ceiling(measuredWidth) + 5);
         var top = centerVertically ? button.Y + (button.Height - height) / 2 : button.Y + 3;

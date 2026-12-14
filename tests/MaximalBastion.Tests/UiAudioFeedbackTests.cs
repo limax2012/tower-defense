@@ -47,6 +47,10 @@ internal static class UiAudioFeedbackTests
         Check.Equal(UiNavigationFeedback.Back, ui.NavigationFeedbackSince(before, input), "Closing details requests back feedback");
 
         input = input with { EscapePressed = false, NavigateRightPressed = true };
+        before = ui.CaptureNavigationSnapshot();
+        ui.HandleResultInput(input, true);
+        Check.Equal(UiNavigationFeedback.Navigate, ui.NavigationFeedbackSince(before, input),
+            "Focus wraps from Statistics to Endless with navigation feedback");
         ui.HandleResultInput(input, true);
         before = ui.CaptureNavigationSnapshot();
         input = input with { NavigateRightPressed = false, EnterPressed = true };

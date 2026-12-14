@@ -23,14 +23,14 @@ public sealed partial class VisualVerificationGame
         hud.HandleGameplayInput(sidebar, session);
         session.HandleWorldInput(sidebar);
         var sidebarStatus = UIManager.PlacementStatus(session);
-        Require(sidebarStatus == ("NOT ON ROAD", ColorPalette.Coral),
-            "A Plate held over the sidebar shows the red not-on-road tooltip.", assertions);
+        Require(sidebarStatus == ("Choose a road segment", ColorPalette.Muted),
+            "Plate pickup gives neutral road guidance.", assertions);
         scenes.Add(Capture("22e0-plate-sidebar-placement.png", hud, GameState.Playing, session));
         var offRoad = Pointer(500, 200);
         hud.HandleGameplayInput(offRoad, session);
         session.HandleWorldInput(offRoad);
-        Require(UIManager.PlacementStatus(session) == sidebarStatus,
-            "The Plate shows the same feedback over the sidebar and away from the road on the map.", assertions);
+        Require(hud.PlacementTooltipBounds is null && UIManager.PlacementStatus(session) == ("NOT ON ROAD", ColorPalette.Coral),
+            "An off-road Plate reports the error on the map and leaves the sidebar clear.", assertions);
         var first = session.Map.Path.GetPosition(440);
         var besideRoad = first - new Vector2(0, 17);
         var storedSlot = VerifyTacticalSnap(hud, session, besideRoad, assertions);

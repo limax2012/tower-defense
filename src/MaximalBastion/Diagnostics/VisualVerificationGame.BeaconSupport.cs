@@ -35,6 +35,10 @@ public sealed partial class VisualVerificationGame
                 var ui = new UIManager(font, display);
                 ConfigureUi(ui, content);
                 var receiverBounds = new Rectangle(280, 334, 10, 10);
+                var primaryEdge = new Rectangle((int)primary.Position.X - 8,
+                    (int)(primary.Position.Y - session.GetEffectiveAuraRange(primary)) - 3, 16, 6);
+                var backupEdge = new Rectangle((int)backup.Position.X - 8,
+                    (int)(backup.Position.Y + session.GetEffectiveAuraRange(backup)) - 3, 16, 6);
 
                 session.ToggleSandboxTower(primary.Id);
                 session.ToggleSandboxTower(backup.Id);
@@ -55,11 +59,22 @@ public sealed partial class VisualVerificationGame
                 Require(primary.ApplyDisruption(.3f, 0),
                     $"{mode}: the supporting Beacon accepts a temporary shutdown.", assertions);
                 var disrupted = RenderPixels(ui, GameState.Playing, session);
+                Require(CountChangedPixels(idle, supported, primaryEdge) > 0 &&
+                        CountChangedPixels(idle, disrupted, primaryEdge) == 0,
+                    $"{mode}: a disrupted Beacon no longer shows live coverage when unselected.", assertions);
                 Require(session.GetSupportBuff(receiver).IsActive && !session.HasLiveSupport(receiver) &&
                         CountChangedPixels(idle, disrupted, receiverBounds) == 0,
                     $"{mode}: source disruption extinguishes the receiver immediately, even before the support cache refreshes.", assertions);
                 scenes.Add(Capture($"61-beacon-disrupted-{mode}.png", ui, GameState.Playing, session));
 
+                session.TrySelectTower(primary.Id);
+                var inspected = RenderPixels(ui, GameState.Playing, session);
+                var northTick = inspected[((primaryEdge.Center.Y + 3) * GameConstants.RenderWidth +
+                    primaryEdge.Center.X) * GameConstants.RenderScale];
+                Require(session.SelectedTower == primary && northTick.B > northTick.G && northTick.R > 80,
+                    $"{mode}: a selected disrupted Beacon marks potential reach with muted ticks.", assertions);
+                scenes.Add(Capture($"61-beacon-disrupted-inspected-{mode}.png", ui, GameState.Playing, session));
+                session.HandleInspectionInput(Pointer(0, 0) with { RightPressed = true });
                 session.Update(0);
                 Require(!session.GetSupportBuff(receiver).IsActive && !session.HasLiveSupport(receiver),
                     $"{mode}: the next simulation refresh agrees with the extinguished receiver.", assertions);
@@ -82,6 +97,9 @@ public sealed partial class VisualVerificationGame
                         primary.ApplyDisruption(.3f, 0),
                     $"{mode}: the stronger cached source is interrupted while an overlapping backup remains active.", assertions);
                 var fallback = RenderPixels(ui, GameState.Playing, session);
+                Require(CountChangedPixels(idle, fallback, primaryEdge) == 0 &&
+                        CountChangedPixels(idle, fallback, backupEdge) > 0,
+                    $"{mode}: only the active backup retains its coverage boundary.", assertions);
                 Require(session.HasLiveSupport(receiver) &&
                         CountChangedPixels(supported, fallback, receiverBounds) == 0,
                     $"{mode}: a weaker live Beacon keeps the receiver continuously illuminated when the cached source shuts down.", assertions);

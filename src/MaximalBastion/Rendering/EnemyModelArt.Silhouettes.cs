@@ -55,12 +55,12 @@ public static partial class EnemyModelArt
             for (var side = -1; side <= 1; side += 2)
                 InsetArmorPlate(f, end * .43f, side * .44f, .40f, .24f,
                     -end * side * MathHelper.PiOver4);
-            var capOffset = aegis ? .72f : .78f;
-            InsetArmorPlate(f, end * capOffset, 0, .24f, .39f, 0);
-            f.Rail(end * (capOffset + .01f), -.09f, end * (capOffset + .01f), .09f,
-                ColorPalette.EnemyRecess, .06f);
             DrawInsetArmorVent(f, end * (aegis ? .60f : .65f), aegis ? .31f : .43f);
         }
+        var capOffset = aegis ? .72f : .78f;
+        InsetArmorPlate(f, -capOffset, 0, .24f, .39f, 0);
+        f.Rail(-capOffset - .01f, -.09f, -capOffset - .01f, .09f, ColorPalette.EnemyRecess, .06f);
+        DrawFrontArmor(f, aegis);
     }
 
     private static void DrawEliteTrackShoulders(Chassis f)

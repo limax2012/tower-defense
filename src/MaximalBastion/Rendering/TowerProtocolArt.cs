@@ -22,8 +22,9 @@ public static partial class TowerProtocolArt
         var stage = TowerTierVisuals.Stage(level, apex);
         var phase = reducedEffects ? .35f : time + center.X * .013f + center.Y * .007f;
         var power = reducedEffects ? 1 : .96f + .04f * MathF.Sin(phase * 4.2f);
-        p.EnergyEnvelope(b, center, radius * (2.14f + stage * .025f), FieldColor(towerId),
-            phase, power * Math.Clamp(strength, 0, 1), FieldStyle(towerId));
+        var width = (reducedEffects ? 1.59f : 1.68f) + stage * .015f;
+        p.EnergyEnvelope(b, center, radius * width, FieldColor(towerId),
+            phase, power * .62f * Math.Clamp(strength, 0, 1), FieldStyle(towerId));
     }
 
     public static void Draw(SpriteBatch b, PrimitiveRenderer p, Vector2 center, float radius,

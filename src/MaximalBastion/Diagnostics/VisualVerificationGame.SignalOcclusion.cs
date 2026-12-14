@@ -59,9 +59,16 @@ public sealed partial class VisualVerificationGame
                 session.Effects.AddBeam(jammer.Position - new Vector2(90, 0),
                     jammer.Position + new Vector2(90, 0), ColorPalette.Violet, .3f);
                 var crossedByEffects = RenderPixels(ui, GameState.Playing, session);
-                Require(CountChangedPixels(carrierOnly, crossedByEffects,
-                        new Rectangle(center.X + 13, center.Y - 3, 6, 6)) == 0,
-                    $"{(reduced ? "Reduced" : "Full")}: signal armor and gem share foreground priority above crossing combat effects.", assertions);
+                // Test both shoulders and the center plate inside the split shield opening.
+                foreach (var plate in new[]
+                {
+                    new Rectangle(center.X + 12, center.Y - 10, 6, 6),
+                    new Rectangle(center.X + 12, center.Y + 4, 6, 6),
+                    new Rectangle(center.X + 9, center.Y - 3, 6, 6),
+                    new Rectangle(center.X - 5, center.Y - 5, 10, 10)
+                })
+                    Require(CountChangedPixels(carrierOnly, crossedByEffects, plate) == 0,
+                        $"{(reduced ? "Reduced" : "Full")}: signal armor and gem at {plate} share foreground priority above crossing combat effects.", assertions);
                 session.SpawnEnemy("t5_regenerator", 1, 1);
                 var ordinary = session.Enemies[^1];
                 ordinary.SetSandboxPathDistance(430, session.Map.Path);

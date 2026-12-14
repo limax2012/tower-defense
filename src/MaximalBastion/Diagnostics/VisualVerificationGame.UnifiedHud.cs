@@ -40,6 +40,9 @@ public sealed partial class VisualVerificationGame
         Require(intelTitle.Height > 0 && intelDivider.Width == upperDivider.Width && intelDivider.Height == 1 &&
                 Math.Abs((intelDivider.Top - 443) - (intelTitle.Top - intelDivider.Bottom)) <= 1,
             "The Intel divider is centered between the last tower row and the visible Intel heading.", assertions);
+        Require(Math.Abs((towersTitle.Top - upperDivider.Bottom) - (228 - towersTitle.Bottom)) <= 2 &&
+                Math.Abs((intelTitle.Top - intelDivider.Bottom) - (474 - intelTitle.Bottom)) <= 2,
+            "The visible Towers and Intel glyphs have balanced clearance between each divider and its content.", assertions);
         var intelArea = new Rectangle(972, 474, 296, 238);
         var hintText = ColorBounds(normal, intelArea, ColorPalette.Muted);
         Require(hintText.Width > 100 && hintText.Height is > 3 and < 16 &&
@@ -71,7 +74,12 @@ public sealed partial class VisualVerificationGame
             "Enemy count and run context remain identical when the wave readout is hovered.", assertions);
         Require(CountColorPixels(normal, new Rectangle(335, 8, 101, 18), ColorPalette.Muted) > 40 &&
                 CountColorPixels(normal, new Rectangle(335, 26, 101, 24), ColorPalette.Paper) > 10,
-            "The ENEMIES label and count are visible without hovering.", assertions);
+            "The REMAINING label and count are visible without hovering.", assertions);
+        ui.AdvanceVisualTime(.8f);
+        Require(ui.TooltipText == "1 on field · 0 queued",
+            "Remaining separates live and queued enemies on hover.", assertions);
+        ui.HandleGameplayInput(Pointer(0, 0), campaign);
+        ui.AdvanceVisualTime(.2f);
         Require(checksum == SessionChecksum.Compute(campaign, 0),
             "HUD inspection does not mutate synchronized gameplay state.", assertions);
         var contextColors = new[] { ColorPalette.Environment(campaign.Map.Definition.PathVisual.Style).Accent,
@@ -155,6 +163,17 @@ public sealed partial class VisualVerificationGame
         CaptureNative("hud-pause-game-time.png", restored, GameState.Paused);
         foreach (var challenge in new[] { "standard", "core_six", "no_reserves" })
             CaptureNative($"hud-{challenge}.png", new GameSession(content, "prism_circuit", "hard", challenge));
+        var damageSession = new GameSession(content, "foundry_loop", "normal", "standard");
+        RenderPixels(ui, GameState.Playing, damageSession);
+        damageSession.Economy.LoseLives(2);
+        var lost = RenderPixels(ui, GameState.Playing, damageSession);
+        var feedback = new Rectangle(18, 26, 85, 24);
+        ui.AdvanceVisualTime(1.3f);
+        var settled = RenderPixels(ui, GameState.Playing, damageSession);
+        Require(CountColorPixels(lost, feedback, ColorPalette.Coral) > 5 &&
+                CountColorPixels(settled, feedback, ColorPalette.Coral) == 0 &&
+                CountChangedPixels(lost, settled, UIManager.HudMetricBounds(1)) == 0,
+            "The loss amount appears briefly beside Lives and leaves Credits undisturbed.", assertions);
         foreach (var (credits, change) in new[] { (90, 5), (390, 25), (999, -99), (9990, 9), (9000, -8999) })
         {
             var creditSession = new GameSession(content, "foundry_loop", "normal", "standard");

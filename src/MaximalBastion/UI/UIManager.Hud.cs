@@ -1,4 +1,5 @@
 using MaximalBastion.Core;
+using MaximalBastion.Towers;
 using MaximalBastion.Rendering;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -25,9 +26,53 @@ public sealed partial class UIManager
     internal static string PauseGameTimeLabel(GameSession session) =>
         $"GAME TIME  {FormatRunDuration(session.Statistics.SimulatedSeconds)}";
 
+    internal static Rectangle RemoteSelectionTag(GameSession session, TowerInstance owner)
+    {
+        const int width = 34, height = 18;
+        var origin = owner.Position.ToPoint();
+        var edge = owner.Definition.Visual.Radius + 7;
+        var best = Rectangle.Empty;
+        var bestScore = int.MaxValue;
+        // Try the adjacent edges first. A crowded grid may only have room in a diagonal gap.
+        for (var offset = edge; offset <= edge + 60; offset += 12)
+        {
+            Check(origin.X - width / 2, origin.Y - offset - height);
+            Check(origin.X - width / 2, origin.Y + offset);
+            Check(origin.X + offset, origin.Y - height / 2);
+            Check(origin.X - offset - width, origin.Y - height / 2);
+            foreach (var dx in new[] { -width - offset, offset })
+            {
+                Check(origin.X + dx, origin.Y - offset - height);
+                Check(origin.X + dx, origin.Y + offset);
+            }
+            if (bestScore < 1000) break;
+        }
+        return best;
+
+        void Check(int x, int y)
+        {
+            var tag = new Rectangle(x, y, width, height);
+            if (tag.Top < GameConstants.TopBarHeight + 3 || tag.Left < 3 || tag.Bottom > GameConstants.LogicalHeight - 3 ||
+                tag.Right > GameConstants.SidebarX - 3) return;
+            var score = (int)Vector2.Distance(owner.Position, tag.Center.ToVector2());
+            foreach (var tower in session.Towers)
+            {
+                if (tower == owner) continue;
+                var radius = tower.Definition.Visual.Radius + 4;
+                var chassis = new Rectangle((int)tower.Position.X - radius, (int)tower.Position.Y - radius,
+                    radius * 2, radius * 2 + (tower.Id == session.AutoOverdriveTowerId ? 10 : 0));
+                var overlap = Rectangle.Intersect(tag, chassis);
+                if (!overlap.IsEmpty) score += 1000 + 10 * overlap.Width * overlap.Height;
+            }
+            if (score >= bestScore) return;
+            best = tag;
+            bestScore = score;
+        }
+    }
+
     private void DrawHudMetrics(SpriteBatch batch, PrimitiveRenderer p, GameSession session)
     {
-        const float changeScale = .38f;
+        const float changeScale = .51f;
         const float changeGap = 5;
         var change = !session.IsSandbox && _creditPulse > 0 && session.Economy.Credits < 10000 &&
             Math.Abs((long)_creditChange) < 10000
@@ -35,15 +80,20 @@ public sealed partial class UIManager
         var creditBounds = HudMetricBounds(1);
         var creditWidth = creditBounds.Width - (change.Length == 0 ? 0 :
             _font.MeasureString(change).X * GameConstants.FontDrawScale * changeScale + changeGap);
+        var loss = _lifeNotice > 0 && !session.IsSandbox ? $"-{_livesLost}" : "";
+        var lifeBounds = HudMetricBounds(0);
+        var reserve = loss.Length > 0 ? _font.MeasureString(loss).X * GameConstants.FontDrawScale * .58f + changeGap : 0;
         DrawMetric(0, "LIVES", $"{session.Economy.Lives}/{session.Economy.StartingLives}", ColorPalette.Coral,
-            unlimited: session.IsSandbox);
+            unlimited: session.IsSandbox, maximumValueWidth: lifeBounds.Width - reserve);
+        if (loss.Length > 0)
+            DrawText(batch, loss, new Vector2(lifeBounds.Right - reserve + changeGap, 31), ColorPalette.Coral, .58f);
         DrawMetric(1, "CREDITS", session.Economy.Credits.ToString(), ColorPalette.Gold,
             session.IsSandbox || _creditPulse <= 0 ? ColorPalette.Paper : _creditChange > 0
                 ? ColorPalette.Green : ColorPalette.Gold, session.IsSandbox, creditWidth);
         DrawMetric(2, session.IsEndlessMode && !session.IsSandbox ? "ENDLESS" : "WAVE",
             session.IsSandbox ? "N/A" : session.IsEndlessMode ? session.CurrentWave.ToString()
                 : $"{session.CurrentWave}/{session.TotalWaves}", ColorPalette.Cyan);
-        DrawMetric(3, "ENEMIES", session.EnemiesRemaining.ToString(), ColorPalette.Muted);
+        DrawMetric(3, "REMAINING", session.EnemiesRemaining.ToString(), ColorPalette.Muted);
 
         if (change.Length > 0)
         {
@@ -79,7 +129,7 @@ public sealed partial class UIManager
         {
             var bounds = HudContextBounds(column);
             value = value.ToUpperInvariant();
-            const float labelScale = .46f;
+            const float labelScale = .55f;
             const float rowOffset = 19;
             var valueScale = MathF.Min(.65f, bounds.Width / MathF.Max(1,
                 _displayFont.MeasureString(value).X * GameConstants.FontDrawScale * _displayRasterScale));

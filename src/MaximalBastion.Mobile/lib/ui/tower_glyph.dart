@@ -17,60 +17,106 @@ class TowerGlyph extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CustomPaint(
     size: Size.square(size),
-    painter: _TowerPainter(object(tower['visual'])),
+    painter: _TowerPainter(tower['id']?.toString(), object(tower['visual'])),
   );
 }
 
 class _TowerPainter extends CustomPainter {
-  _TowerPainter(this.visual);
+  _TowerPainter(this.id, this.visual);
+  final String? id;
   final JsonMap visual;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = size.shortestSide * .36;
-    final color = authoredColor(visual['primary']);
-    canvas.drawCircle(
-      center,
-      radius + 4,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
-    final shape = visual['shape'];
-    if (shape == 'circle') {
-      canvas.drawCircle(center, radius - 2, Paint()..color = color);
-    } else {
-      final sides = shape == 'triangle'
-          ? 3
-          : shape == 'hexagon'
-          ? 6
-          : 4;
-      final angle = shape == 'diamond' ? -math.pi / 4 : -math.pi / 2;
-      final path = Path();
-      for (var i = 0; i < sides; i++) {
-        final theta = angle + i * 2 * math.pi / sides;
-        final p = center + Offset(math.cos(theta), math.sin(theta)) * radius;
-        if (i == 0) {
-          path.moveTo(p.dx, p.dy);
-        } else {
-          path.lineTo(p.dx, p.dy);
-        }
-      }
-      canvas.drawPath(path..close(), Paint()..color = color);
+    const metal = Color(0xff839caf);
+    const ink = Color(0xff0a1422);
+    const light = Color(0xffe2f4fa);
+    final energy = authoredColor(visual['primary']);
+    final paint = Paint();
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(size.shortestSide / 32);
+    void rim(int sides, double r, Color color) {
+      final points = List.generate(
+        sides,
+        (i) => Offset.fromDirection(2 * i * math.pi / sides - math.pi / 2, r),
+      );
+      canvas.drawPath(Path()..addPolygon(points, true), paint..color = color);
     }
-    canvas.drawLine(
-      center,
-      center - Offset(0, radius * .7),
-      Paint()
-        ..color = authoredColor(visual['accent'], const Color(0xff152b46))
-        ..strokeWidth = 3,
-    );
+
+    void line(double x, double y, double u, double v, Color c, double width) =>
+        canvas.drawLine(
+          Offset(x, y),
+          Offset(u, v),
+          paint
+            ..color = c
+            ..strokeWidth = width,
+        );
+    void disk(double radius, Color color) =>
+        canvas.drawCircle(Offset.zero, radius, paint..color = color);
+    rim(6, 16, const Color(0xff455e78));
+    rim(6, 14.5, ink);
+    switch (id) {
+      case 'needle_turret':
+        rim(6, 8, metal);
+        rim(6, 6, ink);
+        line(0, 3, 0, -14, energy, 3);
+        line(0, 0, 0, -11, light, 1);
+      case 'frost_spire':
+        for (var i = 0; i < 6; i++) {
+          line(0, -4, 0, -10, energy, 2);
+          canvas.rotate(math.pi / 3);
+        }
+        rim(6, 6, energy);
+        rim(6, 3, light);
+      case 'shard_fan':
+        for (final x in [-1.0, 0.0, 1.0]) {
+          line(0, 4, x * 9, -10 + x.abs() * 4, energy, 3);
+        }
+        line(-8, 6, 8, 6, metal, 3);
+      case 'watchtower':
+        rim(8, 8, metal);
+        rim(8, 6, ink);
+        line(0, 2, 0, -15, energy, 2);
+        line(-5, 2, 5, 2, energy, 2);
+      case 'ember_coil':
+        disk(9, energy);
+        disk(6, ink);
+        disk(3, energy);
+        line(0, -4, 0, -12, energy, 2);
+      case 'breaker_cannon':
+        for (final x in [-6.0, 6.0]) {
+          line(x, 6, x, -5, metal, 3);
+        }
+        line(0, 3, 0, -12, energy, 5);
+        line(-4, -11, 4, -11, light, 2);
+      case 'signal_beacon':
+        rim(3, 11, energy);
+        rim(3, 6, ink);
+        disk(2, light);
+      case 'arc_relay':
+        for (var i = 0; i < 3; i++) {
+          line(0, 0, 0, 9, energy, 3);
+          canvas.drawCircle(const Offset(0, 9), 2.5, paint..color = light);
+          canvas.rotate(math.pi * 2 / 3);
+        }
+      case 'siege_mortar':
+        rim(8, 10, metal);
+        rim(8, 8, ink);
+        disk(6, energy);
+        disk(3, ink);
+      default:
+        line(0, 0, 0, -13, energy, 2);
+        rim(4, 10, energy);
+        rim(4, 5, light);
+    }
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(_TowerPainter oldDelegate) =>
-      oldDelegate.visual.toString() != visual.toString();
+      oldDelegate.id != id ||
+      oldDelegate.visual['primary'] != visual['primary'];
 }
 
 class StatRows extends StatelessWidget {

@@ -18,7 +18,7 @@ public static class EnemySignalArt
         var radius = SupportRangeRadius(session, enemy);
         if (radius <= 0) return;
         // The continuous edge marks eligibility; repair and shield pulses still select nearby recipients.
-        p.Ring(batch, position, radius, EnemySignalGlyphRenderer.Accent(enemy.SignalRole) * .50f, 1);
+        p.Ring(batch, position, radius, EnemySignalGlyphRenderer.Accent(enemy.SignalRole) * .33f, 1);
         if (enemy.SignalRole != EnemySignalRole.Accelerator || reducedEffects) return;
         var phase = time * .46f + enemy.Id * .381966f;
         phase -= MathF.Floor(phase);
