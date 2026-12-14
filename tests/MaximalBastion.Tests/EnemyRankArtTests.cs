@@ -30,7 +30,9 @@ internal static class EnemyRankArtTests
             ("t1_crawler", "Standard", 16,
                 [new(.70f, 0), new(.70f, -.40f), new(.47f, -.53f), new(-.12f, -.48f), new(-.54f, -.31f), new(-.64f, -.19f), new(-.64f, 0)]),
             ("t3_brute", "Standard", 20.5f,
-                [new(.81f, 0), new(.81f, -.38f), new(.37f, -.68f), new(-.37f, -.68f), new(-.74f, 0)]),
+                [new(.74f, 0), new(.37f, -.68f), new(-.37f, -.68f), new(-.74f, 0)]),
+            ("t3_brute", "Elite", 25,
+                [new(.84f, 0), new(.42f, -.75f), new(-.42f, -.75f), new(-.84f, 0)]),
             ("t4_aegis", "Standard", 27,
                 [new(.61f, 0), new(.61f, -.12f), new(.82f, -.18f), new(.82f, -.32f), new(.34f, -.62f),
                  new(-.34f, -.62f), new(-.75f, -.28f), new(-.75f, 0)]),
@@ -47,7 +49,12 @@ internal static class EnemyRankArtTests
             var label = $"{shape.Family} {shape.Rank}";
             Check.Equal(shape.Radius, EnemyModelArt.BodyRadius(enemy), $"{label}: established presentation scale");
             Check.True(actual.Length == expected.Count && expected.SetEquals(actual), $"{label}: established authored silhouette");
-            var coreRatio = shape.Family is "t2_runner" or "t1_crawler" ? .43f : .38f;
+            var coreRatio = (shape.Family, shape.Rank) switch
+            {
+                ("t2_runner" or "t1_crawler", _) => .43f,
+                ("t3_brute", "Elite") => .44f,
+                _ => .38f
+            };
             Check.Equal(shape.Radius * coreRatio, EnemyModelArt.CoreRadius(enemy), $"{label}: established reactor scale");
             if (shape.Family == "t5_regenerator")
                 Check.Equal((.29f, .11f, .59f), EnemyModelArt.TrackGeometry(enemy), "Standard Regenerator track footprint");

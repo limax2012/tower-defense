@@ -78,23 +78,22 @@ public static partial class EnemyModelArt
         f.P.BeveledArmorRing(f.Batch, f.Center, f.Radius * radius, sides, f.Edge, rotation);
         Plate(f, new(-.66f, 0), .18f, .28f, 0, f.Edge);
         f.Rail(-.67f, -.07f, -.67f, .07f, ColorPalette.EnemyRecess, .05f);
-        DrawFrontArmor(f, sides == 8);
-    }
-
-    private static void DrawFrontArmor(Chassis f, bool aegis)
-    {
-        if (aegis)
+        if (sides == 8)
         {
-            for (var side = -1; side <= 1; side += 2)
-            {
-                InsetArmorPlate(f, .68f, side * .27f, .34f, .19f, -side * .24f);
-                f.Rail(.66f, side * .22f, .79f, side * .19f, ColorPalette.EnemyRecess, .06f);
-            }
+            DrawAegisFrontArmor(f);
             return;
         }
-        var front = f.Rank > 0 ? .79f : .70f;
-        InsetArmorPlate(f, front, 0, .23f, f.Rank > 0 ? .83f : .72f, 0);
-        f.Rail(front, -.23f, front, .23f, ColorPalette.EnemyRecess, .06f);
+        Plate(f, new(.66f, 0), .18f, .28f, 0, f.Edge);
+        f.Rail(.67f, -.07f, .67f, .07f, ColorPalette.EnemyRecess, .05f);
+    }
+
+    private static void DrawAegisFrontArmor(Chassis f)
+    {
+        for (var side = -1; side <= 1; side += 2)
+        {
+            InsetArmorPlate(f, .68f, side * .27f, .34f, .19f, -side * .24f);
+            f.Rail(.66f, side * .22f, .79f, side * .19f, ColorPalette.EnemyRecess, .06f);
+        }
     }
 
     private static void DrawTankArmor(Chassis f)

@@ -43,7 +43,17 @@ public static partial class EnemyModelArt
         f.P.ArmorPolygon(f.Batch, f.Center, f.Radius * (radius + .025f) * bodyScale, sides,
             ColorPalette.EnemyRecess, rotation);
         f.P.BeveledArmorRing(f.Batch, f.Center, f.Radius * radius * bodyScale, sides, f.Edge, rotation);
-        Plate(f, new(-capOffset * bodyScale, 0), .21f * bodyScale, .34f * bodyScale, 0, f.Edge);
+        if (sides == 8)
+        {
+            Plate(f, new(-capOffset * bodyScale, 0), .21f * bodyScale, .34f * bodyScale, 0, f.Edge);
+            return;
+        }
+        for (var end = -1; end <= 1; end += 2)
+        {
+            Plate(f, new(end * capOffset, 0), .21f, .34f, 0, f.Edge);
+            var groove = end * (capOffset + .012f);
+            f.Rail(groove, -.09f, groove, .09f, ColorPalette.EnemyRecess, .062f);
+        }
     }
 
     private static void DrawSideVents(Chassis f, float sideOffset, float bodyScale = 1)
