@@ -73,7 +73,7 @@ public sealed partial class UIManager
     private const int TowerIntelIconRadiusCap = 18;
     internal const int TowerProgressionWidth = 220;
     internal const float TowerProgressionScale = .60f;
-    internal static readonly Rectangle TowerHeaderAction = new(1188, 482, 68, 24);
+    internal static readonly Rectangle TowerHeaderAction = new(1190, 482, 66, 19);
     private static readonly Vector2 TowerIntelIconCenter = new(1000, 503);
     private readonly SpriteFont _font;
     private readonly SpriteFont _displayFont;

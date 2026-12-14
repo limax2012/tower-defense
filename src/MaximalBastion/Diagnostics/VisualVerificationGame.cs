@@ -1223,9 +1223,9 @@ public sealed partial class VisualVerificationGame : Game
         Require(CountColorPixels(sandboxBreakerPixels, new Rectangle(1018, 102, 200, 20), ColorPalette.Paper) >= 20,
             "Sandbox Crawler selector keeps its requested white label.", assertions);
         var toggle = UIManager.TowerHeaderAction;
-        Require(CountColorPixels(sandboxBreakerPixels, new Rectangle(toggle.X + 4, toggle.Y + 4, 60, 16), ColorPalette.Paper) >= 20,
+        Require(CountColorPixels(sandboxBreakerPixels, new Rectangle(toggle.X + 4, toggle.Y + 2, toggle.Width - 8, toggle.Height - 4), ColorPalette.Paper) >= 20,
             "Sandbox DISABLE renders light text on its dark control.", assertions);
-        Require(CountColorPixels(sandboxBreakerPixels, new Rectangle(toggle.Right + 1, toggle.Top + 1, 9, 22), ColorPalette.PanelAlt) >= 150,
+        Require(CountColorPixels(sandboxBreakerPixels, new Rectangle(toggle.Right + 1, toggle.Top, 9, toggle.Height), ColorPalette.PanelAlt) >= 8 * toggle.Height,
             "Sandbox DISABLE leaves a clear inset before the Tower Intel outline.", assertions);
         Require(CountColorPixels(sandboxBreakerPixels, new Rectangle(1180, 170, 84, 20), ColorPalette.Paper) >= 20,
             "Sandbox Protocol retains white text on its violet button.", assertions);
