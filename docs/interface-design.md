@@ -24,7 +24,7 @@ The interface uses the 1280×720 logical canvas and the same coordinate conversi
 
 Page titles occupy a measured band between the frame's inner edge and the first visible element below: the upper wire, map cards, category controls, or a caption. `DrawHeading` centers glyph ink bounds and the two-unit depth shadow in that band, independent of the font's line spacing or the title's descenders. Modal titles use their own panel edges and content; secondary header buttons share the band's midpoint. Infrastructure geometry supplies the wire boundary. The complete home crest, lettering, and divider are centered as one composition.
 
-Tower Intel stages selected hardware above its current statistics and actions. Achievements use completion insignia and progress rails. Medals place a symbol for the feat inside a hexagonal rim, with a green check on earned medals. Records distinguish absent and qualifying runs. The result overview projects the route, build regions, and color-coded tower positions beside a district seal or a breached gate.
+Tower Intel shows the complete upgrade path below the tower name. The Sandbox Enable or Disable button and the co-op owner label share the space to the right of the name. Achievements use completion insignia and progress rails. Medals place a symbol for the feat inside a hexagonal rim, with a green check on earned medals. Records distinguish absent and qualifying runs. The result overview projects the route, build regions, and color-coded tower positions beside a district seal or a breached gate.
 
 ## Navigation and information hierarchy
 

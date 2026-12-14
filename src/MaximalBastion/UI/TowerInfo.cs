@@ -27,7 +27,7 @@ public static class TowerInfo
 {
     public static string ProgressionLabel(TowerInstance tower)
     {
-        var doctrine = tower.Doctrine?.ShortLabel.ToUpperInvariant();
+        var doctrine = tower.Doctrine?.DisplayName.ToUpperInvariant();
         if (tower.Specialization is { } specialization)
         {
             var finalRole = specialization.DisplayName.ToUpperInvariant();

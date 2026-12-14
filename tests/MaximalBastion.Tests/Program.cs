@@ -6875,14 +6875,20 @@ internal static class Program
                 .Concat(tower.Specializations.Select(choice => choice.ShortLabel))
                 .Distinct(StringComparer.OrdinalIgnoreCase).Count() == tower.Tier2Doctrines.Count + tower.Specializations.Count),
             "each tower uses distinct readable doctrine and final-role labels");
-        var progressionTower = new TowerInstance(1, content.Towers["ember_coil"], Vector2.Zero);
-        Check.True(progressionTower.TryChooseDoctrine("ember_hot_core") &&
-                   progressionTower.TrySpecialize("searing_brand"),
-            "create completed Ember progression label fixture");
-        var progressionLabel = TowerInfo.ProgressionLabel(progressionTower);
-        Check.True(progressionLabel.IndexOf("INTENSE", StringComparison.Ordinal) <
-                   progressionLabel.IndexOf("PIERCING BURN", StringComparison.Ordinal),
-            "Tower Intel lists the Tier 2 doctrine before the Tier 3 specialization");
+        foreach (var definition in content.Towers.Values)
+        foreach (var doctrine in definition.Tier2Doctrines)
+        foreach (var specialization in definition.Specializations)
+        {
+            var tower = new TowerInstance(1, definition, Vector2.Zero);
+            Check.True(tower.TryChooseDoctrine(doctrine.Id), $"{definition.Id} accepts {doctrine.Id}");
+            Check.Equal($"LEVEL 2  {doctrine.DisplayName.ToUpperInvariant()}", TowerInfo.ProgressionLabel(tower),
+                "Tier 2 shows the full upgrade name");
+            Check.True(tower.TrySpecialize(specialization.Id), $"{definition.Id} accepts {specialization.Id}");
+            var path = $"{doctrine.DisplayName}  >  {specialization.DisplayName}".ToUpperInvariant();
+            Check.Equal(path, TowerInfo.ProgressionLabel(tower), "Tower Intel shows both full upgrade names in order");
+            Check.True(tower.TryApexUpgrade(), $"{definition.Id} accepts Apex");
+            Check.Equal(path, TowerInfo.ProgressionLabel(tower), "Apex retains both upgrade names");
+        }
         var breachLevel = content.Towers["breaker_cannon"].Specializations.Single(x => x.Id == "breach_round").Level;
         Check.True(TowerInfo.Special(content.Towers["breaker_cannon"], breachLevel).Contains("2 targets max", StringComparison.Ordinal),
             "compact Breach intel exposes its strict punch-through limit");

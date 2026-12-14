@@ -71,6 +71,9 @@ public sealed partial class UIManager
     // size. An 18px body plus the optional 6px ring leaves clear padding from
     // the card border, title, and first detail row.
     private const int TowerIntelIconRadiusCap = 18;
+    internal const int TowerProgressionWidth = 220;
+    internal const float TowerProgressionScale = .60f;
+    internal static readonly Rectangle TowerHeaderAction = new(1188, 482, 68, 24);
     private static readonly Vector2 TowerIntelIconCenter = new(1000, 503);
     private readonly SpriteFont _font;
     private readonly SpriteFont _displayFont;
@@ -2691,15 +2694,15 @@ public sealed partial class UIManager
         NightGridArt.Tower(batch, p, TowerIntelIconCenter, IntelIconRadius(tower.Definition.Visual.Radius),
             tower.Definition.Id, tower.LevelIndex + 1, time: _settings.ReducedEffects ? 0 : _visualTimeSeconds,
             lights: !_settings.ReducedEffects, apex: tower.IsApex);
-        var ownership = session.IsCoOp ? $"   PLACED P{tower.OwnerPlayerId}" : "";
-        DrawDisplayValue(batch, tower.Definition.DisplayName, new Vector2(1036, 486), ColorPalette.Paper, 0.86f, 228);
-        var levelTitle = TowerInfo.ProgressionLabel(tower);
         var sandboxControls = session.IsSandbox && !_readOnlyInspection;
-        // The subtitle reserves space for progression, ownership, and the
-        // Sandbox Disable control, including at the final tier.
-        DrawFittedText(batch, $"{levelTitle}{ownership}", new Vector2(1036, 508), ColorPalette.Muted, 0.60f,
-            sandboxControls ? 144 : 228);
-        _sandboxToggleTowerButton = sandboxControls ? new Rectangle(1188, 502, 68, 24) : Rectangle.Empty;
+        var titleWidth = sandboxControls || session.IsCoOp ? 144 : TowerProgressionWidth;
+        DrawDisplayValue(batch, tower.Definition.DisplayName, new Vector2(1036, 486), ColorPalette.Paper, .86f, titleWidth);
+        DrawFittedText(batch, TowerInfo.ProgressionLabel(tower), new Vector2(1036, 508), ColorPalette.Muted,
+            TowerProgressionScale, TowerProgressionWidth);
+        if (session.IsCoOp)
+            DrawTextRight(batch, $"PLACED P{tower.OwnerPlayerId}", new Vector2(TowerHeaderAction.Right, 486),
+                ColorPalette.Muted, .60f);
+        _sandboxToggleTowerButton = sandboxControls ? TowerHeaderAction : Rectangle.Empty;
         if (sandboxControls)
         {
             var toggleFill = tower.IsSandboxDisabled ? ColorPalette.Green : ColorPalette.Orange;
@@ -3927,7 +3930,9 @@ public sealed partial class UIManager
         var badgeAllowance = showHotkeyBadge
             ? Math.Max(height, MathF.Ceiling(_font.MeasureString(hotkey!).X * HotkeyScale(height)) + 5)
             : 0;
-        var symbolAllowance = symbol == ButtonSymbol.None ? 0 : 16;
+        const int symbolWidth = 10;
+        const int symbolGap = 6;
+        var symbolAllowance = symbol == ButtonSymbol.None ? 0 : symbolGap + symbolWidth;
         var textWidth = rect.Width - (rect.Width < 96 ? 8 : 12) - badgeAllowance - symbolAllowance;
         if (measured > textWidth) scale *= textWidth / measured;
         scale = MathF.Max(0.36f, scale);
@@ -3937,7 +3942,8 @@ public sealed partial class UIManager
         if (symbol != ButtonSymbol.None)
         {
             var width = _font.MeasureString(text).X * scale * GameConstants.FontDrawScale;
-            DrawButtonSymbol(batch, p, symbol, new Vector2(labelCenter + width * .5f + 2, rect.Center.Y), foreground);
+            var symbolX = labelCenter + width * .5f + symbolGap + symbolWidth * .5f;
+            DrawButtonSymbol(batch, p, symbol, new Vector2(symbolX, rect.Center.Y), foreground);
         }
         if (showHotkeyBadge) DrawHotkeyBadge(batch, p, rect, hotkey!, enabled, centerHotkeyVertically);
     }

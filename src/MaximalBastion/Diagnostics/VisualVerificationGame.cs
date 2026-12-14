@@ -334,8 +334,8 @@ public sealed partial class VisualVerificationGame : Game
                 typography.Display.MeasureString("MAXIMAL").X * displayFactor * .8f + 54 < 200,
             "The display wordmark fits its central title lane.", assertions);
         Require(content.Towers.Values.All(tower =>
-                typography.Display.MeasureString(tower.DisplayName).X * displayFactor * .5f <= 164),
-            "Every authored tower name fits the narrow Apex heading at a readable display size.", assertions);
+                typography.Display.MeasureString(tower.DisplayName).X * displayFactor * .86f <= 144),
+            "Every authored tower title fits at full size beside the Sandbox toggle or co-op owner.", assertions);
         Require(typography.Interface.Characters.Contains('•') && typography.Display.Characters.Contains('•') &&
                 typography.Interface.Characters.Contains('·') && typography.Display.Characters.Contains('·') &&
                 typography.Interface.Characters.Contains('°') && typography.Display.Characters.Contains('°'),
@@ -1222,13 +1222,25 @@ public sealed partial class VisualVerificationGame : Game
             "Sandbox SEND TEST remains a deliberate white-text exception.", assertions);
         Require(CountColorPixels(sandboxBreakerPixels, new Rectangle(1018, 102, 200, 20), ColorPalette.Paper) >= 20,
             "Sandbox Crawler selector keeps its requested white label.", assertions);
-        Require(CountColorPixels(sandboxBreakerPixels, new Rectangle(1192, 506, 60, 16), ColorPalette.Paper) >= 20,
+        var toggle = UIManager.TowerHeaderAction;
+        Require(CountColorPixels(sandboxBreakerPixels, new Rectangle(toggle.X + 4, toggle.Y + 4, 60, 16), ColorPalette.Paper) >= 20,
             "Sandbox DISABLE renders light text on its dark control.", assertions);
-        Require(CountColorPixels(sandboxBreakerPixels, new Rectangle(1257, 503, 9, 22), ColorPalette.PanelAlt) >= 150,
+        Require(CountColorPixels(sandboxBreakerPixels, new Rectangle(toggle.Right + 1, toggle.Top + 1, 9, 22), ColorPalette.PanelAlt) >= 150,
             "Sandbox DISABLE leaves a clear inset before the Tower Intel outline.", assertions);
         Require(CountColorPixels(sandboxBreakerPixels, new Rectangle(1180, 170, 84, 20), ColorPalette.Paper) >= 20,
             "Sandbox Protocol retains white text on its violet button.", assertions);
         scenes.Add(Capture("10d-sandbox-final-breaker-intel.png", ui, GameState.Playing, sandboxBreakerSession));
+        var toggleClick = Pointer(toggle.Center.X, toggle.Center.Y, leftPressed: true);
+        _ = ui.HandleGameplayInput(toggleClick, sandboxBreakerSession);
+        Require(sandboxBreakerSession.SelectedTower!.IsSandboxDisabled,
+            "The title-row control disables the selected Sandbox tower.", assertions);
+        _ = ui.HandleGameplayInput(Pointer(toggle.Center.X, toggle.Center.Y), sandboxBreakerSession);
+        var disabledPixels = RenderPixels(ui, GameState.Playing, sandboxBreakerSession);
+        Require(CountChangedPixels(sandboxBreakerPixels, disabledPixels, new Rectangle(1036, 510, 220, 14)) == 0,
+            "Switching to Enable keeps the entire upgrade path visible.", assertions);
+        _ = ui.HandleGameplayInput(toggleClick, sandboxBreakerSession);
+        Require(!sandboxBreakerSession.SelectedTower.IsSandboxDisabled,
+            "The same title-row control enables the tower again.", assertions);
         AssertSandboxProtocolSelection(content, font, typography.Display, assertions, scenes);
 
         var finalBreakerSession = new GameSession(content, "foundry_loop", DifficultyCatalog.DefaultId, ChallengeCatalog.DefaultId);
@@ -1315,6 +1327,15 @@ public sealed partial class VisualVerificationGame : Game
                 CountColorPixels(promotedApexPixels, new Rectangle(1204, 484, 58, 22), ColorPalette.Violet) == 0 &&
                 ui.ProtocolButtonBounds.IsEmpty && ui.AutoProtocolButtonBounds.IsEmpty,
             "Purchased Apex has one completed upgrade control and an autonomous status in Entrenched.", assertions);
+        foreach (var pixels in new[] { lockedApexPixels, promotedApexPixels })
+        {
+            var button = ui.UpgradeButtonBounds;
+            var ink = Enumerable.Range(button.Left + 5, button.Width - 10).Where(x =>
+                CountColorPixels(pixels, new Rectangle(x, button.Center.Y - 8, 1, 16), ColorPalette.Muted) > 0).ToArray();
+            Require(ink.Length > 16 && Math.Abs((ink[0] - button.Left) - (button.Right - 1 - ink[^1])) <= 2 &&
+                    ink.Zip(ink.Skip(1)).Any(pair => pair.First > button.Center.X && pair.Second - pair.First >= 5),
+                "The Apex label and its lock or check are centered together with a clear gap.", assertions);
+        }
         scenes.Add(Capture("10g-apex-current-intel.png", ui, GameState.Playing, apexSession));
         _ = ui.HandleGameplayInput(Pointer(1120, 693), apexSession);
         var purchasedApexHoverPixels = RenderPixels(ui, GameState.Playing, apexSession);
@@ -2375,6 +2396,8 @@ public sealed partial class VisualVerificationGame : Game
     {
         var overflows = new List<string>();
         var labelsChecked = 0;
+        foreach (var owner in new[] { "PLACED P1", "PLACED P2" })
+            Check("co-op", owner, UIManager.TowerHeaderAction.Width, .60f);
         foreach (var definition in content.Towers.Values)
         {
             Check(definition.Id, definition.DisplayName, 80, UIManager.TowerStatGridMinimumScale);
@@ -2410,8 +2433,8 @@ public sealed partial class VisualVerificationGame : Game
                 Check(definition.Id, $"{doctrine.DisplayName.ToUpperInvariant()} {doctrine.UpgradeCost}", 180, 0.38f);
                 var doctrineTower = new TowerInstance(1, definition, Vector2.Zero, 2);
                 if (doctrineTower.TryChooseDoctrine(doctrine.Id))
-                    Check(definition.Id, $"{TowerInfo.ProgressionLabel(doctrineTower)}   PLACED P2",
-                        228, UIManager.TowerStatGridMinimumScale);
+                    Check(definition.Id, TowerInfo.ProgressionLabel(doctrineTower),
+                        UIManager.TowerProgressionWidth, UIManager.TowerProgressionScale);
 
                 foreach (var specialization in definition.Specializations)
                 {
@@ -2420,8 +2443,8 @@ public sealed partial class VisualVerificationGame : Game
                     Check(definition.Id, $"{specialization.DisplayName.ToUpperInvariant()} {specialization.UpgradeCost}", 180, 0.38f);
                     var finalTower = new TowerInstance(1, definition, Vector2.Zero, 2);
                     if (finalTower.TryChooseDoctrine(doctrine.Id) && finalTower.TrySpecialize(specialization.Id))
-                        Check(definition.Id, $"{TowerInfo.ProgressionLabel(finalTower)}   PLACED P2",
-                            228, UIManager.TowerStatGridMinimumScale);
+                        Check(definition.Id, TowerInfo.ProgressionLabel(finalTower),
+                            UIManager.TowerProgressionWidth, UIManager.TowerProgressionScale);
                 }
             }
 

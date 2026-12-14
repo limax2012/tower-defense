@@ -13,13 +13,13 @@ public sealed partial class UIManager
 
     private static void DrawButtonSymbol(SpriteBatch batch, PrimitiveRenderer p, ButtonSymbol symbol, Vector2 center, Color color)
     {
-        if (symbol == ButtonSymbol.Check)
-        {
-            p.MapSelectionCheck(batch, new Rectangle((int)center.X - 8, (int)center.Y - 8, 16, 16), color);
-            return;
-        }
         var x = (int)MathF.Round(center.X);
         var y = (int)MathF.Round(center.Y);
+        if (symbol == ButtonSymbol.Check)
+        {
+            p.MapSelectionCheck(batch, new Rectangle(x - 8, y - 7, 16, 16), color);
+            return;
+        }
         p.DrawRect(batch, new Rectangle(x - 4, y - 1, 9, 7), color);
         p.Line(batch, new Vector2(x - 2, y - 1), new Vector2(x - 2, y - 5), color);
         p.Line(batch, new Vector2(x - 2, y - 5), new Vector2(x + 2, y - 5), color);
