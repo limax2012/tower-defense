@@ -193,9 +193,9 @@ public sealed class StrategyReplayCaptureGame : Game
         _primitives.FillRect(_batch, new Rectangle(960, 0, 320, 720), ColorPalette.Panel);
         _primitives.FillRect(_batch, new Rectangle(960, 0, 2, 720), ColorPalette.Divider);
         Text("MAXIMAL BASTION", 22, 15, ColorPalette.Paper, .85f, 300);
-        Text($"STRATEGY REPLAY   /   {_options.Speed:0.##}x", 628, 15, ColorPalette.Cyan, .8f, 310);
+        Text($"STRATEGY REPLAY · {_options.Speed:0.##}x", 628, 15, ColorPalette.Cyan, .8f, 310);
         Text(session.Map.Definition.DisplayName, 984, 20, ColorPalette.Paper, 1f, 270);
-        Text($"{session.Difficulty.DisplayName} / {session.Challenge.DisplayName}", 984, 68, ColorPalette.Muted, .62f, 270);
+        Text($"{session.Difficulty.DisplayName} · {session.Challenge.DisplayName}", 984, 68, ColorPalette.Muted, .62f, 270);
         var finished = _player.Tick == _player.FinalTick;
         var phase = finished ? (_player.Trace.Defeat ? "DEFEAT" :
             _player.Trace.CampaignVictory ? "CAMPAIGN CLEARED" :
@@ -203,7 +203,7 @@ public sealed class StrategyReplayCaptureGame : Game
             session.Waves.IsActive ? "WAVE IN PROGRESS" : "PREPARING DEFENSE";
         Text(phase, 984, 116, finished && !_player.Trace.Defeat ? ColorPalette.GreenText : ColorPalette.Cyan, .75f, 270);
         Text($"WAVE {session.CurrentWave:00}", 984, 150, ColorPalette.Paper, 1.2f, 270);
-        Text(session.CurrentWave > 30 ? "ENDLESS" : "CAMPAIGN / 30 WAVES", 984, 200, ColorPalette.Muted, .65f, 270);
+        Text(session.CurrentWave > 30 ? "ENDLESS" : "CAMPAIGN · 30 WAVES", 984, 200, ColorPalette.Muted, .65f, 270);
         Rule(235);
         Stat("CREDITS", session.Economy.Credits.ToString("N0", CultureInfo.InvariantCulture), 246, ColorPalette.Gold);
         Stat("LIVES", session.Economy.Lives.ToString(), 278, ColorPalette.GreenText);
@@ -252,9 +252,9 @@ public sealed class StrategyReplayCaptureGame : Game
                 GameCommandType.ChooseDoctrine => "Doctrine: " + name,
                 GameCommandType.SpecializeTower => "Specialized " + name,
                 GameCommandType.SellTower => "Sold " + name,
-                GameCommandType.PlaceGenerator => "Built Charge Forge",
-                GameCommandType.UpgradeGenerator => "Upgraded Charge Forge",
-                GameCommandType.SellGenerator => "Sold Charge Forge",
+                GameCommandType.PlaceGenerator => "Built Plate Forge",
+                GameCommandType.UpgradeGenerator => "Upgraded Plate Forge",
+                GameCommandType.SellGenerator => "Sold Plate Forge",
                 _ => null
             };
             if (description is null) continue;

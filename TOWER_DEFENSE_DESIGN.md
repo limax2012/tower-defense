@@ -73,7 +73,7 @@ The active update order is:
 3. Advance run statistics, announcements, and global Protocol cooldown state.
 4. Update Sandbox wave controls, or intermission and authored/generated wave spawning.
 5. Move/update enemies and their signal abilities.
-6. Update Pulse Plates and Charge Forge.
+6. Update Pulse Plates and Plate Forge.
 7. Evaluate the armed automatic Protocol.
 8. Recalculate Beacon, node, and other tower buffs.
 9. Update towers and acquire/fire on targets.
@@ -121,7 +121,7 @@ Upgrade previews derive the next runtime values using the same stat-building pat
 
 Maps use a polyline route, authored build rectangles, optional Surge Nodes, and entry/exit metadata. Placement is continuous. Validation checks the tower/Forge footprint against build regions, route clearance, other defenses, map bounds, and directive rules.
 
-Placement assist resolves the geometrically nearest legal point within a bounded radius. It does not prioritize build areas by declaration order. The resolved ghost and range are local presentation until a click emits a placement command. Co-op transmits snapped preview state separately from confirmed simulation commands.
+Towers and the Forge resolve the nearest legal build point within 12 logical pixels of the pointer. Plates resolve an available point on the road. When placement is valid, the model, footprint, and tooltip use the position a click will submit. Tower range uses this position as well. When placement is blocked, the model, red footprint, and tooltip follow the pointer. Co-op transmits pointer and snapped preview positions separately from confirmed simulation commands.
 
 Pulse Plates use route projection and additional endpoint/spacing rules. The deployed field has a fixed cap. Plate knockback applies per-enemy grace and rank multipliers.
 
@@ -143,7 +143,7 @@ Result/history identity survives campaign continuation so a wave-30 victory and 
 
 `Economy` owns credits, lives, kills, escapes, and categorized credit totals. Normal selling returns 60% of invested value. Difficulty and directive credit modifiers are applied when the session is initialized.
 
-`TacticalDefenseSystem` updates Plate triggers and Charge Forge production. Forge production advances only during active waves. Plate purchase escalation is scoped to the active wave. Protocol activation is a tower command and uses deterministic cooldown/duration state.
+`TacticalDefenseSystem` updates Plate triggers and Plate Forge production. Forge production advances only during active waves. Plate purchase escalation is scoped to the active wave. Protocol activation is a tower command and uses deterministic cooldown/duration state.
 
 ## Persistence
 
@@ -258,7 +258,7 @@ src/MaximalBastion/
   Persistence/    saves, history, settings
   Rendering/      Night Grid hardware, infrastructure, palette, and primitives
   Simulation/     deterministic agents and reports
-  Tactics/        Plates and Charge Forge
+  Tactics/        Plates and Plate Forge
   Towers/         tower state, behaviors, progression
   UI/             screens and Tower Intel
   Waves/          authored flow, intel, Endless generation

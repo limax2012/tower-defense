@@ -17,6 +17,7 @@ public static class ColorPalette
     public static readonly Color EnemyArmor = new(102, 103, 123);
     public static readonly Color EnemyArmorLight = new(143, 147, 169);
     public static readonly Color EnemyArmorEdge = new(174, 184, 204);
+    public static readonly Color EnemyHitHighlight = new(239, 241, 244);
     public static readonly Color EnemyRecess = new(10, 9, 17);
     public static readonly Color EnemyMagenta = new(255, 25, 183);
     public static readonly Color EnemyHot = new(255, 155, 229);

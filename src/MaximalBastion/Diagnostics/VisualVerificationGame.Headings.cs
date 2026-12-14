@@ -88,6 +88,32 @@ public sealed partial class VisualVerificationGame
         }
         File.WriteAllText(Path.Combine(_outputDirectory, "heading-measurements.md"), report.ToString());
 
+        var pauseMenus = _menuHeadingMeasurements.Where(item => item.Text == "Paused" && item.Ink is not null)
+            .Select(item => new
+            {
+                item.File,
+                item.RenderScale,
+                TitleTop = item.Ink!.Top,
+                PanelTop = UIManager.PausePanelBounds.Top,
+                PanelBottom = UIManager.PausePanelBounds.Bottom,
+                MainMenuBottom = UIManager.PauseMainMenuBounds.Bottom,
+                TopMargin = item.Ink!.Top - UIManager.PausePanelBounds.Top,
+                BottomMargin = UIManager.PausePanelBounds.Bottom - UIManager.PauseMainMenuBounds.Bottom,
+                Difference = MathF.Abs(item.Ink!.Top - UIManager.PausePanelBounds.Top -
+                    (UIManager.PausePanelBounds.Bottom - UIManager.PauseMainMenuBounds.Bottom))
+            }).ToArray();
+        File.WriteAllText(Path.Combine(_outputDirectory, "pause-menu-measurements.json"), JsonSerializer.Serialize(new
+        {
+            units = "logical pixels",
+            measurement = "Panel top to visible Paused title ink, compared with Main Menu button bottom to panel bottom.",
+            tolerance = 1,
+            menus = pauseMenus
+        }, options));
+        foreach (var item in pauseMenus)
+            Require(item.TopMargin >= 0 && item.BottomMargin >= 0 && item.Difference <= 1,
+                $"{item.File}: solo pause outer margins are balanced ({item.TopMargin:0.###} / {item.BottomMargin:0.###} logical pixels).",
+                assertions);
+
         var failures = _menuHeadingMeasurements.Where(item => !item.Passed).ToArray();
         if (failures.Length > 0)
             throw new InvalidOperationException("Menu heading symmetry failed:\n" + string.Join("\n", failures.Select(item =>

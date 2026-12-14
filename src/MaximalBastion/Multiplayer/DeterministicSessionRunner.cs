@@ -287,6 +287,7 @@ public static class SessionChecksum
         Add(ref hash, statistics.GeneratedCharges);
         Add(ref hash, statistics.GeneratorPurchases);
         Add(ref hash, statistics.GeneratorUpgrades);
+        Add(ref hash, statistics.AutoProtocolUsed switch { true => 1, false => 0, null => -1 });
         foreach (var source in statistics.TowerDefinitionByInstance.OrderBy(value => value.Key))
         {
             Add(ref hash, source.Key);

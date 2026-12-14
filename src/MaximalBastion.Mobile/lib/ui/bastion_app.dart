@@ -76,13 +76,17 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
   late final EngineBridge engine;
   late final Widget _surface;
   final _fieldKey = GlobalKey();
+  final _fieldViewportKey = GlobalKey();
   final _surfaceKey = GlobalKey();
   final _camera = TransformationController();
+  final _towerDragOverField = ValueNotifier(false);
+  String? _draggedTowerId;
   final List<String> _pages = [];
   bool _resumeAfterPage = false;
   String _map = 'foundry_loop', _difficulty = 'normal', _challenge = 'standard';
   JsonMap _reference = {}, _upgrade = {};
   List<JsonMap> _saves = [], _history = [];
+  bool _loadingSave = false;
   JsonMap _career = {};
   String _enemyId = '', _rank = 'Standard', _signal = 'None';
   int _enemyCount = 5, _sandboxWave = 1;
@@ -132,6 +136,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     engine.removeListener(_refresh);
     if (widget.bridge == null) engine.dispose();
+    _towerDragOverField.dispose();
     _camera.dispose();
     super.dispose();
   }
@@ -176,12 +181,12 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     }
   }
 
-  Future<bool> _confirm(String title, String message, String action) async =>
+  Future<bool> _confirm(String title, String? message, String action) async =>
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text(title),
-          content: Text(message),
+          content: message == null ? null : Text(message),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -223,6 +228,15 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
   }
 
   Offset? _worldPoint(Offset global) {
+    final viewport =
+        _fieldViewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (viewport == null ||
+        !viewport.hasSize ||
+        !(Offset.zero & viewport.size).contains(
+          viewport.globalToLocal(global),
+        )) {
+      return null;
+    }
     final box = _fieldKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return null;
     final local = box.globalToLocal(global);
@@ -235,6 +249,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
 
   Future<void> _preview(Offset global, {bool force = false}) async {
     final point = _worldPoint(global - const Offset(0, 44));
+    if (_draggedTowerId != null) _towerDragOverField.value = point != null;
     if (point == null) return;
     _queuedPointer = point;
     if (_pointerBusy ||
@@ -379,6 +394,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
                   ),
                 if (engine.ready && _pages.isNotEmpty)
                   Positioned.fill(
+                    key: ValueKey(_pages.last),
                     child: _pageFrame(
                       _pageTitle(_pages.last),
                       _page(_pages.last),
@@ -420,9 +436,12 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     ),
   );
 
+  bool get _showPlacementPanel =>
+      _draggedTowerId == null && engine.placement['active'] == true;
+
   bool get _hasSelection =>
       engine.selected.isNotEmpty ||
-      engine.placement['active'] == true ||
+      _showPlacementPanel ||
       object(engine.state['generator'])['selected'] == true;
 
   Widget _loading() => ColoredBox(
@@ -499,19 +518,9 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 12),
-              const Text(
-                'Build. Adapt. Hold the line.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Color(0xffaebdca)),
-              ),
               const SizedBox(height: 28),
               _button('New defense', () => _open('setup'), primary: true),
-              _menuButton(
-                'Continue / saves',
-                Icons.save_outlined,
-                () => _open('saves'),
-              ),
+              _menuButton('Saves', Icons.save_outlined, () => _open('saves')),
               _menuButton('History', Icons.history, () => _open('history')),
               _menuButton(
                 'Career',
@@ -613,6 +622,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
           builder: (context, bounds) {
             final width = math.min(bounds.maxWidth, bounds.maxHeight * 4 / 3);
             return ClipRect(
+              key: _fieldViewportKey,
               child: InteractiveViewer(
                 transformationController: _camera,
                 minScale: 1,
@@ -659,44 +669,68 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: Row(
           children: [
-            if (engine.tactical['pulsePlatesEnabled'] == true)
-              TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xfff6d679),
-                  minimumSize: const Size(48, 48),
-                ),
-                onPressed: engine.canMutate
-                    ? () => engine.issue('beginPlacement', {'kind': 'plate'})
-                    : null,
-                child: Text(
-                  engine.state['isSandbox'] == true
-                      ? '◎ ∞'
-                      : '◎ ${engine.tactical['emergencyInventory'] ?? 0}',
-                ),
+            Expanded(
+              child: Row(
+                children: [
+                  if (engine.tactical['pulsePlatesEnabled'] == true)
+                    Flexible(
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xfff6d679),
+                          disabledForegroundColor: actionMuted,
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 6,
+                          ),
+                        ),
+                        onPressed:
+                            engine.canMutate &&
+                                engine.tactical['canBeginPulsePlatePlacement'] ==
+                                    true
+                            ? () => engine.issue('beginPlacement', {
+                                'kind': 'plate',
+                              })
+                            : null,
+                        child: Text(
+                          _friendly(
+                            engine.tactical['plateLabel']?.toString() ??
+                                'Plates',
+                          ).replaceFirst(' | ', '\n'),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                  if (engine.tactical['tacticalSystemsEnabled'] == true)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: paper,
+                        disabledForegroundColor: actionMuted,
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed:
+                          engine.canMutate &&
+                              engine.tactical['canUseForgeControl'] == true
+                          ? () => engine.issue('beginPlacement', {
+                              'kind': 'forge',
+                            })
+                          : null,
+                      child: const Text('Forge'),
+                    ),
+                  if (engine.state['isSandbox'] == true)
+                    Flexible(
+                      child: TextButton(
+                        style: TextButton.styleFrom(foregroundColor: paper),
+                        onPressed: () => _open('sandbox'),
+                        child: const Text(
+                          'Lab controls',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-            if (engine.tactical['tacticalSystemsEnabled'] == true)
-              TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: paper,
-                  minimumSize: const Size(48, 48),
-                ),
-                onPressed: engine.canMutate
-                    ? () => engine.issue('beginPlacement', {'kind': 'forge'})
-                    : null,
-                child: const Text('Forge'),
-              ),
-            if (engine.state['isSandbox'] == true)
-              Flexible(
-                child: TextButton(
-                  style: TextButton.styleFrom(foregroundColor: paper),
-                  onPressed: () => _open('sandbox'),
-                  child: const Text(
-                    'Lab controls',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-            const Spacer(),
+            ),
             IconButton(
               color: paper,
               tooltip: 'Fit whole map',
@@ -721,7 +755,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     color: paper,
     child: Padding(
       padding: const EdgeInsets.all(8),
-      child: engine.placement['active'] == true
+      child: _showPlacementPanel
           ? _placementPanel()
           : engine.selected.isNotEmpty
           ? _towerPanel()
@@ -749,40 +783,43 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
-                const SizedBox(height: 4),
-                _button(
-                  engine.state['isSandbox'] == true
-                      ? 'Test wave'
-                      : _friendly(
-                          engine.state['waveButtonLabel']?.toString() ??
-                              'Start wave',
-                        ),
-                  engine.canMutate && engine.state['canStartWave'] == true
-                      ? () {
-                          if (engine.state['isSandbox'] == true) {
-                            unawaited(_open('sandbox'));
-                          } else {
-                            engine.command('StartWave');
-                          }
-                        }
-                      : null,
-                  primary: true,
-                ),
+                if (!_sandboxFree) ...[
+                  const SizedBox(height: 4),
+                  _button(
+                    _friendly(
+                      engine.state['waveButtonLabel']?.toString() ??
+                          'Start wave',
+                    ),
+                    engine.canMutate && engine.state['canStartWave'] == true
+                        ? () => engine.command('StartWave')
+                        : null,
+                    primary: true,
+                  ),
+                ],
               ],
             ),
     ),
   );
+
+  bool get _sandboxFree => engine.state['isSandbox'] == true;
+
+  bool get _hasSellAction =>
+      engine.tactical['sellingEnabled'] == true && engine.screen != 'inspect';
+
+  String _towerPriceAndRole(JsonMap tower) =>
+      '${tower['purchaseCost']} credits · ${tower['role']}';
 
   Widget _towerButton(JsonMap tower) {
     final available = (engine.state['availableTowers'] as List? ?? []).contains(
       tower['id'],
     );
     final affordable =
-        engine.state['isSandbox'] == true ||
+        _sandboxFree ||
         number(engine.state['credits']) >= number(tower['purchaseCost']);
     final enabled = available && engine.canMutate;
     final button = Tooltip(
-      message: '${tower['displayName']} · ${tower['role']}',
+      message:
+          '${tower['displayName']}\n${_sandboxFree ? tower['role'] : _towerPriceAndRole(tower)}',
       child: OutlinedButton(
         style: OutlinedButton.styleFrom(
           padding: const EdgeInsets.all(2),
@@ -800,41 +837,69 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
               })
             : null,
         child: Semantics(
-          label:
-              '${tower['displayName']}, ${tower['purchaseCost']} credits${affordable ? '' : ', insufficient credits'}',
+          label: _sandboxFree
+              ? tower['displayName'].toString()
+              : '${tower['displayName']}, ${_towerPriceAndRole(tower)}${affordable ? '' : ', insufficient credits'}',
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               TowerGlyph(tower: tower, size: 28),
-              Text(
-                '${tower['purchaseCost']}',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: affordable ? navy : const Color(0xff9f284a),
+              if (!_sandboxFree)
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '${tower['purchaseCost']} credits',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: affordable ? navy : const Color(0xff9f284a),
+                    ),
+                  ),
                 ),
-              ),
             ],
           ),
         ),
       ),
     );
-    if (!enabled || !affordable) return button;
+    if (_draggedTowerId != tower['id'] &&
+        (!enabled || !affordable || _draggedTowerId != null)) {
+      return button;
+    }
     return Draggable<JsonMap>(
       data: tower,
       maxSimultaneousDrags: 1,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: Material(
         type: MaterialType.transparency,
         child: Transform.translate(
           offset: const Offset(-24, -68),
-          child: TowerGlyph(tower: tower, size: 48),
+          child: ListenableBuilder(
+            listenable: Listenable.merge([engine, _towerDragOverField]),
+            child: TowerGlyph(tower: tower, size: 48),
+            builder: (context, glyph) {
+              final placement = engine.placement;
+              final snapped =
+                  _towerDragOverField.value &&
+                  placement['towerId'] == tower['id'] &&
+                  placement['hasPlacementPreview'] == true &&
+                  placement['failure'] == 'None';
+              return snapped ? const SizedBox.shrink() : glyph!;
+            },
+          ),
         ),
       ),
-      onDragStarted: () => engine.issue('beginPlacement', {
-        'kind': 'tower',
-        'towerId': tower['id'],
-      }),
+      onDragStarted: () {
+        setState(() => _draggedTowerId = tower['id'] as String);
+        engine.issue('beginPlacement', {
+          'kind': 'tower',
+          'towerId': tower['id'],
+        });
+      },
       onDragUpdate: (details) => _preview(details.globalPosition),
-      onDragEnd: (_) => _sendPreview(),
+      onDragEnd: (_) {
+        _towerDragOverField.value = false;
+        setState(() => _draggedTowerId = null);
+        _sendPreview();
+      },
       child: button,
     );
   }
@@ -873,30 +938,29 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         .firstOrNull;
     final label =
         tower?['displayName']?.toString() ??
-        (p['kind'] == 'PulsePlate' ? 'Pulse Plate' : 'Charge Forge');
+        (p['kind'] == 'PulsePlate' ? 'Pulse Plate' : 'Plate Forge');
+    final forge = object(object(engine.catalog['tactics'])['generator']);
     final valid = p['hasPlacementPreview'] == true && p['failure'] == 'None';
+    const muted = Color(0xff5b6b80);
+    const blocked = Color(0xffbc2f5a);
+    final (status, color) = switch (p['failure']) {
+      'OutsideBuildableRegion' => ('Outside build zone', blocked),
+      'MustBeOnPath' => ('Not on road', blocked),
+      'None' when valid => ('Position ready', green),
+      'None' => ('Tap or drag on the map to position.', muted),
+      final failure => (_humanize(failure.toString()), muted),
+    };
     return _panel(label, [
       if (tower != null)
-        Text('${tower['role']} · ${tower['purchaseCost']} credits'),
+        Text(
+          _sandboxFree ? tower['role'].toString() : _towerPriceAndRole(tower),
+        ),
       if (p['kind'] == 'PulsePlate')
         Text(_friendly(engine.tactical['plateLabel'].toString())),
-      if (p['kind'] == 'ChargeForge')
-        Text(
-          '${object(object(engine.catalog['tactics'])['generator'])['purchaseCost']} credits · produces Plates during waves',
-        ),
+      if (p['kind'] == 'ChargeForge') Text('${forge['purchaseCost']} credits'),
       const SizedBox(height: 8),
-      Text(
-        valid
-            ? 'Position ready · range shown on map'
-            : p['failure'] == 'None'
-            ? 'Tap or drag on the map to position.'
-            : _humanize(p['failure'].toString()),
-        style: TextStyle(
-          color: valid ? green : const Color(0xff5b6b80),
-          fontSize: 14,
-        ),
-      ),
-      if (objects(p['nodes']).isNotEmpty)
+      Text(status, style: TextStyle(color: color, fontSize: 14)),
+      if (tower != null && objects(p['nodes']).isNotEmpty)
         Text(
           objects(p['nodes']).map((node) => node['displayName']).join(' · '),
         ),
@@ -912,6 +976,10 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
             : null,
         primary: true,
       ),
+      if (tower == null) ...[
+        StatRows(stats: objects(p['stats'])),
+        if (p['description'] is String) Text(p['description'] as String),
+      ],
       if (tower != null)
         TextButton(
           onPressed: () {
@@ -928,24 +996,62 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     final active = number(protocol['overdriveRemaining']);
     final cooldown = number(protocol['cooldown']);
     final upgrades = objects(t['upgrades']);
+    final singleUpgrade = upgrades.length == 1 ? upgrades.first : null;
+    final apexLocked =
+        singleUpgrade?['id'] == 'apex' && singleUpgrade?['unlocked'] == false;
+    var upgradeLabel = singleUpgrade?['name']?.toString() ?? 'Choose upgrade';
+    if (apexLocked) {
+      upgradeLabel = 'APEX';
+    } else if (!_sandboxFree && upgrades.isNotEmpty) {
+      final minimumCost = upgrades
+          .map((u) => number(u['cost']))
+          .reduce(math.min)
+          .toInt();
+      upgradeLabel += ' · $minimumCost${singleUpgrade == null ? '+' : ''}';
+    }
     return _panel(t['displayName'].toString(), [
-      Text(
-        '${t['progression']}${t['isApex'] == true ? ' · APEX' : ''}',
+      Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text:
+                  '${t['progression']}${t['isApex'] == true ? ' · APEX ' : ''}',
+            ),
+            if (t['isApex'] == true)
+              const WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Icon(
+                  Icons.check,
+                  size: 16,
+                  color: Color(0xff5b6b80),
+                  semanticLabel: 'Purchased',
+                ),
+              ),
+          ],
+        ),
         style: const TextStyle(color: Color(0xff5b6b80), fontSize: 13),
       ),
       if (t['isDisrupted'] == true || t['isSuppressed'] == true)
         Text(
-          t['isDisrupted'] == true ? 'Disrupted' : 'Signal weakened',
+          t['isDisrupted'] == true ? 'Disrupted' : 'Suppressed',
           style: const TextStyle(color: Color(0xffbc2f8a)),
         ),
       const SizedBox(height: 8),
       if (upgrades.isNotEmpty)
-        _button(
-          upgrades.length > 1
-              ? 'Choose upgrade · ${upgrades.map((u) => number(u['cost'])).reduce(math.min).toInt()}+'
-              : '${upgrades.first['name']} · ${upgrades.first['cost']}',
-          engine.canMutate ? () => _open('upgrades') : null,
-          primary: true,
+        Tooltip(
+          message: apexLocked ? 'Unlocked after wave 20.' : '',
+          triggerMode: TooltipTriggerMode.longPress,
+          child: _button(
+            upgradeLabel,
+            engine.canMutate
+                ? () => singleUpgrade == null
+                      ? _open('upgrades')
+                      : _previewUpgrade(singleUpgrade)
+                : null,
+            primary: true,
+            icon: apexLocked ? Icons.lock_outline : null,
+            iconAlignment: IconAlignment.end,
+          ),
         ),
       if (t['isSupport'] != true)
         _button('Target · ${t['targetMode']}', () => _open('target')),
@@ -963,7 +1069,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         ),
         if (protocol['self'] == true)
           const Text(
-            'Apex · self-activating Protocol',
+            'Self-activating Protocol',
             style: TextStyle(fontSize: 13, color: Color(0xff5b6b80)),
           )
         else
@@ -982,26 +1088,27 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
       ],
       TextButton(
         onPressed: () => _open('details'),
-        child: const Text('Details & sell'),
+        child: Text(_hasSellAction ? 'Details & sell' : 'Details'),
       ),
     ]);
   }
 
   Widget _forgePanel() {
     final forge = object(engine.state['generator']);
-    return _panel('Charge Forge · ${forge['level']}', [
+    final upgrade = object(forge['upgrade']);
+    return _panel('Plate Forge · ${forge['level']}', [
+      StatRows(stats: objects(forge['stats'])),
       Text(
-        '${engine.tactical['emergencyInventory']}/${forge['capacity']} stored',
-      ),
-      Text(
-        engine.state['waveActive'] == true
+        engine.state['waveActive'] == true &&
+                number(engine.tactical['emergencyInventory']) <
+                    number(forge['capacity'])
             ? 'Next Plate in ${number(forge['productionRemaining']).ceil()}s'
-            : 'Production resumes during waves',
+            : forge['description'].toString(),
       ),
-      if (forge['canUpgrade'] == true)
+      if (upgrade.isNotEmpty && engine.screen != 'inspect')
         _button(
-          'Upgrade · ${forge['upgradeCost']}',
-          engine.canMutate ? () => engine.command('UpgradeGenerator') : null,
+          'Upgrade · ${upgrade['cost']}',
+          engine.canMutate ? () => _previewUpgrade(upgrade) : null,
           primary: true,
         ),
       if (engine.tactical['sellingEnabled'] == true)
@@ -1010,9 +1117,9 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
           engine.canMutate
               ? () async {
                   if (await _confirm(
-                    'Sell Charge Forge?',
-                    'Receive ${forge['sellValue']} credits.',
-                    'Sell',
+                    'Sell Plate Forge?',
+                    null,
+                    'Sell · ${forge['sellValue']} credits',
                   )) {
                     engine.command('SellGenerator');
                   }
@@ -1142,6 +1249,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
   ) {
     final selected =
         choices.where((item) => item['id'] == value).firstOrNull ?? {};
+    final description = selected['modifierSummary'] ?? selected['description'];
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: Column(
@@ -1165,15 +1273,10 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
               if (value != null) onChanged(value);
             },
           ),
-          if (selected['description'] != null)
+          if (description != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(selected['description'].toString()),
-            ),
-          if (selected['modifierSummary'] != null)
-            Text(
-              selected['modifierSummary'].toString(),
-              style: const TextStyle(fontSize: 13, color: Color(0xff5b6b80)),
+              child: Text(description.toString()),
             ),
           if (selected['rules'] is List)
             ...List<String>.from(selected['rules']).map(
@@ -1223,6 +1326,8 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
   Widget _details() {
     final t = engine.selected;
     if (t.isEmpty) return const Text('Select a tower to inspect it.');
+    final controlSeconds = number(t['lifetimeControlSeconds']);
+    final supportDamage = number(t['lifetimeSupportDamageEquivalent']);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1239,12 +1344,14 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         const Divider(),
         Text('Lifetime damage: ${number(t['lifetimeDamage']).round()}'),
         Text('Kills: ${t['lifetimeKills']}'),
-        Text(
-          'Control: ${number(t['lifetimeControlSeconds']).toStringAsFixed(1)}s',
-        ),
-        Text(
-          'Support contribution: ${number(t['lifetimeSupportDamageEquivalent']).round()}',
-        ),
+        if (controlSeconds > 0)
+          Text(
+            'Control: ${controlSeconds < 0.05 ? '<0.1' : controlSeconds.toStringAsFixed(1)}s',
+          ),
+        if (supportDamage > 0)
+          Text(
+            'Support contribution: ${supportDamage < 0.5 ? '<1' : supportDamage.round()}',
+          ),
         const SizedBox(height: 12),
         if (engine.state['isSandbox'] == true)
           _button(
@@ -1266,16 +1373,15 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
                   })
                 : null,
           ),
-        if (engine.tactical['sellingEnabled'] == true &&
-            engine.screen != 'inspect')
+        if (_hasSellAction)
           _button(
             'Sell · ${t['sellValue']}',
             engine.canMutate
                 ? () async {
                     if (await _confirm(
                       'Sell ${t['displayName']}?',
-                      'Receive ${t['sellValue']} credits.',
-                      'Sell',
+                      null,
+                      'Sell · ${t['sellValue']} credits',
                     )) {
                       engine.command('SellTower', {'entityId': t['id']});
                       _back();
@@ -1287,25 +1393,35 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _upgrades() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const Text(
-        'Choose a permanent role. Preview the exact changes before buying.',
-      ),
-      const SizedBox(height: 12),
-      ...objects(engine.selected['upgrades']).map(
-        (upgrade) => _card(
-          upgrade['name'].toString(),
-          '${upgrade['summary']}\n${upgrade['unlocked'] == true ? '${upgrade['cost']} credits' : 'Unlocks before wave 21'}',
-          () {
-            _upgrade = {...upgrade, 'towerId': engine.selected['id']};
-            unawaited(_open('upgradePreview'));
-          },
+  Future<void> _previewUpgrade(JsonMap upgrade) {
+    _upgrade = {
+      ...upgrade,
+      if (engine.selected['id'] != null) 'towerId': engine.selected['id'],
+    };
+    return _open('upgradePreview');
+  }
+
+  Widget _upgrades() {
+    final upgrades = objects(engine.selected['upgrades']);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (upgrades.length > 1) ...[
+          const Text('Choose a permanent role.'),
+          const SizedBox(height: 12),
+        ],
+        ...upgrades.map(
+          (upgrade) => _card(
+            upgrade['name'].toString(),
+            _sandboxFree
+                ? upgrade['summary'].toString()
+                : '${upgrade['summary']}\n${upgrade['cost']} credits',
+            () => _previewUpgrade(upgrade),
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 
   Widget _upgradePreview() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1314,8 +1430,9 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
       const SizedBox(height: 12),
       StatRows(stats: objects(_upgrade['stats'])),
       const SizedBox(height: 16),
+      if (_upgrade['unlocked'] == false) const Text('Unlocked after wave 20.'),
       _button(
-        'Confirm · ${_upgrade['cost']}',
+        _sandboxFree ? 'Confirm' : 'Confirm · ${_upgrade['cost']}',
         engine.canMutate &&
                 _upgrade['unlocked'] == true &&
                 (engine.state['isSandbox'] == true ||
@@ -1324,9 +1441,11 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
                 try {
                   await engine.request('command', {
                     'type': _upgrade['command'],
-                    'entityId': _upgrade['towerId'],
-                    'doctrineId': _upgrade['id'],
-                    'specializationId': _upgrade['id'],
+                    if (_upgrade['towerId'] != null) ...{
+                      'entityId': _upgrade['towerId'],
+                      'doctrineId': _upgrade['id'],
+                      'specializationId': _upgrade['id'],
+                    },
                   });
                   if (mounted) {
                     setState(() {
@@ -1349,8 +1468,6 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
   Widget _targets() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Text('Choose which enemy this tower prioritizes within its range.'),
-      const SizedBox(height: 12),
       ...(engine.selected['targetModes'] as List? ?? []).map(
         (mode) => _button(
           mode.toString(),
@@ -1388,7 +1505,8 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         Text(
           'Enemy health ×${number(wave['healthScale'], 1).toStringAsFixed(2)} · speed ×${number(wave['speedScale'], 1).toStringAsFixed(2)}',
         ),
-        Text('${engine.state['enemiesRemaining'] ?? 0} enemies remaining'),
+        if (engine.state['waveActive'] == true)
+          Text('${engine.state['enemiesRemaining'] ?? 0} enemies remaining'),
         const Divider(),
         ...objects(wave['groups']).map(_waveGroup),
       ],
@@ -1409,7 +1527,11 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '${group['rank'] ?? 'Standard'} · spawn interval ${group['spawnInterval'] ?? group['interval'] ?? '–'}s',
+            [
+              group['rank'] ?? 'Standard',
+              if (number(group['count']) > 1)
+                'spawn interval ${group['spawnInterval'] ?? group['interval'] ?? '–'}s',
+            ].join(' · '),
           ),
           if (breach['summary'] != null) Text(breach['summary'].toString()),
         ],
@@ -1431,91 +1553,106 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
             engine.fail(error.toString());
           }
         }, primary: true),
-      if (engine.screen == 'playing' &&
-          engine.state['canSaveCheckpoint'] != true)
-        const Text('Checkpoint saves become available between waves.'),
       ..._saves
           .where((slot) => slot['isOccupied'] == true || slot['error'] != null)
-          .map(
-            (slot) => Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      slot['slot'] == 0 ? 'Autosave' : 'Save ${slot['slot']}',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      slot['error']?.toString() ??
-                          '${_humanize(slot['mapId'].toString())} · Wave ${slot['currentWave']} · ${slot['lives']} lives',
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        TextButton(
-                          onPressed: slot['error'] != null
-                              ? null
-                              : () async {
-                                  if (engine.screen == 'playing' &&
-                                      !await _confirm(
-                                        'Load this defense?',
-                                        'Replace the current defense with this checkpoint.',
-                                        'Load',
-                                      )) {
-                                    return;
-                                  }
-                                  try {
-                                    await engine.request('load', {
-                                      'slot': slot['slot'],
-                                    });
-                                    if (mounted) {
-                                      setState(() {
-                                        _pages.clear();
-                                        _resumeAfterPage = false;
-                                      });
-                                    }
-                                  } catch (error) {
-                                    engine.fail(error.toString());
-                                  }
-                                },
-                          child: const Text('Load'),
-                        ),
-                        TextButton(
-                          onPressed: () async {
-                            await _saveAction('duplicateSave', slot);
-                          },
-                          child: const Text('Duplicate'),
-                        ),
-                        TextButton(
-                          onPressed: () async {
-                            if (await _confirm(
-                              'Delete this save?',
-                              'This removes the checkpoint and its recovery copy.',
-                              'Delete',
-                            )) {
-                              await _saveAction('deleteSave', slot);
-                            }
-                          },
-                          child: const Text('Delete'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          .map(_saveCard),
       if (_saves.every(
         (slot) => slot['isOccupied'] != true && slot['error'] == null,
       ))
         const Text('No saved defenses yet.'),
     ],
   );
+
+  Widget _saveCard(JsonMap slot) {
+    final VoidCallback? load =
+        slot['isOccupied'] == true && slot['error'] == null
+        ? () => _loadSave(slot)
+        : null;
+    return Card(
+      key: ValueKey(slot['slot']),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onDoubleTap: load,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    slot['slot'] == 0 ? 'Autosave' : 'Save ${slot['slot']}',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    slot['error']?.toString() ??
+                        '${_humanize(slot['mapId'].toString())} · Wave ${slot['currentWave']} · ${slot['lives']} lives',
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                TextButton(onPressed: load, child: const Text('Load')),
+                if (slot['error'] == null)
+                  TextButton(
+                    onPressed: () => _saveAction('duplicateSave', slot),
+                    child: const Text('Duplicate'),
+                  ),
+                TextButton(
+                  onPressed: () async {
+                    if (await _confirm(
+                      'Delete this save?',
+                      'This removes the checkpoint and its recovery copy.',
+                      'Delete',
+                    )) {
+                      await _saveAction('deleteSave', slot);
+                    }
+                  },
+                  child: const Text('Delete'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _loadSave(JsonMap slot) async {
+    if (_loadingSave) return;
+    _loadingSave = true;
+    try {
+      if (engine.screen == 'playing' &&
+          !await _confirm(
+            'Load this defense?',
+            'Replace the current defense with this checkpoint.',
+            'Load',
+          )) {
+        return;
+      }
+      await engine.request('load', {'slot': slot['slot']});
+      if (mounted) {
+        setState(() {
+          _pages.clear();
+          _resumeAfterPage = false;
+        });
+      }
+    } catch (error) {
+      engine.fail(error.toString());
+    } finally {
+      _loadingSave = false;
+    }
+  }
 
   Future<void> _saveAction(String action, JsonMap slot) async {
     try {
@@ -1527,18 +1664,31 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     }
   }
 
+  String? _topTowerName(JsonMap run) {
+    final name = run['topTowerName']?.toString().trim();
+    return name == null || name.isEmpty || name.toUpperCase() == 'NONE'
+        ? null
+        : name;
+  }
+
+  void _openRunDetail(JsonMap run) {
+    _reference = run;
+    unawaited(_open('runDetail'));
+  }
+
   Widget _historyList() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (_history.isEmpty) const Text('Completed defenses appear here.'),
+      if (_history.isEmpty) const Text('No completed runs yet.'),
       ..._history.map(
         (run) => _card(
           '${run['mapName']} · ${run['victory'] == true ? 'Victory' : 'Wave ${run['currentWave']}'}',
-          '${run['difficultyName']} · ${run['challengeName']} · ${run['topTowerName']}',
-          () {
-            _reference = run;
-            unawaited(_open('runDetail'));
-          },
+          [
+            run['difficultyName'],
+            run['challengeName'],
+            ?_topTowerName(run),
+          ].join(' · '),
+          () => _openRunDetail(run),
         ),
       ),
     ],
@@ -1569,7 +1719,53 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     ],
   );
 
-  Widget _careerPage() => _facts(_career);
+  Widget _careerPage() {
+    const records = {
+      'deepestRun': 'Farthest wave',
+      'fastestClear': 'Fastest win',
+      'leanestClear': 'Fewest towers',
+      'highestReserveClear': 'Most credits at victory',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _facts({
+          for (final entry in _career.entries)
+            if (entry.key != 'runs' && !records.containsKey(entry.key))
+              entry.key: entry.value,
+        }),
+        for (final record in records.entries)
+          if (_career[record.key] case final Map run)
+            _careerRecord(record.key, record.value, object(run)),
+      ],
+    );
+  }
+
+  Widget _careerRecord(String key, String label, JsonMap run) {
+    final String value;
+    switch (key) {
+      case 'deepestRun':
+        value = 'Wave ${run['currentWave']}';
+      case 'fastestClear':
+        final seconds = number(run['defenseSeconds']).round();
+        value = '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+      case 'leanestClear':
+        final count = objects(object(run['finalLayout'])['towers']).length;
+        value = '$count ${count == 1 ? 'tower' : 'towers'}';
+      default:
+        value = '${run['creditsRemaining']} credits';
+    }
+    return _card(
+      label,
+      [
+        value,
+        run['mapName'],
+        run['difficultyName'],
+        run['challengeName'],
+      ].join(' · '),
+      () => _openRunDetail(run),
+    );
+  }
 
   Widget _settings() {
     final settings = engine.settings;
@@ -1633,11 +1829,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         children: [
           TowerGlyph(tower: _reference, size: 48),
           const SizedBox(width: 14),
-          Expanded(
-            child: Text(
-              '${_reference['role']} · ${_reference['purchaseCost']} credits',
-            ),
-          ),
+          Expanded(child: Text(_towerPriceAndRole(_reference))),
         ],
       ),
       StatRows(stats: objects(_reference['stats'])),
@@ -1686,7 +1878,11 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
       const Text(
         'Permanent promotion with independent automatic Protocol activation.',
       ),
-      _facts(object(_reference['apex'])),
+      _facts({
+        for (final entry in object(_reference['apex']).entries)
+          if (!entry.key.endsWith('Multiplier') || entry.value != 1)
+            entry.key: entry.value,
+      }),
     ],
   );
 
@@ -1722,16 +1918,15 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         DropdownButtonFormField<String>(
           initialValue: _signal,
           decoration: const InputDecoration(labelText: 'Signal role'),
-          items:
-              [
-                    'None',
-                    ...objects(engine.catalog['signals'])
-                        .map((signal) => signal['id'].toString()),
-                  ]
-                  .map(
-                    (role) => DropdownMenuItem(value: role, child: Text(role)),
-                  )
-                  .toList(),
+          items: [
+            const DropdownMenuItem(value: 'None', child: Text('None')),
+            ...objects(engine.catalog['signals']).map(
+              (signal) => DropdownMenuItem(
+                value: signal['id'].toString(),
+                child: Text((signal['displayName'] ?? signal['id']).toString()),
+              ),
+            ),
+          ],
           onChanged: (value) => setState(() => _signal = value!),
         ),
         const SizedBox(height: 16),
@@ -1808,11 +2003,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
           'Clear towers',
           engine.canMutate
               ? () async {
-                  if (await _confirm(
-                    'Clear all towers?',
-                    'Remove every test tower from this Sandbox.',
-                    'Clear',
-                  )) {
+                  if (await _confirm('Clear all towers?', null, 'Clear')) {
                     engine.issue('sandbox', {'operation': 'clear'});
                   }
                 }
@@ -1824,6 +2015,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
 
   Widget _result() {
     final result = object(engine.state['result']);
+    final leader = _topTowerName(result);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1832,7 +2024,10 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
           style: const TextStyle(fontSize: 22),
         ),
         Text(
-          '${result['kills'] ?? 0} kills · ${result['topTowerName'] ?? ''} led the defense',
+          [
+            '${result['kills'] ?? 0} kills',
+            if (leader != null) '$leader led the defense',
+          ].join(' · '),
         ),
         const SizedBox(height: 20),
         if (engine.screen == 'victory')
@@ -1841,10 +2036,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
             () => engine.command('ContinueEndless'),
             primary: true,
           ),
-        _button('View defense report', () {
-          _reference = result;
-          unawaited(_open('runDetail'));
-        }),
+        _button('View defense report', () => _openRunDetail(result)),
         _button('New defense', () => _open('setup')),
         _button('Main menu', () => engine.issue('menu')),
       ],
@@ -1854,21 +2046,36 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
   Widget _facts(JsonMap data) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: data.entries
-        .where(
-          (entry) =>
-              ![
-                'id',
-                'visual',
-                'accentColor',
-                'primaryColor',
-                'nodeColor',
-                'color',
-                'baseColor',
-                'accent',
-                'schemaVersion',
-              ].contains(entry.key) &&
-              entry.value != null,
-        )
+        .where((entry) {
+          final value = entry.value;
+          if (value == null || (value is List && value.isEmpty)) return false;
+          if (entry.key == 'signalRole' && value == 'None') return false;
+          if (entry.key == 'isUnlocked' && data.containsKey('earnedCount')) {
+            return false;
+          }
+          if (entry.key == 'topTowerName' && _topTowerName(data) == null) {
+            return false;
+          }
+          return !const {
+            'id',
+            'runId',
+            'mapId',
+            'difficultyId',
+            'challengeId',
+            'towerId',
+            'enemyId',
+            'defeatFieldRecorded',
+            'autoProtocolUsed',
+            'visual',
+            'accentColor',
+            'primaryColor',
+            'nodeColor',
+            'color',
+            'baseColor',
+            'accent',
+            'schemaVersion',
+          }.contains(entry.key);
+        })
         .map((entry) {
           final value = entry.value;
           if (value is Map) {
@@ -1933,6 +2140,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     VoidCallback? onPressed, {
     bool primary = false,
     IconData? icon,
+    IconAlignment iconAlignment = IconAlignment.start,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: SizedBox(
@@ -1955,6 +2163,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         ),
         onPressed: onPressed,
         icon: icon == null ? null : Icon(icon, size: 20),
+        iconAlignment: iconAlignment,
         label: Text(label, textAlign: TextAlign.center),
       ),
     ),

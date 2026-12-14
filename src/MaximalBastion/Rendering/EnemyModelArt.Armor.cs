@@ -23,7 +23,7 @@ public static partial class EnemyModelArt
             var b = f.At(next.X * .94f, next.Y * .94f);
             var edge = b - a;
             var light = Vector2.Dot(Vector2.Normalize(new Vector2(edge.Y, -edge.X)), new Vector2(-.6f, -.8f));
-            if (light > .1f) f.P.ArmorLine(f.Batch, a, b, ColorPalette.EnemyArmorEdge * (.35f + light * .35f), .65f);
+            if (light > .1f) f.P.ArmorLine(f.Batch, a, b, f.HitMaterial(ColorPalette.EnemyArmorEdge) * (.35f + light * .35f), .65f);
         }
         switch (f.Enemy.Definition.Id)
         {

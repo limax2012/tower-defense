@@ -143,17 +143,22 @@ public sealed partial class UIManager
     private bool _remoteCoOpHasPlacementPreview;
     private Vector2 _remoteCoOpPlacementPreviewPosition;
     private bool _saveAvailable;
-    private string _persistenceStatus = "One rolling autosave; manual slots are available between waves.";
+    private string _persistenceStatus = "";
+    private bool _saveStatusIsError;
     private IReadOnlyList<SaveSlotInfo> _saveSlots = Array.Empty<SaveSlotInfo>();
     private bool _saveSlotWriteMode;
     private int _selectedSaveSlot = 1;
     private int _saveSlotPage;
     private bool _saveSlotDeleteArmed;
+    private const float LoadDoubleClickSeconds = 0.5f;
+    private const int LoadDoubleClickTolerance = 4;
+    private float _loadDoubleClickRemaining;
+    private Point _firstLoadClickPosition;
     private bool _restartArmed;
     private int? _retryCheckpointWave;
     private bool _retryContinuesSolo;
-    private IReadOnlyList<RunHistoryEntry> _runHistory = Array.Empty<RunHistoryEntry>();
-    private string? _selectedRunHistoryId;
+    private List<RunHistoryEntry> _runHistory = [];
+    private int _selectedRunHistoryIndex;
     private int _runHistoryPage;
     private bool _runHistoryDeleteArmed;
     private bool _runHistoryDetailOpen;
@@ -236,12 +241,15 @@ public sealed partial class UIManager
     private readonly Rectangle _backButton = new(500, 518, 280, 44);
     private readonly Rectangle _coOpLobbyCodeButton = new(500, 270, 280, 64);
     private readonly Rectangle _coOpReconnectCodeButton = new(500, 370, 280, 46);
-    internal static readonly Rectangle PauseResumeBounds = new(460, 221, 360, 48);
-    internal static readonly Rectangle PauseSettingsBounds = new(460, 281, 360, 42);
-    internal static readonly Rectangle PauseSaveBounds = new(460, 335, 360, 42);
-    internal static readonly Rectangle PauseLoadBounds = new(460, 389, 360, 42);
-    internal static readonly Rectangle PauseRestartBounds = new(460, 443, 360, 42);
-    internal static readonly Rectangle PauseMainMenuBounds = new(460, 497, 360, 42);
+    internal static readonly Rectangle PausePanelBounds = new(420, 108, 440, 504);
+    internal static readonly Rectangle PauseGameTimeBounds = new(450, 194, 380, 24);
+    internal static readonly Rectangle PauseResumeBounds = new(460, 246, 360, 48);
+    internal static readonly Rectangle PauseSettingsBounds = new(460, 306, 360, 42);
+    internal static readonly Rectangle PauseSaveBounds = new(460, 360, 360, 42);
+    internal static readonly Rectangle PauseLoadBounds = new(460, 414, 360, 42);
+    internal static readonly Rectangle PauseRestartBounds = new(460, 468, 360, 42);
+    internal static readonly Rectangle PauseMainMenuBounds = new(460, 522, 360, 42);
+    internal static readonly Rectangle PauseRestartConfirmationBounds = new(460, 577, 360, 30);
     private readonly Rectangle _resultContinueButton = new(296, 580, 206, 46);
     private readonly Rectangle _resultRestartButton = new(518, 580, 206, 46);
     private readonly Rectangle _resultMenuButton = new(740, 580, 206, 46);
@@ -275,9 +283,8 @@ public sealed partial class UIManager
     public string SelectedChallengeId => _challenges.Count == 0 ? ChallengeCatalog.DefaultId : _challenges[_selectedChallengeIndex].Id;
     public string SelectedChallengeName => _challenges.Count == 0 ? "Standard" : _challenges[_selectedChallengeIndex].DisplayName;
     public int SelectedSaveSlot => _selectedSaveSlot;
-    public string? SelectedRunHistoryId => _selectedRunHistoryId;
-    public RunHistoryEntry? SelectedRunHistoryEntry =>
-        _runHistory.FirstOrDefault(entry => entry.RunId == _selectedRunHistoryId);
+    public string? SelectedRunHistoryId => SelectedRunHistoryEntry?.RunId;
+    public RunHistoryEntry? SelectedRunHistoryEntry => _runHistory.Count == 0 ? null : _runHistory[_selectedRunHistoryIndex];
     public bool IsRunHistoryDetailOpen => _runHistoryDetailOpen;
     public bool IsRunHistoryCareerOpen => _runHistoryCareerOpen;
     public int SelectedSettingsIndex => _settingsSelection;
@@ -294,8 +301,9 @@ public sealed partial class UIManager
     {
         if (!float.IsFinite(elapsedSeconds) || elapsedSeconds <= 0) return;
         _visualTimeSeconds = (_visualTimeSeconds + Math.Min(elapsedSeconds, 0.25f)) % 120f;
-        AdvanceSetupTooltip(elapsedSeconds);
+        AdvanceTooltip(elapsedSeconds);
         _creditPulse = MathF.Max(0, _creditPulse - elapsedSeconds);
+        _loadDoubleClickRemaining = MathF.Max(0, _loadDoubleClickRemaining - elapsedSeconds);
     }
 
     public void ConfigureMainMenuBattle(GameContent content, int? randomSeed = null) =>
@@ -326,11 +334,7 @@ public sealed partial class UIManager
         _retryContinuesSolo = retryCheckpointWave.HasValue && retryContinuesSolo;
     }
 
-    public static string PauseCheckpointStatus(bool canSave) => canSave
-        ? "Between waves - save slots are available."
-        : "Active wave - saving unlocks after it clears.";
-
-    public const string RestartPreservationLabel = "Restart this run? Manual saves are kept.";
+    public const string RestartPreservationLabel = "Manual saves are kept.";
 
     public static string CoOpWaveButtonLabel(int localPlayerId, int currentWave, int readyMask,
         bool startQueued, bool earlyBonusQueued, float intermissionRemaining)
@@ -363,20 +367,11 @@ public sealed partial class UIManager
             : $"AUTO {MathF.Ceiling(automaticRemaining):0}s | +{GameConstants.EarlyStartBonus} NOW";
     }
 
-    public static string CoOpReadyStatusLabel(int currentWave, int readyMask, bool startQueued,
-        bool earlyBonusQueued, float intermissionRemaining)
+    public static string CoOpReadyStatusLabel(int readyMask)
     {
         var p1 = (readyMask & 0b01) != 0 ? "READY" : "WAIT";
         var p2 = (readyMask & 0b10) != 0 ? "READY" : "WAIT";
-        if (currentWave <= 0 || (!startQueued && intermissionRemaining <= 0))
-            return $"P1 {p1} | P2 {p2}";
-
-        var compactP1 = p1 == "READY" ? "R" : "W";
-        var compactP2 = p2 == "READY" ? "R" : "W";
-        var earlyStatus = startQueued
-            ? earlyBonusQueued ? $"+{GameConstants.EarlyStartBonus} LOCK" : "NO +20"
-            : $"+{GameConstants.EarlyStartBonus} {MathF.Ceiling(intermissionRemaining):0}s";
-        return $"P1{compactP1} | P2{compactP2} | {earlyStatus}";
+        return $"P1 {p1} | P2 {p2}";
     }
 
     public static string CoOpLinkStatusLabel(bool connected, bool resyncing, float silenceSeconds)
@@ -403,18 +398,13 @@ public sealed partial class UIManager
     {
         var definition = session.Content.Tactics.EmergencyDefense;
         var field = $"FIELD {session.EmergencyDefenses.Count}/{definition.MaximumActive}";
-        if (session.EmergencyDefenses.Count >= definition.MaximumActive)
-            return $"{field} | FULL";
-        if (session.EmergencyInventory > 0)
-        {
-            var stock = session.Generator is { } forge
-                ? $"{session.EmergencyInventory}/{forge.Level.Capacity}"
-                : session.EmergencyInventory.ToString();
-            return $"DEPLOY {stock} | {field}";
-        }
-        if (session.Waves.IsActive)
-            return $"BUY {session.CurrentEmergencyDirectPurchaseCost} | {field}";
-        return $"PLATES 0 | {field}";
+        if (session.IsSandbox) return $"UNLIMITED PLATES | {field}";
+        if (session.EmergencyInventory == 0 && session.Waves.IsActive && session.EmergencyDefenses.Count < definition.MaximumActive)
+            return $"BUY 1 PLATE FOR {session.CurrentEmergencyDirectPurchaseCost} | {field}";
+        if (session.Generator is { } forge)
+            return $"{session.EmergencyInventory}/{forge.Level.Capacity} PLATES STORED | {field}";
+        var unit = session.EmergencyInventory == 1 ? "PLATE" : "PLATES";
+        return $"{session.EmergencyInventory} {unit} STORED | {field}";
     }
 
     private static string EarlyCallStatus(int currentWave, float intermissionRemaining) =>
@@ -432,10 +422,11 @@ public sealed partial class UIManager
     public void ConfigureReleaseNotes(ReleaseNotesCatalog releaseNotes) =>
         _releaseNotes = releaseNotes ?? throw new ArgumentNullException(nameof(releaseNotes));
 
-    public void SetSaveState(bool available, string? status = null)
+    public void SetSaveState(bool available, string? status = null, bool isError = false)
     {
         _saveAvailable = available;
-        if (!string.IsNullOrWhiteSpace(status)) _persistenceStatus = status;
+        _persistenceStatus = status ?? "";
+        _saveStatusIsError = isError;
     }
 
     public void ConfigureSaveSlots(IReadOnlyList<SaveSlotInfo> slots, bool writeMode, int? activeSlot = null)
@@ -443,6 +434,7 @@ public sealed partial class UIManager
         _saveSlots = slots.OrderBy(slot => slot.Slot).ToArray();
         _saveSlotWriteMode = writeMode;
         _saveSlotDeleteArmed = false;
+        _loadDoubleClickRemaining = 0;
         int? preferred = activeSlot is { } requested && _saveSlots.Any(slot => slot.Slot == requested)
             ? requested
             : null;
@@ -458,17 +450,14 @@ public sealed partial class UIManager
 
     public void ConfigureRunHistory(IReadOnlyList<RunHistoryEntry> entries, string? preferredRunId = null)
     {
-        _runHistory = entries.OrderByDescending(entry => entry.CompletedAtUtc).ToArray();
+        _runHistory = entries.OrderByDescending(entry => entry.CompletedAtUtc).ToList();
         _runHistoryDeleteArmed = false;
         _runHistoryDetailOpen = false;
         _runHistoryCareerOpen = false;
         _careerMedalPage = 0;
         _careerAchievementPage = 0;
-        _selectedRunHistoryId = preferredRunId is not null && _runHistory.Any(entry => entry.RunId == preferredRunId)
-            ? preferredRunId
-            : _runHistory.FirstOrDefault()?.RunId;
-        var selectedIndex = Math.Max(0, _runHistory.ToList().FindIndex(entry => entry.RunId == _selectedRunHistoryId));
-        _runHistoryPage = selectedIndex / _saveSlotRows.Length;
+        _selectedRunHistoryIndex = preferredRunId is null ? 0 : Math.Max(0, _runHistory.FindIndex(entry => entry.RunId == preferredRunId));
+        _runHistoryPage = _selectedRunHistoryIndex / _saveSlotRows.Length;
     }
 
     public static string BestRunLabel(IEnumerable<RunHistoryEntry> entries, string mapId, string difficultyId, string challengeId)
@@ -550,7 +539,7 @@ public sealed partial class UIManager
     public void PrepareGameSetup(bool forCoOp)
     {
         _setupForCoOp = forCoOp;
-        ResetSetupTooltip();
+        ResetTooltip();
         if (forCoOp && _challenges.ElementAtOrDefault(_selectedChallengeIndex)?.IsSandbox == true)
         {
             var defaultIndex = _challenges.FindIndex(challenge => challenge.Id.Equals(ChallengeCatalog.DefaultId, StringComparison.OrdinalIgnoreCase));
@@ -564,7 +553,7 @@ public sealed partial class UIManager
         _hudPressed = input.LeftPressed;
         if (input.EscapePressed)
         {
-            ResetSetupTooltip();
+            ResetTooltip();
             return _setupForCoOp ? UiAction.CoOp : UiAction.MainMenu;
         }
         var point = _hudPointer.ToPoint();
@@ -572,7 +561,7 @@ public sealed partial class UIManager
         {
             var option = SetupCardRectangle(1, index, _difficulties.Count);
             if (!option.Contains(point)) continue;
-            SetSetupHover(option, _difficulties[index].Description);
+            SetTooltipHover(option, FormatFieldSeparators(_difficulties[index].Description));
             if (input.LeftPressed) _selectedDifficultyIndex = index;
             return UiAction.None;
         }
@@ -582,11 +571,11 @@ public sealed partial class UIManager
             var option = SetupCardRectangle(2, index, setupChallenges.Count);
             if (!option.Contains(point)) continue;
             var mode = setupChallenges[index];
-            SetSetupHover(option, ModeSummary(mode.Id));
+            SetTooltipHover(option, ModeSummary(mode.Id));
             if (input.LeftPressed) _selectedChallengeIndex = _challenges.IndexOf(mode);
             return UiAction.None;
         }
-        SetSetupHover(Rectangle.Empty, "");
+        SetTooltipHover(Rectangle.Empty, "");
         if (!input.LeftPressed) return UiAction.None;
         for (var index = 0; index < _maps.Count; index++)
         {
@@ -596,10 +585,12 @@ public sealed partial class UIManager
         }
         if (_setupConfirmButton.Contains(point))
         {
+            ResetTooltip();
             return _setupForCoOp ? UiAction.HostCoOp : UiAction.Play;
         }
         if (_setupBackButton.Contains(point))
         {
+            ResetTooltip();
             return _setupForCoOp ? UiAction.CoOp : UiAction.MainMenu;
         }
         return UiAction.None;
@@ -748,11 +739,15 @@ public sealed partial class UIManager
     {
         _hudPointer = input.IsMouseOverLogicalCanvas ? input.MousePosition : new Vector2(-1, -1);
         _hudPressed = input.LeftPressed;
+        if (!input.IsMouseOverLogicalCanvas || input.RightPressed || input.PingPressed || input.EscapePressed ||
+            input.EnterPressed || input.NavigateUpPressed || input.NavigateDownPressed ||
+            input.NavigateLeftPressed || input.NavigateRightPressed)
+            _loadDoubleClickRemaining = 0;
         if (input.EscapePressed)
         {
             if (_saveSlotDeleteArmed)
             {
-                DisarmSaveSlotDeletion();
+                _saveSlotDeleteArmed = false;
                 return UiAction.None;
             }
             return UiAction.CloseSaveSlots;
@@ -772,7 +767,9 @@ public sealed partial class UIManager
             var enterSelection = _saveSlots.FirstOrDefault(slot => slot.Slot == _selectedSaveSlot);
             if (_saveSlotWriteMode || enterSelection is { IsOccupied: true, Error: null }) return UiAction.ConfirmSaveSlot;
         }
-        if (!input.LeftPressed) return UiAction.None;
+        if (!input.LeftPressed || !input.IsMouseOverLogicalCanvas) return UiAction.None;
+        var hasFirstClick = _loadDoubleClickRemaining > 0;
+        _loadDoubleClickRemaining = 0;
         var point = input.MousePosition.ToPoint();
         if (_saveSlotHistoryButton.Contains(point)) return UiAction.RunHistory;
         var pageCount = Math.Max(1, (_saveSlots.Count + _saveSlotRows.Length - 1) / _saveSlotRows.Length);
@@ -780,8 +777,19 @@ public sealed partial class UIManager
         for (var index = 0; index < _saveSlotRows.Length; index++)
         {
             if (!_saveSlotRows[index].Contains(point) || index >= pageSlots.Length) continue;
-            _selectedSaveSlot = pageSlots[index].Slot;
-            DisarmSaveSlotDeletion();
+            var slot = pageSlots[index];
+            var sameSlot = _selectedSaveSlot == slot.Slot;
+            _selectedSaveSlot = slot.Slot;
+            _saveSlotDeleteArmed = false;
+            if (!_saveSlotWriteMode && slot is { IsOccupied: true, Error: null })
+            {
+                if (hasFirstClick && sameSlot &&
+                    Math.Abs(point.X - _firstLoadClickPosition.X) <= LoadDoubleClickTolerance &&
+                    Math.Abs(point.Y - _firstLoadClickPosition.Y) <= LoadDoubleClickTolerance)
+                    return UiAction.ConfirmSaveSlot;
+                _firstLoadClickPosition = point;
+                _loadDoubleClickRemaining = LoadDoubleClickSeconds;
+            }
             return UiAction.None;
         }
 
@@ -789,14 +797,14 @@ public sealed partial class UIManager
         {
             _saveSlotPage--;
             _selectedSaveSlot = _saveSlots[_saveSlotPage * _saveSlotRows.Length].Slot;
-            DisarmSaveSlotDeletion();
+            _saveSlotDeleteArmed = false;
             return UiAction.None;
         }
         if (_saveSlotNextButton.Contains(point) && _saveSlotPage + 1 < pageCount)
         {
             _saveSlotPage++;
             _selectedSaveSlot = _saveSlots[_saveSlotPage * _saveSlotRows.Length].Slot;
-            DisarmSaveSlotDeletion();
+            _saveSlotDeleteArmed = false;
             return UiAction.None;
         }
 
@@ -817,7 +825,7 @@ public sealed partial class UIManager
                 return UiAction.DeleteSaveSlot;
             }
             _saveSlotDeleteArmed = true;
-            _persistenceStatus = $"Delete {SaveSlotLabel(_selectedSaveSlot).ToLowerInvariant()}? Click the red CONFIRM DELETE button again. ESC cancels.";
+            if (!_saveStatusIsError) _persistenceStatus = "";
             return UiAction.None;
         }
         if (_saveSlotBackButton.Contains(point)) return UiAction.CloseSaveSlots;
@@ -866,7 +874,7 @@ public sealed partial class UIManager
             }
             return UiAction.CloseRunHistory;
         }
-        if (input.EnterPressed && _selectedRunHistoryId is not null)
+        if (input.EnterPressed && SelectedRunHistoryEntry is not null)
         {
             _runHistoryDetailOpen = true;
             return UiAction.None;
@@ -897,7 +905,7 @@ public sealed partial class UIManager
         for (var index = 0; index < _saveSlotRows.Length; index++)
         {
             if (!_saveSlotRows[index].Contains(point) || index >= pageEntries.Length) continue;
-            _selectedRunHistoryId = pageEntries[index].RunId;
+            _selectedRunHistoryIndex = _runHistoryPage * _saveSlotRows.Length + index;
             _runHistoryDeleteArmed = false;
             return UiAction.None;
         }
@@ -905,24 +913,24 @@ public sealed partial class UIManager
         if (_saveSlotPreviousButton.Contains(point) && _runHistoryPage > 0)
         {
             _runHistoryPage--;
-            _selectedRunHistoryId = _runHistory[_runHistoryPage * _saveSlotRows.Length].RunId;
+            _selectedRunHistoryIndex = _runHistoryPage * _saveSlotRows.Length;
             _runHistoryDeleteArmed = false;
             return UiAction.None;
         }
         if (_saveSlotNextButton.Contains(point) && _runHistoryPage + 1 < pageCount)
         {
             _runHistoryPage++;
-            _selectedRunHistoryId = _runHistory[_runHistoryPage * _saveSlotRows.Length].RunId;
+            _selectedRunHistoryIndex = _runHistoryPage * _saveSlotRows.Length;
             _runHistoryDeleteArmed = false;
             return UiAction.None;
         }
-        if (_runHistoryViewButton.Contains(point) && _selectedRunHistoryId is not null)
+        if (_runHistoryViewButton.Contains(point) && SelectedRunHistoryEntry is not null)
         {
             _runHistoryDeleteArmed = false;
             _runHistoryDetailOpen = true;
             return UiAction.None;
         }
-        if (_runHistoryDeleteButton.Contains(point) && _selectedRunHistoryId is not null)
+        if (_runHistoryDeleteButton.Contains(point) && SelectedRunHistoryEntry is not null)
         {
             if (_runHistoryDeleteArmed)
             {
@@ -938,8 +946,7 @@ public sealed partial class UIManager
 
     public UiAction HandleRunHistoryFieldInput(InputSnapshot input)
     {
-        _hudPointer = input.IsMouseOverLogicalCanvas ? input.MousePosition : new Vector2(-1, -1);
-        _hudPressed = input.LeftPressed;
+        UpdateBattlefieldPointer(input);
         if (input.EscapePressed) return UiAction.CloseRunHistoryField;
         return input.LeftPressed && _fieldResultsButton.Contains(input.MousePosition.ToPoint())
             ? UiAction.CloseRunHistoryField
@@ -1049,7 +1056,7 @@ public sealed partial class UIManager
             (input.CopyPressed || input.LeftPressed && _coOpLobbyCodeButton.Contains(input.MousePosition.ToPoint())))
         {
             _coOpLobbyCopyStatus = ClipboardService.TrySetText(CoOpLobbyCode)
-                ? "JOIN CODE COPIED"
+                ? "COPIED"
                 : "CLIPBOARD UNAVAILABLE";
             return UiAction.None;
         }
@@ -1065,7 +1072,7 @@ public sealed partial class UIManager
             (input.CopyPressed || input.LeftPressed && _coOpReconnectCodeButton.Contains(input.MousePosition.ToPoint())))
         {
             _coOpLobbyCopyStatus = ClipboardService.TrySetText(CoOpLobbyCode)
-                ? "REJOIN CODE COPIED"
+                ? "COPIED"
                 : "CLIPBOARD UNAVAILABLE";
         }
         return UiAction.None;
@@ -1111,10 +1118,16 @@ public sealed partial class UIManager
         _remoteCoOpPlacementPreviewPosition = placementPreviewPosition;
     }
 
-    public UiAction HandleGameplayInput(InputSnapshot input, MaximalBastion.GameSession session, Action<GameCommand>? commandSink = null, int playerId = 1)
+    private void UpdateBattlefieldPointer(InputSnapshot input)
     {
         _hudPointer = input.IsMouseOverLogicalCanvas ? input.MousePosition : new Vector2(-1, -1);
         _hudPressed = input.LeftPressed;
+        SetTooltipHover(_lockedApexButton, ApexUnlockTooltipText);
+    }
+
+    public UiAction HandleGameplayInput(InputSnapshot input, MaximalBastion.GameSession session, Action<GameCommand>? commandSink = null, int playerId = 1)
+    {
+        UpdateBattlefieldPointer(input);
         var point = input.MousePosition.ToPoint();
         var selectedEnemy = SelectedEnemyIntelTarget(session);
         if (session.IsCoOpPaused)
@@ -1156,13 +1169,13 @@ public sealed partial class UIManager
             {
                 var choice = doctrinePreview.Definition.Tier2Doctrines[0];
                 _hoveredUpgradePreview = doctrinePreview.Definition.Levels[1].WithDoctrine(choice);
-                _hoveredUpgradePreviewLabel = $"PREVIEW {choice.DisplayName.ToUpperInvariant()}  {choice.UpgradeCost}";
+                _hoveredUpgradePreviewLabel = $"PREVIEW {choice.DisplayName.ToUpperInvariant()}";
             }
             else if (_specializationBButton.Contains(point) && doctrinePreview.Definition.Tier2Doctrines.Count > 1)
             {
                 var choice = doctrinePreview.Definition.Tier2Doctrines[1];
                 _hoveredUpgradePreview = doctrinePreview.Definition.Levels[1].WithDoctrine(choice);
-                _hoveredUpgradePreviewLabel = $"PREVIEW {choice.DisplayName.ToUpperInvariant()}  {choice.UpgradeCost}";
+                _hoveredUpgradePreviewLabel = $"PREVIEW {choice.DisplayName.ToUpperInvariant()}";
             }
         }
         else if (session.SelectedTower is { RequiresSpecialization: true } branchPreview)
@@ -1171,26 +1184,26 @@ public sealed partial class UIManager
             {
                 var choice = branchPreview.Definition.Specializations[0];
                 _hoveredUpgradePreview = choice.Level.WithDoctrine(branchPreview.Doctrine);
-                _hoveredUpgradePreviewLabel = $"PREVIEW {choice.DisplayName.ToUpperInvariant()}  {choice.UpgradeCost}";
+                _hoveredUpgradePreviewLabel = $"PREVIEW {choice.DisplayName.ToUpperInvariant()}";
             }
             else if (_specializationBButton.Contains(point) && branchPreview.Definition.Specializations.Count > 1)
             {
                 var choice = branchPreview.Definition.Specializations[1];
                 _hoveredUpgradePreview = choice.Level.WithDoctrine(branchPreview.Doctrine);
-                _hoveredUpgradePreviewLabel = $"PREVIEW {choice.DisplayName.ToUpperInvariant()}  {choice.UpgradeCost}";
+                _hoveredUpgradePreviewLabel = $"PREVIEW {choice.DisplayName.ToUpperInvariant()}";
             }
         }
         else if (session.SelectedTower is { CanUpgrade: true } upgradePreview && _upgradeButton.Contains(point))
         {
             _hoveredUpgradePreview = upgradePreview.Definition.Levels[upgradePreview.LevelIndex + 1]
                 .WithDoctrine(upgradePreview.Doctrine);
-            _hoveredUpgradePreviewLabel = $"PREVIEW LEVEL {upgradePreview.LevelIndex + 2}  {upgradePreview.UpgradeCost}";
+            _hoveredUpgradePreviewLabel = $"PREVIEW LEVEL {upgradePreview.LevelIndex + 2}";
         }
         else if (session.SelectedTower is { } apexPreview && session.CanApexUpgrade(apexPreview) &&
                  _upgradeButton.Contains(point))
         {
             _hoveredUpgradePreview = apexPreview.ApexPreviewLevel;
-            _hoveredUpgradePreviewLabel = $"PREVIEW APEX  {apexPreview.ApexUpgradeCost}  |  SELF-AUTO";
+            _hoveredUpgradePreviewLabel = "PREVIEW APEX  |  SELF-AUTO";
         }
         _hoveredTacticalPlacement = _emergencyButton.Contains(point) ? TacticalPlacementKind.PulsePlate :
             _generatorButton.Contains(point) ? TacticalPlacementKind.ChargeForge : TacticalPlacementKind.None;
@@ -1268,6 +1281,7 @@ public sealed partial class UIManager
 
         if (_targetPickerOpen)
         {
+            if (_emergencyButton.Contains(point) && !session.CanBeginPulsePlatePlacement) return UiAction.None;
             var selectedMode = _targetModeButtons.FirstOrDefault(pair => pair.Value.Contains(point));
             if (!selectedMode.Equals(default(KeyValuePair<TargetMode, Rectangle>)))
             {
@@ -1772,7 +1786,7 @@ public sealed partial class UIManager
         var next = Math.Clamp(current < 0 ? 0 : current + delta, 0, _saveSlots.Count - 1);
         _selectedSaveSlot = _saveSlots[next].Slot;
         _saveSlotPage = next / _saveSlotRows.Length;
-        DisarmSaveSlotDeletion();
+        _saveSlotDeleteArmed = false;
     }
 
     private void MoveSaveSlotPage(int delta)
@@ -1783,22 +1797,14 @@ public sealed partial class UIManager
         if (nextPage == _saveSlotPage) return;
         _saveSlotPage = nextPage;
         _selectedSaveSlot = _saveSlots[_saveSlotPage * _saveSlotRows.Length].Slot;
-        DisarmSaveSlotDeletion();
-    }
-
-    private void DisarmSaveSlotDeletion()
-    {
-        if (_saveSlotDeleteArmed) _persistenceStatus = "Deletion cancelled.";
         _saveSlotDeleteArmed = false;
     }
 
     private void MoveRunHistorySelection(int delta)
     {
         if (_runHistory.Count == 0) return;
-        var current = _runHistory.ToList().FindIndex(entry => entry.RunId == _selectedRunHistoryId);
-        var next = Math.Clamp(current < 0 ? 0 : current + delta, 0, _runHistory.Count - 1);
-        _selectedRunHistoryId = _runHistory[next].RunId;
-        _runHistoryPage = next / _saveSlotRows.Length;
+        _selectedRunHistoryIndex = Math.Clamp(_selectedRunHistoryIndex + delta, 0, _runHistory.Count - 1);
+        _runHistoryPage = _selectedRunHistoryIndex / _saveSlotRows.Length;
         _runHistoryDeleteArmed = false;
     }
 
@@ -1809,7 +1815,7 @@ public sealed partial class UIManager
         var nextPage = Math.Clamp(_runHistoryPage + delta, 0, pageCount - 1);
         if (nextPage == _runHistoryPage) return;
         _runHistoryPage = nextPage;
-        _selectedRunHistoryId = _runHistory[_runHistoryPage * _saveSlotRows.Length].RunId;
+        _selectedRunHistoryIndex = _runHistoryPage * _saveSlotRows.Length;
         _runHistoryDeleteArmed = false;
     }
 
@@ -1903,8 +1909,7 @@ public sealed partial class UIManager
 
     public UiAction HandleDefeatFieldInput(InputSnapshot input)
     {
-        _hudPointer = input.IsMouseOverLogicalCanvas ? input.MousePosition : new Vector2(-1, -1);
-        _hudPressed = input.LeftPressed;
+        UpdateBattlefieldPointer(input);
         if (input.EscapePressed) return UiAction.ViewResults;
         return input.LeftPressed && _fieldResultsButton.Contains(input.MousePosition.ToPoint())
             ? UiAction.ViewResults
@@ -1918,6 +1923,19 @@ public sealed partial class UIManager
         LastMenuHeading = null;
         _readOnlyInspection = state is GameState.DefeatField or GameState.RunHistoryField;
         _archivedLayoutInspection = state == GameState.RunHistoryField;
+        PlacementTooltipBounds = null;
+        if (_readOnlyInspection)
+        {
+            _hoveredTowerCardId = null;
+            _hoveredTacticalPlacement = TacticalPlacementKind.None;
+            _hoveredUpgradePreview = null;
+            _hoveredUpgradePreviewLabel = null;
+            _hoveredPowerNode = session?.Map.Definition.PowerNodes.FirstOrDefault(node =>
+                Vector2.DistanceSquared(node.Position.ToVector2(), _hudPointer) <= node.Radius * node.Radius);
+            CloseTargetPicker();
+        }
+        var battlefieldTooltips = (state == GameState.Playing || _readOnlyInspection) && session is { IsCoOpPaused: false };
+        if (state != GameState.GameSetup && !battlefieldTooltips) ResetTooltip();
         if (state == GameState.MainMenu)
         {
             DrawMainMenu(batch, p, transform ?? Matrix.Identity);
@@ -1968,8 +1986,6 @@ public sealed partial class UIManager
         DrawEnemySelection(batch, p, session);
         DrawHud(batch, p, session);
         DrawSidebar(batch, p, session);
-        DrawTacticalBar(batch, p, session);
-        if (session.PlacementTowerId is not null || session.TacticalPlacement != TacticalPlacementKind.None) DrawPlacementStatus(batch, p, session);
         if (state == GameState.Playing && session.IsCoOp) DrawRemoteCoOpCursor(batch, p, session);
         if (state == GameState.Playing && session.PlacementTowerId is null &&
             session.TacticalPlacement == TacticalPlacementKind.None && !session.IsCoOpPaused)
@@ -1984,31 +2000,43 @@ public sealed partial class UIManager
         else if (state == GameState.Defeat) DrawResultOverlay(batch, p, session, false);
         else if (state == GameState.DefeatField) DrawDefeatFieldControls(batch, p);
         else if (state == GameState.RunHistoryField) DrawRunHistoryFieldControls(batch, p);
+        if (state == GameState.Playing && !session.IsCoOpPaused &&
+            (session.PlacementTowerId is not null || session.TacticalPlacement != TacticalPlacementKind.None))
+        {
+            ResetTooltip();
+            DrawPlacementTooltip(batch, p, session);
+        }
+        else if (battlefieldTooltips)
+        {
+            SetTooltipHover(_lockedApexButton, ApexUnlockTooltipText);
+            DrawHoverTooltip(batch, p);
+        }
     }
 
     private void DrawRemoteCoOpCursor(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
     {
         if (_remoteCoOpCursor is not { } position || _remoteCoOpCursorPlayerId is < 1 or > 2) return;
         var color = _remoteCoOpCursorPlayerId == 1 ? ColorPalette.Cyan : ColorPalette.Coral;
-        if (_remoteCoOpHasPlacementPreview && !string.IsNullOrWhiteSpace(_remoteCoOpPlacementTowerId) &&
+        var ghostPosition = _remoteCoOpHasPlacementPreview ? _remoteCoOpPlacementPreviewPosition : position;
+        if (!string.IsNullOrWhiteSpace(_remoteCoOpPlacementTowerId) &&
             session.Content.Towers.TryGetValue(_remoteCoOpPlacementTowerId, out var placementDefinition))
         {
             var needlePreview = placementDefinition.Id.Equals("needle_turret", StringComparison.OrdinalIgnoreCase);
-            DrawRemotePlacementGhost(batch, p, position, placementDefinition.Id, placementDefinition.Visual,
-                placementDefinition.Visual.Marks, color,
+            DrawRemotePlacementGhost(batch, p, ghostPosition, placementDefinition.Id, placementDefinition.Visual, 1,
                 needlePreview ? ColorPalette.NeedlePlacementGhostPrimaryAlpha : ColorPalette.PlacementGhostPrimaryAlpha);
-            GameRenderer.DrawPowerNodePlacementIndicator(batch, p, _remoteCoOpPlacementPreviewPosition,
-                session.Map.GetPowerNodes(_remoteCoOpPlacementPreviewPosition));
+            if (_remoteCoOpHasPlacementPreview)
+                GameRenderer.DrawPowerNodePlacementIndicator(batch, p, _remoteCoOpPlacementPreviewPosition,
+                    session.Map.GetPowerNodes(_remoteCoOpPlacementPreviewPosition));
         }
-        else if (_remoteCoOpHasPlacementPreview && _remoteCoOpTacticalPlacement == TacticalPlacementKind.PulsePlate)
+        else if (_remoteCoOpTacticalPlacement == TacticalPlacementKind.PulsePlate)
         {
             var plate = session.Content.Tactics.EmergencyDefense;
-            DrawRemotePlacementGhost(batch, p, position, plate.Id, plate.Visual, plate.Charges, color);
+            DrawRemotePlacementGhost(batch, p, ghostPosition, plate.Id, plate.Visual, plate.Charges);
         }
-        else if (_remoteCoOpHasPlacementPreview && _remoteCoOpTacticalPlacement == TacticalPlacementKind.ChargeForge)
+        else if (_remoteCoOpTacticalPlacement == TacticalPlacementKind.ChargeForge)
         {
             var forge = session.Content.Tactics.Generator;
-            DrawRemotePlacementGhost(batch, p, position, forge.Id, forge.Visual, 1, color);
+            DrawRemotePlacementGhost(batch, p, ghostPosition, forge.Id, forge.Visual, 1);
         }
         if (_remoteCoOpSelectedTowerId > 0 && session.Towers.FirstOrDefault(tower => tower.Id == _remoteCoOpSelectedTowerId) is { } tower)
         {
@@ -2047,19 +2075,16 @@ public sealed partial class UIManager
         DrawText(batch, $"P{_remoteCoOpCursorPlayerId}", position + new Vector2(13, -17), color, 0.36f);
     }
 
-    private void DrawRemotePlacementGhost(SpriteBatch batch, PrimitiveRenderer p, Vector2 cursorPosition,
-        string hardwareId, TowerVisualData visual, int marks, Color playerColor,
+    private void DrawRemotePlacementGhost(SpriteBatch batch, PrimitiveRenderer p, Vector2 modelPosition,
+        string hardwareId, TowerVisualData visual, int marks,
         byte primaryAlpha = ColorPalette.PlacementGhostPrimaryAlpha)
     {
-        var previewPosition = _remoteCoOpPlacementPreviewPosition;
-        if (Vector2.DistanceSquared(cursorPosition, previewPosition) > 36f)
-            p.Line(batch, cursorPosition, previewPosition, ColorPalette.WithAlpha(playerColor, 115), 1);
+        BattlefieldInteractionArt.DrawPlacementFootprint(batch, p, modelPosition, visual.Radius, hardwareId,
+            _remoteCoOpHasPlacementPreview, .65f, !_settings.ReducedEffects);
         var breath = _settings.ReducedEffects ? .5f : (MathF.Sin(_visualTimeSeconds * 2.2f) + 1f) * 0.5f;
         var pulse = 0.985f + breath * 0.025f;
-        BattlefieldInteractionArt.DrawFootprint(batch, p, previewPosition, visual.Radius, hardwareId, 1,
-            false, playerColor, .65f, true, !_settings.ReducedEffects);
-        NightGridArt.Tower(batch, p, previewPosition, visual.Radius * pulse, hardwareId, marks,
-            opacity: primaryAlpha / 255f, lights: !_settings.ReducedEffects);
+        NightGridArt.Tower(batch, p, modelPosition, visual.Radius * pulse, hardwareId, marks,
+            opacity: primaryAlpha / 255f, lights: !_settings.ReducedEffects, groundEffects: false);
     }
 
     private void DrawHud(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
@@ -2121,7 +2146,7 @@ public sealed partial class UIManager
         p.FillRect(batch, new Rectangle(rect.X, rect.Y, 5, rect.Height), ColorPalette.Green);
         p.DrawRect(batch, rect, ColorPalette.Cyan, 2);
         var owner = pausedByPlayerId is 1 or 2 ? $"P{pausedByPlayerId}" : "PEER";
-        DrawFittedCenteredText(batch, $"{owner} PAUSED  |  FIELD LOCKED",
+        DrawFittedCenteredText(batch, $"{owner} PAUSED",
             new Vector2(rect.Center.X, rect.Center.Y), ColorPalette.Paper, 0.44f, rect.Width - 20);
     }
 
@@ -2134,80 +2159,85 @@ public sealed partial class UIManager
         var rect = new Rectangle(240, 64, 480, 48);
         p.FillRect(batch, rect, ColorPalette.WithPremultipliedAlpha(ColorPalette.Navy, alpha));
         p.FillRect(batch, new Rectangle(rect.X, rect.Y, 5, rect.Height), ColorPalette.WithPremultipliedAlpha(accent, alpha));
-        DrawFittedCenteredText(batch, title, new Vector2(rect.Center.X, rect.Y + 14),
+        DrawFittedCenteredText(batch, FormatFieldSeparators(title), new Vector2(rect.Center.X, rect.Y + 14),
             ColorPalette.Paper * fade, 0.59f, rect.Width - 32);
-        DrawFittedCenteredText(batch, session.AnnouncementSubtitle ?? "", new Vector2(rect.Center.X, rect.Y + 34),
+        DrawFittedCenteredText(batch, FormatFieldSeparators(session.AnnouncementSubtitle) ?? "", new Vector2(rect.Center.X, rect.Y + 34),
             ColorPalette.Muted * fade, 0.44f, rect.Width - 32);
     }
 
     private void DrawTacticalBar(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
     {
-        if (session.IsSandbox) return;
-        if (_archivedLayoutInspection)
+        _emergencyButton = _generatorButton = _overdriveButton = _autoProtocolButton = Rectangle.Empty;
+        if (session.IsCoOpPaused) return;
+        var platesBounds = new Rectangle(972, 98, 296, 28);
+        var forgeBounds = new Rectangle(972, 132, 296, 28);
+        var protocolBounds = new Rectangle(972, 166, 218, 28);
+        var autoBounds = new Rectangle(1196, 166, 72, 28);
+        if (_readOnlyInspection)
         {
-            _emergencyButton = Rectangle.Empty;
-            _generatorButton = Rectangle.Empty;
-            _overdriveButton = Rectangle.Empty;
-            _autoProtocolButton = Rectangle.Empty;
-            var archiveNotice = new Rectangle(972, 98, 296, 96);
-            p.FillRect(batch, archiveNotice, ColorPalette.PanelAlt);
-            p.DrawRect(batch, archiveNotice, ColorPalette.Cyan, 1);
-            DrawFittedCenteredText(batch, "FINAL DEFENSE REVIEW", new Vector2(archiveNotice.Center.X, 113),
-                ColorPalette.Navy, 0.51f, archiveNotice.Width - 20);
-            DrawFittedCenteredText(batch, "SELECT A PLACED TOWER TO INSPECT", new Vector2(archiveNotice.Center.X, 139),
-                ColorPalette.Cobalt, 0.42f, archiveNotice.Width - 20);
-            DrawFittedCenteredText(batch, "TOWERS SHOWN WITHOUT COMBAT", new Vector2(archiveNotice.Center.X, 165),
-                ColorPalette.Muted, 0.39f, archiveNotice.Width - 20);
+            var record = _archivedLayoutInspection ? SelectedRunHistoryEntry : null;
+            var stats = session.Statistics;
+            var labels = InspectionTacticalLabels(record?.PlateDeployments ?? stats.EmergencyDeployments,
+                record?.ForgePurchases ?? stats.GeneratorPurchases, session.Generator?.LevelIndex + 1,
+                record?.ProtocolActivations ?? stats.ProtocolActivations,
+                record is null ? stats.AutoProtocolUsed : record.AutoProtocolUsed);
+            DrawButton(batch, p, platesBounds, labels.Plates, false, ColorPalette.Muted);
+            DrawButton(batch, p, forgeBounds, labels.Forge, false, ColorPalette.Muted);
+            DrawButton(batch, p, protocolBounds, labels.Protocol, false, ColorPalette.Muted);
+            DrawButton(batch, p, autoBounds, labels.Auto, false, ColorPalette.Muted);
             return;
         }
-        if (session.IsCoOpPaused)
+        if (session.TacticalSystemsEnabled)
         {
-            _emergencyButton = Rectangle.Empty;
-            _generatorButton = Rectangle.Empty;
-            _overdriveButton = Rectangle.Empty;
-            _autoProtocolButton = Rectangle.Empty;
-            return;
-        }
-        _emergencyButton = new Rectangle(972, 98, 296, 28);
-        _generatorButton = new Rectangle(972, 132, 296, 28);
-        _overdriveButton = new Rectangle(972, 166, 218, 28);
-        _autoProtocolButton = new Rectangle(1196, 166, 72, 28);
-        var defense = session.Content.Tactics.EmergencyDefense;
-        var plateFieldFull = session.EmergencyDefenses.Count >= defense.MaximumActive;
-        var emergencyReady = session.TacticalSystemsEnabled && !plateFieldFull && (session.EmergencyInventory > 0 || session.CanDirectPurchaseEmergencyDefense);
-        var emergencyLabel = session.TacticalSystemsEnabled ? PulsePlateButtonLabel(session) : "PLATES | MODE OFF";
-        DrawButton(batch, p, _emergencyButton, emergencyLabel, emergencyReady, ColorPalette.Gold, ColorPalette.Ink, "Q");
+            _emergencyButton = platesBounds;
+            _generatorButton = forgeBounds;
+            DrawButton(batch, p, _emergencyButton, PulsePlateButtonLabel(session), session.CanBeginPulsePlatePlacement,
+                ColorPalette.Gold, ColorPalette.Ink, "Q", centerHotkeyVertically: true,
+                selected: session.TacticalPlacement == TacticalPlacementKind.PulsePlate);
 
-        var generator = session.Content.Tactics.Generator;
-        var generatorReady = session.TacticalSystemsEnabled && (session.Generator is not null || session.Economy.CanAfford(generator.PurchaseCost));
-        var generatorLabel = !session.TacticalSystemsEnabled ? "FORGE | MODE OFF" : session.Generator is { } active
-            ? session.EmergencyInventory >= active.Level.Capacity
-                ? $"FORGE L{active.LevelIndex + 1} | FULL"
-                : session.Waves.IsActive
-                    ? $"FORGE L{active.LevelIndex + 1} | +1 IN {active.ProductionRemaining:0}s"
-                    : $"FORGE L{active.LevelIndex + 1} | PAUSED {active.ProductionRemaining:0}s"
-            : $"FORGE {generator.PurchaseCost}";
-        DrawButton(batch, p, _generatorButton, generatorLabel, generatorReady, ColorPalette.Green, hotkey: "G");
+            var generator = session.Content.Tactics.Generator;
+            var generatorLabel = session.Generator is { } active
+                ? session.EmergencyInventory >= active.Level.Capacity
+                    ? $"FORGE L{active.LevelIndex + 1} | FULL"
+                    : session.Waves.IsActive
+                        ? $"FORGE L{active.LevelIndex + 1} | +1 IN {active.ProductionRemaining:0}s"
+                        : $"FORGE L{active.LevelIndex + 1} | PAUSED {active.ProductionRemaining:0}s"
+                : $"FORGE {generator.PurchaseCost}";
+            DrawButton(batch, p, _generatorButton, generatorLabel, session.CanUseForgeControl, ColorPalette.Green,
+                hotkey: "G", centerHotkeyVertically: true,
+                selected: session.TacticalPlacement == TacticalPlacementKind.ChargeForge);
+        }
+        else
+        {
+            DrawButton(batch, p, platesBounds, "PLATES DISABLED", false, ColorPalette.Muted);
+            DrawButton(batch, p, forgeBounds, "FORGE DISABLED", false, ColorPalette.Muted);
+        }
 
         var selected = session.SelectedTower;
         var activeOverdrives = session.Towers.Where(tower => tower.IsOverdriven).OrderBy(tower => tower.Id).ToArray();
+        if (!session.ProtocolsEnabled)
+        {
+            var apex = selected is { IsApex: true } ? selected : activeOverdrives.FirstOrDefault()
+                ?? session.Towers.FirstOrDefault(tower => tower.IsApex);
+            var status = apex is null ? "PROTOCOL DISABLED"
+                : selected is not { IsApex: true } && activeOverdrives.Length > 1
+                ? $"{activeOverdrives.Length} PROTOCOLS ACTIVE"
+                : apex.IsOverdriven ? $"{apex.Protocol.DisplayName.ToUpperInvariant()}  {apex.OverdriveRemaining:0.0}s"
+                : apex.ApexProtocolCooldownRemaining > 0 ? $"APEX AUTO  {apex.ApexProtocolCooldownRemaining:0.0}s" : "APEX AUTO  READY";
+            DrawButton(batch, p, protocolBounds, status, false, ColorPalette.Coral, statusActive: apex?.IsOverdriven == true);
+            DrawButton(batch, p, autoBounds, "AUTO DISABLED", false, ColorPalette.Muted);
+            return;
+        }
+        _overdriveButton = protocolBounds;
+        _autoProtocolButton = autoBounds;
         var selectedApexCooldown = selected?.ApexProtocolCooldownRemaining ?? 0;
-        var overdriveReady = session.ProtocolsEnabled && selected is not null &&
+        var overdriveReady = selected is not null &&
             session.OverdriveCooldownRemaining <= 0 && !selected.IsOverdriven && selectedApexCooldown <= 0;
         var overdriveLabel = selected is null
             ? activeOverdrives.Length > 1 ? $"{activeOverdrives.Length} PROTOCOLS ACTIVE"
                 : activeOverdrives.Length == 1 ? $"{activeOverdrives[0].Protocol.DisplayName.ToUpperInvariant()} {activeOverdrives[0].OverdriveRemaining:0.0}s"
-                : !session.ProtocolsEnabled ? "PROTOCOLS | MODE OFF"
                 : session.OverdriveCooldownRemaining > 0 ? $"COOLDOWN | {session.OverdriveCooldownRemaining:0.0}s"
                 : "PROTOCOL | READY"
-            : !session.ProtocolsEnabled
-            ? selected is { IsApex: true }
-                ? selected.IsOverdriven
-                    ? $"{selected.Protocol.DisplayName.ToUpperInvariant()} {selected.OverdriveRemaining:0.0}s"
-                    : selectedApexCooldown > 0
-                        ? $"APEX AUTO | {selectedApexCooldown:0.0}s"
-                        : "APEX AUTO | READY"
-                : "PROTOCOLS | MODE OFF"
             : selected is { IsApex: true } && selected.IsOverdriven
                 ? $"{selected.Protocol.DisplayName.ToUpperInvariant()} {selected.OverdriveRemaining:0.0}s"
             : selected is { IsApex: true } && selectedApexCooldown > 0
@@ -2222,9 +2252,9 @@ public sealed partial class UIManager
                                 ? $"COOLDOWN | {session.OverdriveCooldownRemaining:0.0}s"
                                 : selected is null ? "PROTOCOL | SELECT" : selected.Protocol.DisplayName.ToUpperInvariant();
         var showingActive = !overdriveReady && activeOverdrives.Length > 0 &&
-            (selected is null || selected.IsOverdriven || selectedApexCooldown <= 0 && session.ProtocolsEnabled);
+            (selected is null || selected.IsOverdriven || selectedApexCooldown <= 0);
         DrawButton(batch, p, _overdriveButton, overdriveLabel, overdriveReady, ColorPalette.Coral,
-            hotkey: "E", statusActive: showingActive);
+            hotkey: "E", statusActive: showingActive, centerHotkeyVertically: true);
         var timedActiveTower = selected is { IsOverdriven: true } ? selected :
             activeOverdrives.Length == 1 ? activeOverdrives[0] : null;
         if (showingActive && timedActiveTower is not null)
@@ -2235,17 +2265,36 @@ public sealed partial class UIManager
                 (int)MathF.Round((_overdriveButton.Width - 8) * remaining), 2), ColorPalette.Coral);
         }
         var armedAutoTower = session.Towers.FirstOrDefault(tower => tower.Id == session.AutoOverdriveTowerId);
-        var autoActive = session.ProtocolsEnabled && selected is not null && armedAutoTower == selected;
-        var autoLabel = selected is { IsApex: true } ? "AUTO SELF" : !session.ProtocolsEnabled ? "AUTO OFF" :
+        var autoActive = selected is not null && armedAutoTower == selected;
+        var autoLabel = selected is { IsApex: true } ? "AUTO SELF" :
             autoActive ? "AUTO ON" : armedAutoTower is not null ? selected is null ? "ARMED" : "AUTO MOVE" : "AUTO OFF";
-        var autoEnabled = session.ProtocolsEnabled && selected is not { IsApex: true } &&
+        var autoEnabled = selected is not { IsApex: true } &&
             (selected is not null || armedAutoTower is not null);
         DrawButton(batch, p, _autoProtocolButton, autoLabel, autoEnabled,
-            ColorPalette.Auto, hotkey: autoEnabled ? "A" : null);
+            ColorPalette.Auto, hotkey: autoEnabled ? "A" : null, centerHotkeyVertically: true);
+    }
+
+    internal static (string Plates, string Forge, string Protocol, string Auto) InspectionTacticalLabels(
+        int plates, int forgePurchases, int? forgeLevel, int protocols, bool? autoUsed) =>
+        ($"PLATES PLACED  {plates}",
+            forgeLevel.HasValue ? $"FORGE L{forgeLevel} PLACED" : forgePurchases > 0 ? "FORGE PLACED" : "NO FORGE PLACED",
+            $"PROTOCOL ACTIVATIONS  {protocols}",
+            autoUsed switch { true => "AUTO USED", false => "AUTO UNUSED", null => "AUTO -" });
+
+    internal static string TowerCardSubtitle(TowerDefinition tower, bool available, bool readOnly, bool archive, int placedCount)
+    {
+        if (archive) return $"{placedCount} PLACED";
+        if (readOnly)
+        {
+            var role = TowerInfo.ShortRole(tower);
+            return placedCount > 0 ? $"{placedCount} PLACED  {role}" : role;
+        }
+        return available ? TowerInfo.PriceAndRole(tower) : "MODE LOCKED";
     }
 
     private void DrawSidebar(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
     {
+        _lockedApexButton = Rectangle.Empty;
         CommandSurfaceArt.Surface(batch, p, new Rectangle(GameConstants.SidebarX, GameConstants.TopBarHeight, 320, GameConstants.LogicalHeight - GameConstants.TopBarHeight), ColorPalette.Cyan, 0, false);
         p.Line(batch, new Vector2(GameConstants.SidebarX, GameConstants.TopBarHeight), new Vector2(GameConstants.SidebarX, GameConstants.LogicalHeight), ColorPalette.Divider, 2);
         p.FillRect(batch, new Rectangle(972, 56, 296, 34), ColorPalette.Navy);
@@ -2270,23 +2319,23 @@ public sealed partial class UIManager
             p.DrawRect(batch, CoOpLinkStatusBounds, ColorPalette.WithAlpha(linkColor, 190), 1);
             DrawFittedCenteredText(batch, linkLabel, CoOpLinkStatusBounds.Center.ToVector2(), linkColor, 0.37f,
                 CoOpLinkStatusBounds.Width - 6);
-            var readyStatus = session.CanStartWave
-                ? CoOpReadyStatusLabel(session.CurrentWave, _coOpWaveReadyMask, _coOpWaveStartQueued,
-                    _coOpEarlyBonusQueued, session.IntermissionRemaining)
-                : "SHARED WAVE ACTIVE";
-            p.FillRect(batch, CoOpReadyStatusBounds, ColorPalette.WithAlpha(ColorPalette.Ink, 72));
-            DrawFittedCenteredText(batch, readyStatus, CoOpReadyStatusBounds.Center.ToVector2(), ColorPalette.Gold, 0.30f,
-                CoOpReadyStatusBounds.Width - 8);
+            if (session.CanStartWave)
+            {
+                p.FillRect(batch, CoOpReadyStatusBounds, ColorPalette.WithAlpha(ColorPalette.Ink, 72));
+                DrawFittedCenteredText(batch, CoOpReadyStatusLabel(_coOpWaveReadyMask), CoOpReadyStatusBounds.Center.ToVector2(),
+                    ColorPalette.Gold, 0.30f, CoOpReadyStatusBounds.Width - 8);
+            }
         }
 
 
+        if (!session.IsSandbox) DrawTacticalBar(batch, p, session);
         if (session.IsCoOpPaused)
         {
             DrawCoOpPauseSidebar(batch, p, session);
             return;
         }
 
-        p.FillRect(batch, new Rectangle(980, 200, 280, 1), ColorPalette.Divider);
+        DrawSidebarDivider(batch, p, session.IsSandbox ? 200.5f : 203f);
         DrawDisplayText(batch, "Towers", new Vector2(980, 207), ColorPalette.Paper, 0.78f);
         if (session.IsSandbox)
             DrawSandboxPlateCard(batch, p, session);
@@ -2302,43 +2351,71 @@ public sealed partial class UIManager
             _towerCards[definition.Id] = rect;
             var available = session.IsTowerAvailable(definition.Id);
             var affordable = available && session.Economy.CanAfford(definition.PurchaseCost);
-            var selected = _archivedLayoutInspection
+            var selected = _readOnlyInspection
                 ? session.SelectedTower?.Definition.Id == definition.Id
                 : session.PlacementTowerId == definition.Id;
-            var cardFill = !_archivedLayoutInspection && !available
+            var hovered = rect.Contains(_hudPointer.ToPoint());
+            var locateTowers = _archivedLayoutInspection && hovered;
+            var placedCount = 0;
+            if (_readOnlyInspection)
+            {
+                foreach (var tower in session.Towers)
+                {
+                    if (tower.Definition.Id != definition.Id) continue;
+                    placedCount++;
+                    if (locateTowers)
+                        DrawFieldBrackets(batch, p, tower.Position, definition.Visual.Radius + 2,
+                            definition.Visual.AccentColor, 8, 2);
+                }
+            }
+            var cardFill = !_readOnlyInspection && !available
                 ? ColorPalette.Disabled
                 : selected ? ColorPalette.Surface(NightGridArt.TowerAccent(definition.Id), .22f) : ColorPalette.PanelAlt;
-            var cardOutline = _archivedLayoutInspection
+            var cardOutline = _readOnlyInspection
                 ? selected ? definition.Visual.PrimaryColor : ColorPalette.CardOutline
                 : !available ? ColorPalette.Muted : selected ? definition.Visual.PrimaryColor : affordable ? ColorPalette.CardOutline : ColorPalette.Coral;
             p.FillRect(batch, rect, cardFill);
-            if (selected || rect.Contains(_hudPointer.ToPoint())) p.DrawRect(batch, rect, cardOutline, selected ? 2 : 1);
+            if (selected || hovered)
+                p.DrawRect(batch, rect, locateTowers && placedCount > 0 ? definition.Visual.AccentColor : cardOutline, selected ? 2 : 1);
             NightGridArt.Tower(batch, p, new Vector2(rect.X + 17, rect.Center.Y), 10, definition.Id, time: _settings.ReducedEffects ? 0 : _visualTimeSeconds);
-            var placedCount = _archivedLayoutInspection
-                ? session.Towers.Count(tower => tower.Definition.Id == definition.Id)
-                : 0;
-            if (_archivedLayoutInspection)
-            {
-                DrawText(batch, placedCount.ToString(),
-                    new Vector2(rect.Right - 14, rect.Y + 7), selected
-                        ? definition.Visual.AccentColor
-                        : ColorPalette.Muted, 0.39f, true);
-            }
-            else if (_settings.ShowHotkeyBadges)
+            if (!_readOnlyInspection && _settings.ShowHotkeyBadges)
                 DrawHotkeyBadge(batch, p, rect, index == 9 ? "0" : (index + 1).ToString(), available);
-            DrawFittedText(batch, definition.DisplayName, new Vector2(rect.X + 38, rect.Y + 5), ColorPalette.Ink, 0.53f, 80);
-            var cardSubtitle = _archivedLayoutInspection
-                ? placedCount > 0 ? $"{placedCount} PLACED  {TowerInfo.ShortRole(definition)}" : TowerInfo.ShortRole(definition)
-                : available ? $"{definition.PurchaseCost}  {TowerInfo.ShortRole(definition)}" : "MODE LOCKED";
-            DrawFittedText(batch, cardSubtitle, new Vector2(rect.X + 38, rect.Y + 21),
-                _archivedLayoutInspection ? placedCount > 0
+            DrawFittedText(batch, definition.DisplayName, new Vector2(rect.X + 38, rect.Center.Y - 14), ColorPalette.Ink, 0.53f, 80);
+            var cardSubtitle = TowerCardSubtitle(definition, available, _readOnlyInspection, _archivedLayoutInspection, placedCount);
+            DrawFittedText(batch, cardSubtitle, new Vector2(rect.X + 38, rect.Center.Y + 2),
+                _readOnlyInspection ? placedCount > 0
                     ? definition.Visual.AccentColor
                     : ColorPalette.Muted
                     : available ? affordable ? ColorPalette.Muted : ColorPalette.Coral : ColorPalette.Muted,
                 0.44f, 92);
         }
 
+        DrawSidebarDivider(batch, p, 449);
+        DrawDisplayText(batch, "Intel", new Vector2(980, 453), ColorPalette.Paper, 0.78f);
         DrawTowerIntel(batch, p, session);
+    }
+
+    private static void DrawSidebarDivider(SpriteBatch batch, PrimitiveRenderer p, float centerY) =>
+        p.Line(batch, new Vector2(980, centerY), new Vector2(1260, centerY), ColorPalette.Divider);
+
+    private static void DrawFieldBrackets(SpriteBatch batch, PrimitiveRenderer p, Vector2 position,
+        float reach, Color color, int armLength, int stroke)
+    {
+        var minimum = Vector2.Max(position - new Vector2(reach), new Vector2(2, GameConstants.TopBarHeight + 2));
+        var maximum = Vector2.Min(position + new Vector2(reach), new Vector2(GameConstants.MapWidth - 2, GameConstants.LogicalHeight - 2));
+        if (maximum.X - minimum.X < armLength * 2 || maximum.Y - minimum.Y < armLength * 2) return;
+        for (var corner = 0; corner < 4; corner++)
+        {
+            var left = (corner & 1) == 0;
+            var top = (corner & 2) == 0;
+            var origin = new Vector2(left ? minimum.X : maximum.X, top ? minimum.Y : maximum.Y);
+            var horizontal = origin + new Vector2(left ? armLength : -armLength, 0);
+            var vertical = origin + new Vector2(0, top ? armLength : -armLength);
+            p.Line(batch, origin, horizontal, ColorPalette.Canvas, stroke + 2);
+            p.Line(batch, origin, vertical, ColorPalette.Canvas, stroke + 2);
+            p.Line(batch, origin, horizontal, color, stroke);
+            p.Line(batch, origin, vertical, color, stroke);
+        }
     }
 
     private void DrawSandboxPlateCard(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
@@ -2346,7 +2423,7 @@ public sealed partial class UIManager
         var rect = _emergencyButton = SandboxPlateBounds;
         var plateCount = session.EmergencyDefenses.Count;
         var maximumPlates = session.Content.Tactics.EmergencyDefense.MaximumActive;
-        var available = session.PulsePlatesEnabled && plateCount < maximumPlates;
+        var available = session.CanBeginPulsePlatePlacement;
         var selected = session.TacticalPlacement == TacticalPlacementKind.PulsePlate;
         var accent = NightGridArt.TowerAccent("pulse_plate");
         p.FillRect(batch, rect, !available ? ColorPalette.Disabled : selected
@@ -2372,30 +2449,16 @@ public sealed partial class UIManager
     private void DrawCoOpPauseSidebar(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
     {
         _towerCards.Clear();
-        var owner = session.CoOpPausePlayerId is 1 or 2 ? $"P{session.CoOpPausePlayerId}" : "PEER";
-        var detail = $"{owner} paused the match";
         DrawHeading(batch, "Shared pause", new Rectangle(986, CoOpTacticalTitleBounds.Bottom, 268,
-            CenteredTextTop(detail, 156, .55f) - CoOpTacticalTitleBounds.Bottom), 1.02f,
-            "Sidebar header", "Pause owner");
-        DrawText(batch, detail, new Vector2(1120, 156), ColorPalette.Muted, .55f, true);
+            CoOpPauseResumeBounds.Top - CoOpTacticalTitleBounds.Bottom), 1.02f,
+            "Sidebar header", "Resume");
 
         DrawButton(batch, p, CoOpPauseResumeBounds, "RESUME", true, ColorPalette.Gold, primary: true);
         DrawButton(batch, p, CoOpPauseRestartBounds, _restartArmed ? "CONFIRM RESTART" : "RESTART", true,
             ColorPalette.Coral);
         DrawButton(batch, p, CoOpPauseMenuBounds, "MAIN MENU", true, ColorPalette.Violet);
 
-        var timing = _restartArmed
-            ? "Restart the shared run?"
-            : session.Waves.IsActive
-                ? "Combat paused"
-                : session.IntermissionRemaining > 0
-                    ? $"Early call: {MathF.Ceiling(session.IntermissionRemaining):0}s remaining"
-                    : "Between waves";
-        DrawFittedCenteredText(batch, timing, new Vector2(1120, 408),
-            _restartArmed ? ColorPalette.Coral : ColorPalette.Muted, 0.48f, 268);
-        DrawFittedCenteredText(batch,
-            PauseGameTimeLabel(session),
-            new Vector2(1120, 444), ColorPalette.Muted, 0.42f, 268);
+        DrawFittedCenteredText(batch, PauseGameTimeLabel(session), new Vector2(1120, 408), ColorPalette.Muted, 0.42f, 268);
     }
 
     private void DrawSandboxBar(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
@@ -2453,7 +2516,7 @@ public sealed partial class UIManager
             EnemySignalRole.Accelerator => "ACCEL",
             EnemySignalRole.Restorer => "RESTORE",
             EnemySignalRole.Bulwark => "SHIELD",
-            EnemySignalRole.Jammer => "JAMMER",
+            EnemySignalRole.Jammer => "SUPPRESSOR",
             _ => "DISRUPT"
         };
         DrawSandboxButton(batch, p, _sandboxGroupButton, groupLabel, true, ColorPalette.Cobalt, "G");
@@ -2480,6 +2543,9 @@ public sealed partial class UIManager
 
     private void DrawTowerIntel(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
     {
+        _targetButton = _upgradeButton = _sellButton = Rectangle.Empty;
+        _specializationAButton = _specializationBButton = Rectangle.Empty;
+        _sandboxRemoveTowerButton = _sandboxToggleTowerButton = Rectangle.Empty;
         _targetModeButtons.Clear();
         _targetPickerBounds = Rectangle.Empty;
         if (!_targetPickerOpen && SelectedEnemyIntelTarget(session) is { } selectedEnemy)
@@ -2506,7 +2572,7 @@ public sealed partial class UIManager
         if (previewId is not null) session.Content.Towers.TryGetValue(previewId, out preview);
         if (preview is not null)
         {
-            DrawDefinitionIntel(batch, p, session, preview, preview.Id == session.PlacementTowerId);
+            DrawDefinitionIntel(batch, p, preview);
             return;
         }
 
@@ -2529,38 +2595,33 @@ public sealed partial class UIManager
                 DrawSurgeZoneIntel(batch, p, _hoveredPowerNode);
                 return;
             }
-            DrawText(batch, "Select a tower or enemy", new Vector2(980, 490), ColorPalette.Muted, .65f);
+            var intelArea = new Rectangle(972, 474, 296, 238);
+            DrawFittedCenteredText(batch, "Select or hover over something to view details.",
+                intelArea.Center.ToVector2(), ColorPalette.Muted, .52f, intelArea.Width - 16);
             return;
         }
 
         var hasBranchChoice = tower.RequiresDoctrine || tower.RequiresSpecialization;
-        var intelCard = new Rectangle(972, 474, 296, hasBranchChoice ? 172 : 196);
+        var intelCard = new Rectangle(972, 474, 296, hasBranchChoice && !_readOnlyInspection ? 172 : 196);
         p.FillRect(batch, intelCard, ColorPalette.PanelAlt);
 
         NightGridArt.Tower(batch, p, TowerIntelIconCenter, IntelIconRadius(tower.Definition.Visual.Radius),
             tower.Definition.Id, tower.LevelIndex + 1, time: _settings.ReducedEffects ? 0 : _visualTimeSeconds,
             lights: !_settings.ReducedEffects, apex: tower.IsApex);
         var ownership = session.IsCoOp ? $"   PLACED P{tower.OwnerPlayerId}" : "";
-        DrawDisplayValue(batch, tower.Definition.DisplayName, new Vector2(1036, 486), ColorPalette.Paper, 0.86f,
-            tower.IsApex ? 164 : 228);
-        if (tower.IsApex)
-        {
-            const string apexLabel = "APEX";
-            const float apexScale = 0.43f;
-            var apexWidth = _font.MeasureString(apexLabel).X * apexScale * GameConstants.FontDrawScale;
-            DrawText(batch, apexLabel, new Vector2(intelCard.Right - 15 - apexWidth, 487.5f), ColorPalette.Violet, apexScale);
-        }
+        DrawDisplayValue(batch, tower.Definition.DisplayName, new Vector2(1036, 486), ColorPalette.Paper, 0.86f, 228);
         var levelTitle = TowerInfo.ProgressionLabel(tower);
+        var sandboxControls = session.IsSandbox && !_readOnlyInspection;
         // The subtitle reserves space for progression, ownership, and the
         // Sandbox Disable control, including at the final tier.
         DrawFittedText(batch, $"{levelTitle}{ownership}", new Vector2(1036, 508), ColorPalette.Muted, 0.60f,
-            session.IsSandbox ? 144 : 228);
-        _sandboxToggleTowerButton = session.IsSandbox ? new Rectangle(1188, 502, 68, 24) : Rectangle.Empty;
-        if (session.IsSandbox)
+            sandboxControls ? 144 : 228);
+        _sandboxToggleTowerButton = sandboxControls ? new Rectangle(1188, 502, 68, 24) : Rectangle.Empty;
+        if (sandboxControls)
         {
             var toggleFill = tower.IsSandboxDisabled ? ColorPalette.Green : ColorPalette.Orange;
             DrawSandboxButton(batch, p, _sandboxToggleTowerButton, tower.IsSandboxDisabled ? "ENABLE" : "DISABLE",
-                !_readOnlyInspection, toggleFill, "D");
+                true, toggleFill, "D");
         }
         var power = session.Map.GetPowerBuff(tower.Position);
         var powerNodes = session.Map.GetPowerNodes(tower.Position);
@@ -2570,8 +2631,8 @@ public sealed partial class UIManager
             : tower.IsDisrupted
                 ? $"DISRUPTED  {tower.DisruptionRemaining:0.0}s"
                 : tower.IsSuppressed
-                    ? $"SIGNAL WEAKENED  {tower.SuppressionRemaining:0.0}s"
-                : _hoveredUpgradePreviewLabel ?? "CURRENT STATS";
+                    ? $"SUPPRESSED  {tower.SuppressionRemaining:0.0}s"
+                : _hoveredUpgradePreviewLabel;
         var showBoostSources = !tower.IsSandboxDisabled && !tower.IsDisrupted && !tower.IsSuppressed;
         DrawTowerStatHeader(batch, statHeader,
             tower.IsSandboxDisabled ? ColorPalette.Coral : tower.IsDisrupted ? ColorPalette.Disruption :
@@ -2583,7 +2644,15 @@ public sealed partial class UIManager
         DrawTowerStatGrid(batch, comparisonStats, 548);
         DrawFittedText(batch, TowerLifetimeSummary(tower), new Vector2(980, 628), ColorPalette.Muted, 0.43f, 280);
 
-        _targetButton = new Rectangle(980, 678, 88, 30);
+        if (_readOnlyInspection)
+        {
+            var tier = tower.IsApex ? "APEX" : tower.Specialization is not null ? $"LEVEL {tower.LevelIndex + 1}" : "";
+            var target = tower.IsSupport ? "" : $"TARGET {TargetButtonLabel(tower)}";
+            var details = tier.Length > 0 && target.Length > 0 ? $"{tier}  ·  {target}" : tier + target;
+            DrawFittedText(batch, details, new Vector2(980, 650), ColorPalette.Muted, 0.49f, 280);
+            return;
+        }
+        _targetButton = tower.IsSupport ? Rectangle.Empty : new Rectangle(980, 678, 88, 30);
         _upgradeButton = new Rectangle(1074, 678, 92, 30);
         _sellButton = new Rectangle(1172, 678, 94, 30);
         _sandboxRemoveTowerButton = Rectangle.Empty;
@@ -2595,7 +2664,7 @@ public sealed partial class UIManager
             _upgradeButton = Rectangle.Empty;
             // Keep the first branch in the normal upgrade position and place the
             // alternate directly beneath it, with a clear gutter below intel.
-            _targetButton = new Rectangle(980, 650, 88, 28);
+            _targetButton = tower.IsSupport ? Rectangle.Empty : new Rectangle(980, 650, 88, 28);
             _sellButton = new Rectangle(980, 686, 88, 28);
             if (session.IsSandbox) _sandboxRemoveTowerButton = _sellButton;
             _specializationAButton = new Rectangle(1074, 650, 192, 28);
@@ -2608,8 +2677,9 @@ public sealed partial class UIManager
             var secondCost = tower.RequiresDoctrine ? tower.Definition.Tier2Doctrines[1].UpgradeCost : tower.Definition.Specializations[1].UpgradeCost;
             var firstFill = tower.Definition.Visual.PrimaryColor;
             var firstText = TowerIntelPrimaryUpgradeTextColor(tower.Definition);
-            DrawButton(batch, p, _targetButton, TargetButtonLabel(tower), canManage, ColorPalette.Cyan,
-                session.IsSandbox ? ContrastAwareButtonTextColor(ColorPalette.Cyan) : null, "T");
+            if (!tower.IsSupport)
+                DrawButton(batch, p, _targetButton, TargetButtonLabel(tower), canManage, ColorPalette.Cyan,
+                    session.IsSandbox ? ContrastAwareButtonTextColor(ColorPalette.Cyan) : null, "T");
             DrawButton(batch, p, _specializationAButton, $"{firstLabel.ToUpperInvariant()} {firstCost}", canManage && session.Economy.CanAfford(firstCost),
                 firstFill, firstText, "U", primary: true);
             DrawButton(batch, p, _specializationBButton, $"{secondLabel.ToUpperInvariant()} {secondCost}", canManage && session.Economy.CanAfford(secondCost),
@@ -2626,16 +2696,18 @@ public sealed partial class UIManager
             DrawButton(batch, p, _targetButton, TargetButtonLabel(tower), canManage, ColorPalette.Cyan,
                 session.IsSandbox ? ContrastAwareButtonTextColor(ColorPalette.Cyan) : null, "T");
         var apexAvailable = session.CanApexUpgrade(tower);
+        var apexLocked = !tower.CanUpgrade && !tower.IsApex && tower.Definition.Apex is not null &&
+                         !session.ApexUpgradesUnlocked;
         var upgradeCost = apexAvailable ? tower.ApexUpgradeCost : tower.UpgradeCost;
         var upgradeLabel = tower.CanUpgrade ? $"UP {tower.UpgradeCost}"
             : apexAvailable ? $"APEX {tower.ApexUpgradeCost}"
-            : tower.IsApex ? "APEX"
-            : session.IsEndlessMode && tower.Definition.Apex is not null ? $"APEX W{GameConstants.ApexUnlockWave}"
+            : tower.IsApex || apexLocked ? "APEX"
             : "MAX";
         var upgradeHotkey = tower.CanUpgrade ? "U" : apexAvailable ? "X" : null;
         DrawButton(batch, p, _upgradeButton, upgradeLabel,
             canManage && (tower.CanUpgrade || apexAvailable) && session.Economy.CanAfford(upgradeCost), ColorPalette.Violet,
-            session.IsSandbox ? ContrastAwareButtonTextColor(ColorPalette.Violet) : null, upgradeHotkey, primary: true);
+            session.IsSandbox ? ContrastAwareButtonTextColor(ColorPalette.Violet) : null, upgradeHotkey, primary: true,
+            symbol: tower.IsApex ? ButtonSymbol.Check : apexLocked ? ButtonSymbol.Lock : ButtonSymbol.None);
         if (session.IsSandbox)
         {
             _sandboxRemoveTowerButton = _sellButton;
@@ -2645,6 +2717,7 @@ public sealed partial class UIManager
             DrawButton(batch, p, _sellButton, session.SellingEnabled ? $"SELL {tower.SellValue}" : "FIXED",
                 canManage && session.SellingEnabled, ColorPalette.Orange, hotkey: session.SellingEnabled ? "DEL" : null);
         if (!tower.IsSupport) DrawTargetPicker(batch, p, session, tower, canManage);
+        if (apexLocked && !_targetPickerOpen) _lockedApexButton = _upgradeButton;
     }
 
     private string TargetButtonLabel(TowerInstance tower) =>
@@ -2688,11 +2761,10 @@ public sealed partial class UIManager
 
     private void DrawTowerStatGrid(SpriteBatch batch, IReadOnlyList<TowerStatDisplay> stats, int top)
     {
-        // Current and preview stats deliberately share one label/value layout.
-        // Keeping every value in the same cell prevents the panel from jumping
-        // between two reading patterns while the pointer enters/leaves an
-        // upgrade button. Three columns remain comfortably legible through nine
-        // authored stats; only the densest tower sheets use four columns.
+        // Current and preview stats share fixed cells for each tower type, with
+        // initially nonzero stats first and the common order kept in each group.
+        // Three columns remain comfortably legible through nine authored stats;
+        // only the densest tower sheets use four columns.
         var columns = TowerStatGridColumns(stats.Count);
         var columnWidth = 282 / columns;
         var rowHeight = TowerStatGridRowHeight(stats.Count);
@@ -2751,41 +2823,29 @@ public sealed partial class UIManager
         return utility is null ? summary : $"{summary}  {utility}";
     }
 
-    private void DrawDefinitionIntel(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session, TowerDefinition definition, bool placing)
+    private void DrawDefinitionIntel(SpriteBatch batch, PrimitiveRenderer p, TowerDefinition definition)
     {
         var level = definition.Levels[0];
-        var placementIntelPosition = placing && session.HasPlacementPreview
-            ? session.PlacementPreviewPosition
-            : session.PlacementPosition;
-        var powerNodes = placing && session.HasPlacementPreview
-            ? session.Map.GetPowerNodes(placementIntelPosition)
-            : Array.Empty<PowerNodeData>();
-        var hasPlacementModifier = powerNodes.Count > 0;
-        var nodeTextColor = hasPlacementModifier
-            ? PowerNodeIntelTextColor(powerNodes[0].NodeColor)
-            : ColorPalette.Muted;
-        var power = hasPlacementModifier ? session.Map.GetPowerBuff(placementIntelPosition) : default;
-        var comparisonStats = TowerInfo.ComparisonStats(definition, level, null, default, power);
+        var comparisonStats = TowerInfo.ComparisonStats(definition, level);
         NightGridArt.Tower(batch, p, TowerIntelIconCenter, IntelIconRadius(definition.Visual.Radius), definition.Id);
         DrawDisplayValue(batch, definition.DisplayName, new Vector2(1036, 486), ColorPalette.Paper, .86f, 228);
-        DrawFittedText(batch, $"{definition.PurchaseCost}  /  {TowerInfo.ShortRole(definition)}",
+        DrawFittedText(batch, TowerInfo.PriceAndRole(definition),
             new Vector2(1036, 510), ColorPalette.Muted, .57f, 228);
         DrawTowerStatGrid(batch, comparisonStats, 548);
-        if (hasPlacementModifier)
-            DrawFittedText(batch, $"{PowerNodeNames(powerNodes)}  {string.Join("  ", powerNodes.Select(TowerInfo.PowerNodeBonus))}",
-                new Vector2(980, 697), nodeTextColor, .40f, 280);
     }
 
     private static Color PowerNodeIntelTextColor(Color nodeColor) =>
         ColorPalette.BalancedAccentText(nodeColor, ColorPalette.PanelAlt);
 
-    private void DrawTowerStatHeader(SpriteBatch batch, string label, Color labelColor,
+    private void DrawTowerStatHeader(SpriteBatch batch, string? label, Color labelColor,
         TowerBuff supportBuff, IReadOnlyList<PowerNodeData> powerNodes)
     {
-        var parts = new List<(string Text, Color Color)> { (label, labelColor) };
+        if (label is null && !supportBuff.IsActive && powerNodes.Count == 0) return;
+        var parts = new List<(string Text, Color Color)>();
+        if (label is not null) parts.Add((label, labelColor));
         if (supportBuff.IsActive || powerNodes.Count > 0)
         {
-            parts.Add(("  |  ", ColorPalette.Muted));
+            if (label is not null) parts.Add(("  |  ", ColorPalette.Muted));
             if (supportBuff.IsActive) parts.Add(("BEACON", ColorPalette.BeaconHighlight));
             if (powerNodes.Count > 0)
             {
@@ -2800,7 +2860,7 @@ public sealed partial class UIManager
         var measuredWidth = parts.Sum(part => _font.MeasureString(part.Text).X) * GameConstants.FontDrawScale;
         var scale = MathF.Max(TowerStatGridMinimumScale, MathF.Min(.45f, maximumWidth / MathF.Max(1, measuredWidth)));
         var sourceWidth = parts.Skip(1).Sum(part => _font.MeasureString(part.Text).X) * GameConstants.FontDrawScale * scale;
-        if (parts.Count > 1 && measuredWidth * scale > maximumWidth)
+        if (label is not null && parts.Count > 1 && measuredWidth * scale > maximumWidth)
             parts[0] = (Ellipsize(label, scale, MathF.Max(0, maximumWidth - sourceWidth)), labelColor);
         var position = new Vector2(980, 531);
         foreach (var part in parts)
@@ -2814,35 +2874,31 @@ public sealed partial class UIManager
         }
     }
 
-    private static string PowerNodeNames(IReadOnlyList<PowerNodeData> nodes) => nodes.Count == 1
-        ? nodes[0].DisplayName.ToUpperInvariant()
-        : $"{string.Join(" + ", nodes.Select(node => node.DisplayName.Replace(" Node", "", StringComparison.OrdinalIgnoreCase).ToUpperInvariant()))} NODES";
-
     private static int IntelIconRadius(int authoredRadius) => Math.Min(authoredRadius, TowerIntelIconRadiusCap);
 
     private void DrawEmergencyIntel(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
     {
-        _targetButton = Rectangle.Empty;
-        _upgradeButton = Rectangle.Empty;
-        _sellButton = Rectangle.Empty;
         var definition = session.Content.Tactics.EmergencyDefense;
-        p.FillRect(batch, new Rectangle(972, 474, 296, 202), ColorPalette.PanelAlt);
-        p.DrawRect(batch, new Rectangle(972, 474, 296, 202), definition.Visual.PrimaryColor, 1);
+        var card = new Rectangle(972, 474, 296, session.IsSandbox ? 178 : session.Waves.IsActive ? 222 : 202);
+        p.FillRect(batch, card, ColorPalette.PanelAlt);
+        p.DrawRect(batch, card, definition.Visual.PrimaryColor, 1);
         NightGridArt.Tower(batch, p, TowerIntelIconCenter, definition.Visual.Radius + 2, definition.Id, definition.Charges);
-        DrawText(batch, definition.DisplayName, new Vector2(1028, 486), ColorPalette.Ink, 0.86f);
+        DrawDisplayValue(batch, definition.DisplayName, new Vector2(1036, 486), ColorPalette.Paper, .86f, 228);
         var availability = session.IsSandbox ? "UNLIMITED" : $"STORED {session.EmergencyInventory}";
-        DrawText(batch, $"{availability}   FIELD {session.EmergencyDefenses.Count}/{definition.MaximumActive}", new Vector2(1028, 508), ColorPalette.Muted, 0.60f);
-        var bonus = session.Generator?.Level.DefenseDamageBonus ?? 0;
-        DrawFittedText(batch, $"{definition.Charges} PULSES   DAMAGE {definition.Damage * (1 + bonus):0.#}   BLAST {definition.BlastRadius:0}",
-            new Vector2(980, 542), ColorPalette.Ink, 0.59f, 280);
-        DrawFittedText(batch, $"PUSH {definition.KnockbackDistance:0}   SLOW {EnemyInstance.EffectiveSlowFraction(definition.SlowPercent):P0}/{definition.SlowDuration:0.#}s", new Vector2(980, 565), ColorPalette.Ink, 0.55f, 280);
-        var directIntel = session.IsSandbox ? "Free deployment. Reset Test clears plates."
-            : session.Waves.IsActive
-            ? $"BUY {session.CurrentEmergencyDirectPurchaseCost}  /  +{definition.DirectPurchaseCostIncrease} EACH THIS WAVE"
-            : "Buy during waves. Forge replenishes charges.";
-        DrawFittedText(batch, directIntel, new Vector2(980, 604), session.Waves.IsActive ? ColorPalette.Gold : ColorPalette.Green, 0.49f, 280);
-        DrawFittedText(batch, session.TacticalPlacement == TacticalPlacementKind.PulsePlate ? "Click route to place. Esc cancels." : "Select Plates to place.",
-            new Vector2(980, 658), ColorPalette.Cobalt, 0.49f, 280);
+        DrawFittedText(batch, $"{availability}   FIELD {session.EmergencyDefenses.Count}/{definition.MaximumActive}",
+            new Vector2(1036, 508), ColorPalette.Muted, .60f, 228);
+        DrawTowerStatGrid(batch, TacticalInfo.PlateStats(definition, session.Generator?.Level.DefenseDamageBonus ?? 0), 546);
+        if (session.IsSandbox)
+        {
+            DrawText(batch, "Reset Test clears plates.", new Vector2(980, 625), ColorPalette.Green, .52f);
+            return;
+        }
+        DrawWrappedText(batch, TacticalInfo.PlatePurchaseExplanation, new Rectangle(980, 625, 280, 30),
+            ColorPalette.Green, .52f, 2);
+        DrawText(batch, TacticalInfo.PlateForgeExplanation, new Vector2(980, 657), ColorPalette.Green, .52f);
+        if (session.Waves.IsActive)
+            DrawFittedText(batch, $"BUY 1 PLATE FOR {session.CurrentEmergencyDirectPurchaseCost}",
+                new Vector2(980, 677), ColorPalette.Gold, .52f, 280);
     }
 
     private void DrawSurgeZoneIntel(SpriteBatch batch, PrimitiveRenderer p, PowerNodeData zone)
@@ -2852,114 +2908,58 @@ public sealed partial class UIManager
         _sellButton = Rectangle.Empty;
         _specializationAButton = Rectangle.Empty;
         _specializationBButton = Rectangle.Empty;
-        p.FillRect(batch, new Rectangle(972, 474, 296, 170), ColorPalette.PanelAlt);
-        p.DrawRect(batch, new Rectangle(972, 474, 296, 170), zone.NodeColor, 1);
+        var showType = !zone.DisplayName.EndsWith(" Node", StringComparison.OrdinalIgnoreCase);
+        var bonusTop = showType ? 546 : 530;
+        var card = new Rectangle(972, 474, 296, bonusTop + 54 - 474);
+        p.FillRect(batch, card, ColorPalette.PanelAlt);
+        p.DrawRect(batch, card, zone.NodeColor, 1);
         PowerNodeArt.DrawDevice(batch, p, TowerIntelIconCenter, zone.NodeColor, 1.3f, !_settings.ReducedEffects);
-        DrawFittedText(batch, zone.DisplayName, new Vector2(1028, 486), ColorPalette.Ink, 0.82f, 236);
-        DrawText(batch, "SURGE NODE", new Vector2(1028, 508), PowerNodeIntelTextColor(zone.NodeColor), 0.60f);
-        var bonus = zone.AttackSpeedBonus > 0 ? $"ATTACK RATE +{zone.AttackSpeedBonus:P0}" :
-            zone.RangeBonus > 0 ? $"TOWER RANGE +{zone.RangeBonus:P0}" :
-            zone.DamageBonus > 0 ? $"DIRECT DAMAGE +{zone.DamageBonus:P0}" :
-            $"ARMOR PIERCE +{zone.ArmorPierceBonus:0}";
-        DrawText(batch, bonus, new Vector2(980, 546), ColorPalette.Ink, 0.68f);
-        DrawText(batch, $"FIELD RADIUS {zone.Radius:0}", new Vector2(980, 570), ColorPalette.Muted, 0.56f);
-        DrawFittedText(batch, "Place a tower inside the ring.", new Vector2(980, 606), ColorPalette.Muted, .55f, 280);
+        const int titleX = 1026;
+        var (title, titleScale) = FitCenteredText(zone.DisplayName, .82f, card.Right - 4 - titleX);
+        var ink = TextInkExtents(_font, title);
+        var titleY = TowerIntelIconCenter.Y - (ink.X + ink.Y) * .5f * titleScale * GameConstants.FontDrawScale;
+        DrawText(batch, title, new Vector2(titleX, titleY), ColorPalette.Ink, titleScale);
+        if (showType)
+            DrawText(batch, "SURGE NODE", new Vector2(titleX, 515), PowerNodeIntelTextColor(zone.NodeColor), 0.60f);
+        var bonus = zone.AttackSpeedBonus > 0 ? $"RATE +{zone.AttackSpeedBonus:P0}" :
+            zone.RangeBonus > 0 ? $"RANGE +{zone.RangeBonus:P0}" :
+            zone.DamageBonus > 0 ? $"DAMAGE +{zone.DamageBonus:P0}" :
+            $"PIERCE +{zone.ArmorPierceBonus:0}";
+        DrawText(batch, bonus, new Vector2(980, bonusTop), ColorPalette.Ink, 0.68f);
+        DrawText(batch, $"RADIUS {zone.Radius:0}", new Vector2(980, bonusTop + 24), ColorPalette.Muted, 0.56f);
     }
 
     private void DrawGeneratorIntel(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session, ChargeForgeInstance? active)
     {
-        _targetButton = Rectangle.Empty;
         var definition = session.Content.Tactics.Generator;
         var level = active?.Level ?? definition.Levels[0];
-        p.FillRect(batch, new Rectangle(972, 474, 296, active is null ? 202 : 156), ColorPalette.PanelAlt);
-        p.DrawRect(batch, new Rectangle(972, 474, 296, active is null ? 202 : 156), definition.Visual.PrimaryColor, 1);
+        var cardHeight = _archivedLayoutInspection ? 114 : 142;
+        var card = new Rectangle(972, 474, 296, cardHeight);
+        p.FillRect(batch, card, ColorPalette.PanelAlt);
+        p.DrawRect(batch, card, definition.Visual.PrimaryColor, 1);
         NightGridArt.Tower(batch, p, TowerIntelIconCenter, IntelIconRadius(definition.Visual.Radius), definition.Id,
             (active?.LevelIndex ?? 0) + 1);
-        DrawFittedText(batch, definition.DisplayName, new Vector2(1028, 486), ColorPalette.Ink, 0.86f, 236);
+        DrawDisplayValue(batch, definition.DisplayName, new Vector2(1036, 486), ColorPalette.Paper, .86f, 228);
         var generatorOwner = active is not null && session.IsCoOp ? $"   PLACED P{active.OwnerPlayerId}" : "";
-        DrawFittedText(batch, active is null ? $"{definition.PurchaseCost} CREDITS   GENERATOR" : $"LEVEL {active.LevelIndex + 1}   GENERATOR{generatorOwner}",
-            new Vector2(1028, 508), ColorPalette.Muted, 0.60f, 236);
-        var productionState = active is null
-            ? $"1 PLATE / {level.ProductionSeconds:0}s"
-            : session.Waves.IsActive
-                ? $"NEXT PLATE  {active.ProductionRemaining:0}s"
-                : $"PAUSED  /  {active.ProductionRemaining:0}s LEFT";
-        DrawFittedText(batch, productionState, new Vector2(980, 548), ColorPalette.Ink, 0.56f, 280);
-        DrawFittedText(batch, $"Storage {session.EmergencyInventory}/{level.Capacity}   Plate DAMAGE +{level.DefenseDamageBonus:P0}",
-            new Vector2(980, 571), ColorPalette.Ink, 0.57f, 280);
-        DrawFittedText(batch, "Produces during waves.",
-            new Vector2(980, 594), ColorPalette.Muted, 0.48f, 280);
+        DrawFittedText(batch, active is null ? $"{definition.PurchaseCost} CREDITS" : $"LEVEL {active.LevelIndex + 1}{generatorOwner}",
+            new Vector2(1036, 508), ColorPalette.Muted, 0.60f, 228);
+        if (active is not null && !_readOnlyInspection)
+            _upgradeButton = new Rectangle(1074, card.Bottom + 8, 92, 30);
+        var preview = active is { CanUpgrade: true } && active == session.SelectedGenerator &&
+                      _upgradeButton.Contains(_hudPointer.ToPoint())
+            ? definition.Levels[active.LevelIndex + 1] : null;
+        DrawTowerStatGrid(batch, TacticalInfo.ForgeStats(level, built: active is not null, preview: preview), 546);
+        if (!_archivedLayoutInspection)
+            DrawText(batch, TacticalInfo.ForgeProductionExplanation, new Vector2(980, 589), ColorPalette.Muted, .52f);
 
-        if (active is null)
-        {
-            _upgradeButton = Rectangle.Empty;
-            _sellButton = Rectangle.Empty;
-            var next = definition.Levels[1];
-            DrawFittedText(batch, $"L2 {level.UpgradeCost}: {next.ProductionSeconds:0}s   CAP {next.Capacity}   DAMAGE +{next.DefenseDamageBonus:P0}",
-                new Vector2(980, 624), ColorPalette.Violet, 0.52f, 280);
-            DrawFittedText(batch, session.TacticalPlacement == TacticalPlacementKind.ChargeForge ? "Click a build area. Esc cancels." : "Select Forge to place.",
-                new Vector2(980, 650), ColorPalette.Cobalt, 0.49f, 280);
-            return;
-        }
-
-        DrawFittedText(batch, active.CanUpgrade
-            ? $"NEXT {active.UpgradeCost}: {definition.Levels[active.LevelIndex + 1].ProductionSeconds:0}s   CAP {definition.Levels[active.LevelIndex + 1].Capacity}   DAMAGE +{definition.Levels[active.LevelIndex + 1].DefenseDamageBonus:P0}"
-            : "MAXIMUM LEVEL", new Vector2(980, 616), active.CanUpgrade ? ColorPalette.Violet : ColorPalette.Muted, 0.49f, 280);
-        _upgradeButton = new Rectangle(1074, 646, 92, 30);
-        _sellButton = new Rectangle(1172, 646, 94, 30);
-        var canManage = !_readOnlyInspection;
+        if (_readOnlyInspection || active is null) return;
+        _sellButton = new Rectangle(1172, _upgradeButton.Y, 94, 30);
         DrawButton(batch, p, _upgradeButton, active.CanUpgrade ? $"UP {active.UpgradeCost}" : "MAX",
-            canManage && active.CanUpgrade && session.Economy.CanAfford(active.UpgradeCost), ColorPalette.Violet,
+            active.CanUpgrade && session.Economy.CanAfford(active.UpgradeCost), ColorPalette.Violet,
             hotkey: active.CanUpgrade ? "U" : null);
         DrawButton(batch, p, _sellButton, session.SellingEnabled ? $"SELL {active.SellValue}" : "FIXED",
-            canManage && session.SellingEnabled, ColorPalette.Orange, hotkey: session.SellingEnabled ? "DEL" : null);
+            session.SellingEnabled, ColorPalette.Orange, hotkey: session.SellingEnabled ? "DEL" : null);
     }
-
-    private void DrawPlacementStatus(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
-    {
-        if (session.IsSandbox) return;
-        var pointerOnMap = IsPointerOnMap(session.PlacementPosition);
-        var valid = pointerOnMap && session.HasPlacementPreview && session.PlacementFailure == PlacementFailure.None;
-        var color = valid ? ColorPalette.Green : ColorPalette.Coral;
-        var rect = new Rectangle(292, 64, 376, 28);
-        p.FillRect(batch, rect, ColorPalette.WithAlpha(ColorPalette.Navy, 232));
-        p.DrawRect(batch, rect, color, 2);
-        var validMessage = session.TacticalPlacement switch
-        {
-            TacticalPlacementKind.PulsePlate when session.IsSandbox => "VALID - DEPLOY PLATE",
-            TacticalPlacementKind.PulsePlate when session.EmergencyInventory > 0 => "VALID - DEPLOY STORED PLATE",
-            TacticalPlacementKind.PulsePlate => $"VALID - BUY & DEPLOY {session.CurrentEmergencyDirectPurchaseCost}",
-            TacticalPlacementKind.ChargeForge => "VALID - BUILD CHARGE FORGE",
-            _ => "VALID - CLICK TO DEPLOY"
-        };
-        var message = !pointerOnMap ? "MOVE CURSOR ONTO MAP" : valid ? validMessage : PlacementMessage(session, session.PlacementFailure);
-        DrawText(batch, message, new Vector2(rect.Center.X, rect.Center.Y), ColorPalette.Paper, 0.58f, true);
-    }
-
-    private static bool IsPointerOnMap(Vector2 position) =>
-        position.X >= 0 && position.X < GameConstants.MapWidth &&
-        position.Y >= GameConstants.TopBarHeight && position.Y < GameConstants.LogicalHeight;
-
-    private static string PlacementMessage(MaximalBastion.GameSession session, PlacementFailure failure) => failure switch
-    {
-        PlacementFailure.OutsideBuildableRegion => "MOVE INTO A BUILD ZONE",
-        PlacementFailure.BlocksPath => "TOO CLOSE TO THE ROAD",
-        PlacementFailure.OverlapsTower => "TOO CLOSE TO ANOTHER TOWER",
-        PlacementFailure.TooCloseToEdge => "TOO CLOSE TO THE MAP EDGE",
-        PlacementFailure.InsufficientCredits => "INSUFFICIENT CREDITS",
-        PlacementFailure.MustBeOnPath => "MOVE NEAR THE ROAD TO SNAP A PLATE",
-        PlacementFailure.TooCloseToPathEndpoint => "MOVE AWAY FROM ENTRY OR EXIT",
-        PlacementFailure.OverlapsDefense => "NO OPEN PLATE POSITION NEARBY",
-        PlacementFailure.DefenseCapacityReached => $"PLATE FIELD FULL - {session.Content.Tactics.EmergencyDefense.MaximumActive} ACTIVE MAX",
-        PlacementFailure.GeneratorAlreadyBuilt => "ONLY ONE CHARGE FORGE IS ALLOWED",
-        PlacementFailure.TowerUnavailable => $"{session.Challenge.DisplayName.ToUpperInvariant()} - TOWER OFFLINE",
-        PlacementFailure.TacticalSystemsDisabled => $"{session.Challenge.DisplayName.ToUpperInvariant()} - RESERVES OFFLINE",
-        PlacementFailure.IdentityCapacityReached => "ENDLESS ENTITY CAPACITY REACHED",
-        PlacementFailure.NoDefenseAvailable => !session.Waves.IsActive && session.EmergencyInventory <= 0
-            ? "NO STORED PLATE - DIRECT BUYING ACTIVATES IN WAVES"
-            : $"NO STORED PLATE - NEED {session.CurrentEmergencyDirectPurchaseCost} CREDITS",
-        _ => "INVALID PLACEMENT"
-    };
 
     private void DrawMainMenu(SpriteBatch batch, PrimitiveRenderer p, Matrix transform)
     {
@@ -3058,7 +3058,7 @@ public sealed partial class UIManager
 
         DrawButton(batch, p, _setupConfirmButton, _setupForCoOp ? "HOST" : "START", true, ColorPalette.Gold, primary: true);
         DrawButton(batch, p, _setupBackButton, "BACK", true, ColorPalette.CardOutline);
-        DrawSetupTooltip(batch, p);
+        DrawHoverTooltip(batch, p);
     }
 
     private string _loadingTransitionTitle = "LOADING DEFENSE SYSTEMS";
@@ -3161,6 +3161,7 @@ public sealed partial class UIManager
         if (pageSlots.Length == 0 && !_saveSlotWriteMode)
         {
             DrawText(batch, "No saved runs", new Vector2(640, 280), ColorPalette.Muted, .8f, true);
+            DrawMenuStatus(batch, _persistenceStatus, _saveStatusIsError ? ColorPalette.Coral : ColorPalette.Muted);
             DrawButton(batch, p, _saveSlotBackButton, "BACK", true, ColorPalette.CardOutline);
             return;
         }
@@ -3196,12 +3197,12 @@ public sealed partial class UIManager
                 ?? (string.IsNullOrWhiteSpace(slot.DifficultyId) ? "Hard" : slot.DifficultyId);
             var challengeName = _challenges.FirstOrDefault(x => x.Id.Equals(slot.ChallengeId, StringComparison.OrdinalIgnoreCase))?.DisplayName
                 ?? (string.IsNullOrWhiteSpace(slot.ChallengeId) ? "Standard" : slot.ChallengeId.Replace('_', ' '));
-            DrawFittedText(batch, $"{mapName.ToUpperInvariant()}  /  {difficultyName.ToUpperInvariant()}",
+            DrawFittedText(batch, $"{mapName.ToUpperInvariant()} · {difficultyName.ToUpperInvariant()}",
                 new Vector2(rect.X + 150, rect.Y + 12), ColorPalette.Ink, 0.58f, rect.Width - 164);
             var localTime = slot.SavedAtUtc.Kind == DateTimeKind.Unspecified
                 ? DateTime.SpecifyKind(slot.SavedAtUtc, DateTimeKind.Utc).ToLocalTime()
                 : slot.SavedAtUtc.ToLocalTime();
-            DrawFittedText(batch, $"{progress}  /  {localTime:g}{(slot.IsCoOp ? "  /  CO-OP" : "")}",
+            DrawFittedText(batch, $"{progress} · {localTime:g}{(slot.IsCoOp ? " · CO-OP" : "")}",
                 new Vector2(rect.X + 150, rect.Y + 39), ColorPalette.Muted, 0.48f, rect.Width - 164);
         }
 
@@ -3227,11 +3228,9 @@ public sealed partial class UIManager
         DrawButton(batch, p, deleteButton,
             _saveSlotDeleteArmed ? $"CONFIRM DELETE {selectedLabel}" : $"DELETE {selectedLabel}",
             canDelete, _saveSlotDeleteArmed ? ColorPalette.Coral : ColorPalette.Orange);
-        DrawText(batch, $"PAGE {_saveSlotPage + 1}/{pageCount}", new Vector2(640, 574), ColorPalette.Muted, 0.48f, true);
-        DrawButton(batch, p, _saveSlotPreviousButton, "<", _saveSlotPage > 0, ColorPalette.Cyan);
-        DrawButton(batch, p, _saveSlotBackButton, "BACK", true, ColorPalette.Violet);
-        DrawButton(batch, p, _saveSlotNextButton, ">", _saveSlotPage + 1 < pageCount, ColorPalette.Cyan);
-        DrawMenuStatus(batch, _persistenceStatus, _saveSlotDeleteArmed ? ColorPalette.Coral : ColorPalette.Muted);
+        DrawListNavigation(batch, p, _saveSlotPage, pageCount);
+        DrawMenuStatus(batch, _saveSlotDeleteArmed ? "Esc cancels." : _persistenceStatus,
+            _saveSlotDeleteArmed || _saveStatusIsError ? ColorPalette.Coral : ColorPalette.Muted);
     }
 
     private static string SaveSlotLabel(int slot) =>
@@ -3257,16 +3256,16 @@ public sealed partial class UIManager
         var pageEntries = _runHistory.Skip(_runHistoryPage * _saveSlotRows.Length).Take(_saveSlotRows.Length).ToArray();
         if (pageEntries.Length == 0)
         {
-            p.FillRect(batch, new Rectangle(330, 206, 620, 142), ColorPalette.PanelAlt);
-            p.DrawRect(batch, new Rectangle(330, 206, 620, 142), ColorPalette.CardOutline, 1);
-            DrawText(batch, "NO COMPLETED RUNS YET", new Vector2(640, 260), ColorPalette.Navy, 0.82f, true);
-            DrawText(batch, "Victory and defeat summaries will appear here.", new Vector2(640, 304), ColorPalette.Muted, 0.54f, true);
+            var notice = new Rectangle(330, 220, 620, 80);
+            p.FillRect(batch, notice, ColorPalette.PanelAlt);
+            p.DrawRect(batch, notice, ColorPalette.CardOutline, 1);
+            DrawText(batch, "NO COMPLETED RUNS YET", notice.Center.ToVector2(), ColorPalette.Navy, 0.82f, true);
         }
         for (var index = 0; index < pageEntries.Length; index++)
         {
             var rect = _saveSlotRows[index];
             var entry = pageEntries[index];
-            var selected = entry.RunId == _selectedRunHistoryId;
+            var selected = entry.RunId == SelectedRunHistoryId;
             var accent = entry.Victory ? ColorPalette.Green : ColorPalette.Coral;
             p.FillRect(batch, rect, selected ? ColorPalette.Panel : ColorPalette.PanelAlt);
             p.DrawRect(batch, rect, selected ? ColorPalette.Cobalt : ColorPalette.CardOutline, selected ? 3 : 1);
@@ -3276,30 +3275,41 @@ public sealed partial class UIManager
             var progress = entry.IsEndless && entry.CurrentWave > GameConstants.CampaignWaveCount
                 ? $"ENDLESS {entry.CurrentWave}"
                 : $"WAVE {entry.CurrentWave}/{RecordedCampaignTotal(entry)}";
-            DrawFittedText(batch, $"{entry.MapName.ToUpperInvariant()}  /  {entry.DifficultyName.ToUpperInvariant()}  /  {progress}",
+            DrawFittedText(batch, $"{entry.MapName.ToUpperInvariant()} · {entry.DifficultyName.ToUpperInvariant()} · {progress}",
                 new Vector2(rect.X + 150, rect.Y + 12), ColorPalette.Ink, 0.56f, rect.Width - 164);
             var localTime = entry.CompletedAtUtc.Kind == DateTimeKind.Unspecified
                 ? DateTime.SpecifyKind(entry.CompletedAtUtc, DateTimeKind.Utc).ToLocalTime()
                 : entry.CompletedAtUtc.ToLocalTime();
             DrawFittedText(batch,
-                $"{localTime:g}{(entry.IsCoOp ? "  /  CO-OP" : "")}",
+                $"{localTime:g}{(entry.IsCoOp ? " · CO-OP" : "")}",
                 new Vector2(rect.X + 150, rect.Y + 39), ColorPalette.Muted, 0.44f, rect.Width - 164);
         }
 
-        DrawButton(batch, p, _runHistoryViewButton, "DETAILS",
-            _selectedRunHistoryId is not null, ColorPalette.Cobalt);
-        DrawButton(batch, p, _runHistoryDeleteButton,
-            _runHistoryDeleteArmed ? "CONFIRM DELETE" : "DELETE",
-            _selectedRunHistoryId is not null, _runHistoryDeleteArmed ? ColorPalette.Coral : ColorPalette.Orange);
-        DrawText(batch, $"PAGE {_runHistoryPage + 1}/{pageCount}", new Vector2(640, 574), ColorPalette.Muted, 0.48f, true);
-        DrawButton(batch, p, _saveSlotPreviousButton, "<", _runHistoryPage > 0, ColorPalette.Cyan);
-        DrawButton(batch, p, _saveSlotBackButton, "BACK", true, ColorPalette.Violet);
-        DrawButton(batch, p, _saveSlotNextButton, ">", _runHistoryPage + 1 < pageCount, ColorPalette.Cyan);
+        if (pageEntries.Length > 0)
+        {
+            DrawButton(batch, p, _runHistoryViewButton, "DETAILS",
+                SelectedRunHistoryEntry is not null, ColorPalette.Cobalt);
+            DrawButton(batch, p, _runHistoryDeleteButton,
+                _runHistoryDeleteArmed ? "CONFIRM DELETE" : "DELETE",
+                SelectedRunHistoryEntry is not null, _runHistoryDeleteArmed ? ColorPalette.Coral : ColorPalette.Orange);
+        }
+        DrawListNavigation(batch, p, _runHistoryPage, pageCount);
         DrawMenuStatus(batch, _runHistoryStatus, ColorPalette.Muted);
     }
 
+    private void DrawListNavigation(SpriteBatch batch, PrimitiveRenderer p, int page, int pageCount)
+    {
+        if (pageCount > 1)
+        {
+            DrawText(batch, $"PAGE {page + 1}/{pageCount}", new Vector2(640, 574), ColorPalette.Muted, .48f, true);
+            DrawButton(batch, p, _saveSlotPreviousButton, "<", page > 0, ColorPalette.Cyan);
+            DrawButton(batch, p, _saveSlotNextButton, ">", page + 1 < pageCount, ColorPalette.Cyan);
+        }
+        DrawButton(batch, p, _saveSlotBackButton, "BACK", true, ColorPalette.Violet);
+    }
+
     private static string CareerRunLabel(RunHistoryEntry? entry, Func<RunHistoryEntry, string> value) => entry is null
-        ? "NO QUALIFYING RUN"
+        ? "-"
         : $"{value(entry)}  |  {entry.MapName.ToUpperInvariant()}  |  {entry.DifficultyName.ToUpperInvariant()}";
 
     private static int RecordedCampaignTotal(RunHistoryEntry entry)
@@ -3312,7 +3322,7 @@ public sealed partial class UIManager
     private void DrawRunHistoryDetail(SpriteBatch batch, PrimitiveRenderer p)
     {
         DrawMenuFrame(batch, p, ColorPalette.Gold);
-        var entry = _runHistory.FirstOrDefault(candidate => candidate.RunId == _selectedRunHistoryId);
+        var entry = SelectedRunHistoryEntry;
         if (entry is null)
         {
             _runHistoryDetailOpen = false;
@@ -3340,11 +3350,9 @@ public sealed partial class UIManager
         DrawResultStatCard(batch, p, new Rectangle(1006, cardY, 224, 58), "LEAKS", entry.Leaks.ToString(), ColorPalette.Orange);
 
         var earnedMedals = CareerProgression.MedalsFor(entry);
-        DrawFittedCenteredText(batch,
-            earnedMedals.Count == 0
-                ? "NO RUN MEDALS EARNED"
-                : $"MEDALS  {string.Join("  /  ", earnedMedals.Select(medal => medal.DisplayName.ToUpperInvariant()))}",
-            new Vector2(640, 160), earnedMedals.Count == 0 ? ColorPalette.Muted : ColorPalette.AmberText, 0.34f, 1160);
+        if (earnedMedals.Count > 0)
+            DrawFittedCenteredText(batch, $"MEDALS  {string.Join(" · ", earnedMedals.Select(medal => medal.DisplayName.ToUpperInvariant()))}",
+                new Vector2(640, 160), ColorPalette.AmberText, 0.34f, 1160);
 
         var towerPanel = new Rectangle(40, 170, 758, 460);
         p.FillRect(batch, towerPanel, ColorPalette.PanelAlt);
@@ -3400,25 +3408,29 @@ public sealed partial class UIManager
         DrawSummaryMetric(batch, "EARLY BONUS", entry.EarlyCallCredits.ToString(), 834, 293, ColorPalette.GreenText);
         DrawSummaryMetric(batch, "DEFENSE TIME", elapsed, 1038, 293, ColorPalette.Cobalt);
 
-        var finalTowerCount = entry.FinalLayout?.Towers.Count;
-        var apexTowerCount = entry.FinalLayout?.Towers.Count(tower => tower.IsApex);
-        DrawText(batch, "FINAL DEFENSE", new Vector2(834, 333), ColorPalette.Muted, 0.38f);
-        DrawFittedText(batch,
-            finalTowerCount is null
-                ? "UNAVAILABLE"
-                : $"{finalTowerCount} {(finalTowerCount == 1 ? "TOWER" : "TOWERS")}  |  {apexTowerCount} APEX",
-            new Vector2(940, 333), finalTowerCount is null ? ColorPalette.Muted : ColorPalette.Cobalt, 0.42f, 284);
+        var defensesY = 333;
+        if (entry.FinalLayout is { } layout)
+        {
+            var towerCount = layout.Towers.Count;
+            DrawText(batch, "FINAL DEFENSE", new Vector2(834, 333), ColorPalette.Muted, 0.38f);
+            DrawFittedText(batch, $"{towerCount} {(towerCount == 1 ? "TOWER" : "TOWERS")}  |  {layout.Towers.Count(tower => tower.IsApex)} APEX",
+                new Vector2(940, 333), ColorPalette.Cobalt, 0.42f, 284);
+            defensesY = 358;
+        }
 
-        DrawText(batch, "DEFENSES", new Vector2(834, 358), ColorPalette.Navy, 0.58f);
-        p.FillRect(batch, new Rectangle(834, 380, 390, 2), ColorPalette.Violet);
-        DrawSummaryMetric(batch, "PROTOCOLS", entry.ProtocolActivations.ToString(), 834, 393, ColorPalette.Violet);
-        DrawSummaryMetric(batch, "DIRECT PLATES", entry.PlateDirectPurchases.ToString(), 1038, 393, ColorPalette.Coral);
-        DrawSummaryMetric(batch, "PLATES / TRIGGERS", $"{entry.PlateDeployments} / {entry.PlateTriggers}", 834, 447, ColorPalette.Coral);
-        DrawSummaryMetric(batch, "PLATE HITS / KILLS", $"{entry.PlateHits} / {entry.PlateKills}", 1038, 447, ColorPalette.Coral);
-        DrawSummaryMetric(batch, "PLATE DAMAGE", entry.PlateDamage.ToString("0"), 834, 501, ColorPalette.Coral);
-        DrawSummaryMetric(batch, "FORGED CHARGES", entry.ForgedCharges.ToString(), 1038, 501, ColorPalette.GreenText);
-        DrawSummaryMetric(batch, "FORGES BUILT", entry.ForgePurchases.ToString(), 834, 555, ColorPalette.GreenText);
-        DrawSummaryMetric(batch, "FORGE UPGRADES", entry.ForgeUpgrades.ToString(), 1038, 555, ColorPalette.GreenText);
+        DrawText(batch, "DEFENSES", new Vector2(834, defensesY), ColorPalette.Navy, 0.58f);
+        p.FillRect(batch, new Rectangle(834, defensesY + 22, 390, 2), ColorPalette.Violet);
+        var devicesEnabled = _challenges.FirstOrDefault(challenge =>
+            challenge.Id.Equals(entry.ChallengeId, StringComparison.OrdinalIgnoreCase))?.TacticalSystemsEnabled ?? true;
+        DrawDefenseMetrics(batch, new Point(834, defensesY + 35), new Point(204, 54), devicesEnabled,
+            ("PROTOCOLS", entry.ProtocolActivations.ToString(), ColorPalette.Violet, true),
+            ("DIRECT PLATES", entry.PlateDirectPurchases.ToString(), ColorPalette.Coral, entry.PlateDirectPurchases != 0),
+            ("PLATES · TRIGGERS", $"{entry.PlateDeployments} · {entry.PlateTriggers}", ColorPalette.Coral, entry.PlateDeployments != 0 || entry.PlateTriggers != 0),
+            ("PLATE HITS · KILLS", $"{entry.PlateHits} · {entry.PlateKills}", ColorPalette.Coral, entry.PlateHits != 0 || entry.PlateKills != 0),
+            ("PLATE DAMAGE", entry.PlateDamage.ToString("0"), ColorPalette.Coral, entry.PlateDamage != 0),
+            ("FORGED CHARGES", entry.ForgedCharges.ToString(), ColorPalette.GreenText, entry.ForgedCharges != 0),
+            ("FORGES BUILT", entry.ForgePurchases.ToString(), ColorPalette.GreenText, entry.ForgePurchases != 0),
+            ("FORGE UPGRADES", entry.ForgeUpgrades.ToString(), ColorPalette.GreenText, entry.ForgeUpgrades != 0));
 
         DrawButton(batch, p, _runHistoryLayoutButton,
             entry.FinalLayout is null ? "LAYOUT UNAVAILABLE" : "VIEW FINAL LAYOUT",
@@ -3439,17 +3451,14 @@ public sealed partial class UIManager
         DrawMenuFrame(batch, p);
         DrawHeading(batch, "Co-op", PageHeadingBand());
 
-        DrawText(batch, "HOST A GAME", new Vector2(640, 198), ColorPalette.Cobalt, 0.52f, true);
         DrawButton(batch, p, _hostCoOpButton, "HOST", true, ColorPalette.Cyan, primary: true);
-
-        DrawText(batch, "JOIN A FRIEND", new Vector2(640, 294), ColorPalette.GreenText, 0.52f, true);
 
         DrawText(batch, "HOST ADDRESS", new Vector2(500, 307), _editingJoinCode ? ColorPalette.Muted : ColorPalette.Cobalt, 0.48f);
         p.FillRect(batch, _joinHostField, ColorPalette.PanelAlt);
         p.DrawRect(batch, _joinHostField, !_editingJoinCode ? ColorPalette.Cobalt : ColorPalette.CardOutline, 2);
         var hostText = string.IsNullOrWhiteSpace(_joinHostInput) ? "203.0.113.10  or  friend.example" : _joinHostInput;
         DrawText(batch, hostText, new Vector2(640, _joinHostField.Center.Y), string.IsNullOrWhiteSpace(_joinHostInput) ? ColorPalette.Muted : ColorPalette.Ink, 0.66f, true);
-        DrawText(batch, "+ TCP 28741 WHEN OMITTED", new Vector2(798, _joinHostField.Y + 12), ColorPalette.Muted, 0.44f);
+        DrawText(batch, "Default port 28741", new Vector2(798, _joinHostField.Y + 12), ColorPalette.Muted, 0.44f);
 
         DrawText(batch, "JOIN CODE", new Vector2(500, 375), _editingJoinCode ? ColorPalette.Cobalt : ColorPalette.Muted, 0.48f);
         p.FillRect(batch, _joinCodeField, ColorPalette.PanelAlt);
@@ -3462,8 +3471,6 @@ public sealed partial class UIManager
         focus.Inflate(3, 3);
         p.DrawRect(batch, focus, ColorPalette.Ink, 2);
         DrawText(batch, "Two players. Shared defenses.", new Vector2(640, 590), ColorPalette.Muted, 0.56f, true);
-        DrawFittedCenteredText(batch, "Tab: switch fields   /   Ctrl+V: paste",
-            new Vector2(640, 613), ColorPalette.Muted, 0.46f, 900);
         DrawFittedCenteredText(batch, "Internet hosting requires TCP port 28741 forwarding.",
             new Vector2(640, 672), ColorPalette.Gold, 0.46f, 900);
     }
@@ -3484,7 +3491,7 @@ public sealed partial class UIManager
             p.DrawRect(batch, _coOpLobbyCodeButton, ColorPalette.Cobalt, 2);
             DrawText(batch, CoOpLobbyCode, new Vector2(640, 302), ColorPalette.Cobalt, 1.55f, true);
             DrawText(batch, _coOpLobbyCopyStatus, new Vector2(640, 348),
-                _coOpLobbyCopyStatus == "JOIN CODE COPIED" ? ColorPalette.Green : ColorPalette.Muted, 0.48f, true);
+                _coOpLobbyCopyStatus == "COPIED" ? ColorPalette.Green : ColorPalette.Muted, 0.48f, true);
         }
         DrawFittedCenteredText(batch, CoOpLobbyDetail, new Vector2(640, 392), ColorPalette.Muted, 0.62f, 440);
         DrawButton(batch, p, _backButton, "CANCEL", true, ColorPalette.Coral);
@@ -3508,7 +3515,7 @@ public sealed partial class UIManager
             p.DrawRect(batch, _coOpReconnectCodeButton, ColorPalette.Cobalt, 2);
             DrawText(batch, CoOpLobbyCode, new Vector2(640, 393), ColorPalette.Cobalt, 1.2f, true);
             DrawText(batch, _coOpLobbyCopyStatus, new Vector2(640, 432),
-                _coOpLobbyCopyStatus == "REJOIN CODE COPIED" ? ColorPalette.Green : ColorPalette.Muted, 0.44f, true);
+                _coOpLobbyCopyStatus == "COPIED" ? ColorPalette.Green : ColorPalette.Muted, 0.44f, true);
         }
         DrawText(batch, "The match is paused and preserved.  ESC leaves the session.", new Vector2(640, 466), ColorPalette.Coral, 0.54f, true);
     }
@@ -3577,16 +3584,9 @@ public sealed partial class UIManager
         }
         if (_restartArmed)
             DrawFittedCenteredText(batch, RestartPreservationLabel, new Vector2(640, 562), ColorPalette.Coral, 0.42f, 620);
-        else if (!victory)
-        {
-            var retryStatus = _retryCheckpointWave.HasValue
-                ? _retryContinuesSolo
-                    ? $"RETRY WAVE {_retryCheckpointWave}  |  CO-OP CHECKPOINT CONTINUES SOLO"
-                    : $"RETRY FROM WAVE {_retryCheckpointWave}"
-                : "NO PRE-WAVE AUTOSAVE FOR THIS RUN";
-            DrawFittedCenteredText(batch, retryStatus, new Vector2(640, 562),
-                _retryCheckpointWave.HasValue ? ColorPalette.GreenText : ColorPalette.Muted, 0.42f, 650);
-        }
+        else if (!victory && _retryContinuesSolo)
+            DrawFittedCenteredText(batch, "CO-OP CHECKPOINT CONTINUES SOLO", new Vector2(640, 562),
+                ColorPalette.GreenText, 0.42f, 650);
         var optionCount = victory ? 3 : 4;
         var focus = ResultOptionRectangle(Math.Clamp(_resultMenuSelection, 0, optionCount - 1), victory);
         focus.Inflate(3, 3);
@@ -3605,8 +3605,8 @@ public sealed partial class UIManager
     private void DrawRunHistoryFieldControls(SpriteBatch batch, PrimitiveRenderer p)
     {
         var label = new Rectangle(432, 9, 188, 38);
-        p.FillRect(batch, label, ColorPalette.Cyan);
-        p.DrawRect(batch, label, ColorPalette.Ink, 2);
+        p.FillRect(batch, label, ColorPalette.PanelAlt);
+        p.DrawRect(batch, label, ColorPalette.CardOutline, 1);
         DrawText(batch, "FINAL LAYOUT", new Vector2(label.Center.X, label.Center.Y), ColorPalette.Paper, 0.54f, true);
         DrawButton(batch, p, _fieldResultsButton, "BACK TO HISTORY", true, ColorPalette.Violet);
     }
@@ -3636,7 +3636,7 @@ public sealed partial class UIManager
         for (var index = 0; index < leaders.Length; index++)
         {
             var tower = leaders[index];
-            var y = rect.Y + 54 + index * 47;
+            var y = rect.Y + 54 + index * 53 + (index > 0 ? 16 : 0);
             var color = index switch
             {
                 0 => ColorPalette.Cobalt,
@@ -3654,16 +3654,10 @@ public sealed partial class UIManager
             var bar = new Rectangle(rect.X + 14, y + 23, rect.Width - 28, 7);
             p.FillRect(batch, bar, ColorPalette.Disabled);
             p.FillRect(batch, new Rectangle(bar.X, bar.Y, Math.Max(2, (int)(bar.Width * tower.ContributionDamage / maximum)), bar.Height), color);
+            if (index == 0)
+                DrawText(batch, $"{tower.DamagePerCredit:N1} IMPACT / CREDIT", new Vector2(bar.X, bar.Bottom + 4),
+                    ColorPalette.Cobalt, .46f);
         }
-
-        var strongest = leaders[0];
-        p.FillRect(batch, new Rectangle(rect.X + 14, rect.Bottom - 52, rect.Width - 28, 1), ColorPalette.Divider);
-        DrawText(batch, "TOP UNIT", new Vector2(rect.X + 14, rect.Bottom - 43), ColorPalette.Muted, .4f);
-        DrawTextRight(batch, "IMPACT / CREDIT", new Vector2(rect.Right - 14, rect.Bottom - 43), ColorPalette.Muted, .4f);
-        DrawFittedText(batch, CurrentTowerDisplayName(strongest.TowerId, strongest.DisplayName),
-            new Vector2(rect.X + 14, rect.Bottom - 28), ColorPalette.Paper, .62f, rect.Width - 180);
-        DrawTextRight(batch, Ellipsize(strongest.DamagePerCredit.ToString("N1"), .72f, 140),
-            new Vector2(rect.Right - 14, rect.Bottom - 29), ColorPalette.Cobalt, .72f);
     }
 
     private string CurrentTowerDisplayName(string towerId, string recordedName) =>
@@ -3684,12 +3678,26 @@ public sealed partial class UIManager
         DrawSummaryMetric(batch, "CREDITS SPENT", economy.TotalCreditsSpent.ToString(), right, rect.Y + 53, ColorPalette.Ink);
         DrawSummaryMetric(batch, "EARLY BONUS", economy.EarlyStartCreditsEarned.ToString(), left, rect.Y + 101, ColorPalette.GreenText);
         DrawSummaryMetric(batch, "SALE RETURN", economy.SaleCreditsRecovered.ToString(), right, rect.Y + 101, ColorPalette.Orange);
-        DrawSummaryMetric(batch, "PROTOCOLS", stats.ProtocolActivations.ToString(), left, rect.Y + 149, ColorPalette.Violet);
-        DrawSummaryMetric(batch, "PLATES", stats.EmergencyDeployments.ToString(), right, rect.Y + 149, ColorPalette.Coral);
-        DrawSummaryMetric(batch, "PLATE DAMAGE", stats.EmergencyDamage.ToString("0"), left, rect.Y + 197, ColorPalette.Coral);
-        DrawSummaryMetric(batch, "FORGED", stats.GeneratedCharges.ToString(), right, rect.Y + 197, ColorPalette.GreenText);
+        DrawDefenseMetrics(batch, new Point(left, rect.Y + 149), new Point(right - left, 48), session.TacticalSystemsEnabled,
+            ("PROTOCOLS", stats.ProtocolActivations.ToString(), ColorPalette.Violet, true),
+            ("PLATES", stats.EmergencyDeployments.ToString(), ColorPalette.Coral, stats.EmergencyDeployments != 0),
+            ("PLATE DAMAGE", stats.EmergencyDamage.ToString("0"), ColorPalette.Coral, stats.EmergencyDamage != 0),
+            ("FORGED", stats.GeneratedCharges.ToString(), ColorPalette.GreenText, stats.GeneratedCharges != 0));
         p.FillRect(batch, new Rectangle(rect.X + 14, rect.Bottom - 49, rect.Width - 28, 1), ColorPalette.Divider);
         DrawText(batch, $"DEFENSE TIME  {elapsed.Minutes:00}:{elapsed.Seconds:00}", new Vector2(rect.X + 14, rect.Bottom - 27), ColorPalette.Cobalt, 0.52f);
+    }
+
+    private void DrawDefenseMetrics(SpriteBatch batch, Point origin, Point spacing, bool devicesEnabled,
+        params ReadOnlySpan<(string Label, string Value, Color Color, bool ShowWithoutDevices)> metrics)
+    {
+        var index = 0;
+        foreach (var metric in metrics)
+        {
+            if (!devicesEnabled && !metric.ShowWithoutDevices) continue;
+            DrawSummaryMetric(batch, metric.Label, metric.Value, origin.X + index % 2 * spacing.X,
+                origin.Y + index / 2 * spacing.Y, metric.Color);
+            index++;
+        }
     }
 
     private void DrawSummaryMetric(SpriteBatch batch, string label, string value, int x, int y, Color valueColor)
@@ -3702,13 +3710,14 @@ public sealed partial class UIManager
     private void DrawPauseOverlay(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
     {
         p.FillRect(batch, new Rectangle(0, 0, GameConstants.LogicalWidth, GameConstants.LogicalHeight), ColorPalette.WithAlpha(ColorPalette.Navy, 220));
-        DrawMenuPanel(batch, p, new Rectangle(420, 108, 440, 504), ColorPalette.Muted);
+        DrawMenuPanel(batch, p, PausePanelBounds, ColorPalette.Muted);
         var gameTime = PauseGameTimeLabel(session);
-        DrawHeading(batch, "Paused", new Rectangle(444, 110, 392, CenteredTextTop(gameTime, 181, .48f, 360) - 110),
+        DrawHeading(batch, "Paused", new Rectangle(444, 135, 392,
+            CenteredTextTop(gameTime, PauseGameTimeBounds.Center.Y, .48f, 360) - 135),
             lowerBoundary: "Game time");
         DrawFittedCenteredText(batch,
             gameTime,
-            new Vector2(640, 181), ColorPalette.Muted, 0.48f, 360);
+            PauseGameTimeBounds.Center.ToVector2(), ColorPalette.Muted, 0.48f, 360);
 
         DrawButton(batch, p, PauseResumeBounds, "RESUME", true, ColorPalette.Gold, primary: true);
         DrawButton(batch, p, PauseSettingsBounds, "SETTINGS", true, ColorPalette.Muted);
@@ -3718,13 +3727,9 @@ public sealed partial class UIManager
             ColorPalette.Coral);
         DrawButton(batch, p, PauseMainMenuBounds, "MAIN MENU", true, ColorPalette.Violet);
 
-        var status = _restartArmed
-            ? RestartPreservationLabel
-            : session.IsSandbox
-                ? "Sandbox runs are not saved."
-                : session.CanSaveCheckpoint ? "" : "Saving unlocks after this wave.";
-        DrawFittedCenteredText(batch, status, new Vector2(640, 567),
-            _restartArmed ? ColorPalette.Coral : ColorPalette.Muted, 0.48f, 360);
+        if (_restartArmed)
+            DrawFittedCenteredText(batch, RestartPreservationLabel, PauseRestartConfirmationBounds.Center.ToVector2(),
+                ColorPalette.Coral, 0.48f, 360);
     }
 
     private static int MapSelectionOrder(string mapId) => mapId.ToLowerInvariant() switch
@@ -3741,18 +3746,22 @@ public sealed partial class UIManager
         DrawButton(batch, p, rect, text, enabled, fillColor, ContrastAwareButtonTextColor(fillColor), hotkey);
 
     private void DrawButton(SpriteBatch batch, PrimitiveRenderer p, Rectangle rect, string text, bool enabled,
-        Color fillColor, Color? textColor = null, string? hotkey = null, bool primary = false, bool statusActive = false)
+        Color fillColor, Color? textColor = null, string? hotkey = null, bool primary = false, bool statusActive = false,
+        ButtonSymbol symbol = ButtonSymbol.None, bool centerHotkeyVertically = false, bool selected = false)
     {
         if (string.IsNullOrEmpty(text)) return;
         var hovered = enabled && rect.Contains(_hudPointer.ToPoint());
         var actionColor = fillColor == ColorPalette.Cyan ? ColorPalette.Muted : fillColor;
         var accent = enabled || statusActive ? Color.Lerp(actionColor, ColorPalette.Muted, .22f) : ColorPalette.Disabled;
-        var background = ColorPalette.Surface(accent, hovered ? HoverSurfaceTint : SecondarySurfaceTint);
+        var background = selected ? ColorPalette.Surface(fillColor, .22f)
+            : ColorPalette.Surface(accent, hovered ? HoverSurfaceTint : SecondarySurfaceTint);
         p.FillRect(batch, new Rectangle(rect.X + 2, rect.Y + ButtonShadowDepth, rect.Width, rect.Height), ColorPalette.Canvas);
         p.FillRect(batch, rect, background);
-        p.DrawRect(batch, rect, hovered ? accent : Color.Lerp(ColorPalette.CardOutline, accent, .30f));
-        p.FillRect(batch, new Rectangle(rect.X, rect.Y + 3, hovered ? 3 : 2, rect.Height - 6),
-            accent * (hovered ? 1 : .65f));
+        var outline = selected ? fillColor : hovered ? accent : Color.Lerp(ColorPalette.CardOutline, accent, .30f);
+        p.DrawRect(batch, rect, outline, selected ? 2 : 1);
+        if (!selected)
+            p.FillRect(batch, new Rectangle(rect.X, rect.Y + 3, hovered ? 3 : 2, rect.Height - 6),
+                accent * (hovered ? 1 : .65f));
         if (hovered)
         {
             p.Brackets(batch, rect, accent, 6);
@@ -3763,25 +3772,57 @@ public sealed partial class UIManager
         var scale = primary && rect.Height >= 40 ? ControlTextScale * 1.1f : ControlTextScale;
         var measured = _font.MeasureString(text).X * scale * GameConstants.FontDrawScale;
         var showHotkeyBadge = _settings.ShowHotkeyBadges && !string.IsNullOrWhiteSpace(hotkey);
-        var badgeAllowance = showHotkeyBadge ? Math.Min(12, rect.Width / 8) : 0;
-        if (measured > rect.Width - 12 - badgeAllowance) scale *= (rect.Width - 12 - badgeAllowance) / measured;
-        DrawText(batch, text, new Vector2(rect.Center.X, rect.Center.Y), enabled || statusActive ? ColorPalette.Text(textColor ?? ColorPalette.Paper) : ColorPalette.Muted, MathF.Max(0.38f, scale), true);
-        if (showHotkeyBadge) DrawHotkeyBadge(batch, p, rect, hotkey!, enabled);
+        var badgeAllowance = showHotkeyBadge
+            ? (centerHotkeyVertically ? 2 * TacticalKeycapSize : Math.Min(12, rect.Width / 8))
+            : 0;
+        var symbolAllowance = symbol == ButtonSymbol.None ? 0 : 16;
+        var textWidth = rect.Width - 12 - badgeAllowance - symbolAllowance;
+        if (measured > textWidth) scale *= textWidth / measured;
+        scale = MathF.Max(0.38f, scale);
+        var foreground = enabled || statusActive ? ColorPalette.Text(textColor ?? ColorPalette.Paper) : ColorPalette.Muted;
+        DrawText(batch, text, new Vector2(rect.Center.X - symbolAllowance * .5f, rect.Center.Y), foreground, scale, true);
+        if (symbol != ButtonSymbol.None)
+        {
+            var width = _font.MeasureString(text).X * scale * GameConstants.FontDrawScale;
+            DrawButtonSymbol(batch, p, symbol, new Vector2(rect.Center.X + width * .5f + 2, rect.Center.Y), foreground);
+        }
+        if (showHotkeyBadge) DrawHotkeyBadge(batch, p, rect, hotkey!, enabled, centerHotkeyVertically);
     }
 
-    private void DrawHotkeyBadge(SpriteBatch batch, PrimitiveRenderer p, Rectangle button, string hotkey, bool enabled)
+    private const int TacticalKeycapSize = 10;
+
+    private void DrawHotkeyBadge(SpriteBatch batch, PrimitiveRenderer p, Rectangle button, string hotkey,
+        bool enabled, bool centerVertically = false)
     {
         var label = hotkey.ToUpperInvariant();
-        var height = Math.Clamp(button.Height / 3, 9, 12);
-        var labelScale = height <= 9 ? 0.24f : 0.27f;
-        var measuredWidth = _font.MeasureString(label).X * labelScale * GameConstants.FontDrawScale;
+        var height = centerVertically ? TacticalKeycapSize : Math.Clamp(button.Height / 3, 9, 12);
+        const float scale = .30f * GameConstants.FontDrawScale;
+        var measuredWidth = _font.MeasureString(label).X * scale;
         var width = Math.Max(height, (int)MathF.Ceiling(measuredWidth) + 5);
-        var badge = new Rectangle(button.Right - width - 3, button.Y + 3, width, height);
+        var top = centerVertically ? button.Y + (button.Height - height) / 2 : button.Y + 3;
+        var badge = new Rectangle(button.Right - width - 3, top, width, height);
         var fill = enabled ? ColorPalette.Navy : ColorPalette.Muted;
         var foreground = enabled ? ColorPalette.Paper : ColorPalette.PanelAlt;
         p.FillRect(batch, badge, fill);
         p.DrawRect(batch, badge, foreground, 1);
-        DrawFittedCenteredText(batch, label, badge.Center.ToVector2(), foreground, labelScale, badge.Width - 3);
+        var center = new Vector2(badge.X + width * .5f, badge.Y + height * .5f);
+        if (label.Length == 1)
+        {
+#if BLAZORGL
+            var glyph = _font.Glyphs[label[0]];
+#else
+            var glyph = _font.Glyphs[_font.Characters.IndexOf(label[0])];
+#endif
+            var bounds = glyph.BoundsInTexture;
+            batch.Draw(_font.Texture, center, bounds, foreground, 0, new Vector2(bounds.Width, bounds.Height) * .5f,
+                scale, SpriteEffects.None, 0);
+        }
+        else
+        {
+            var ink = TextInkExtents(_font, label);
+            var origin = new Vector2(_font.MeasureString(label).X * .5f, (ink.X + ink.Y) * .5f);
+            batch.DrawString(_font, label, center, foreground, 0, origin, scale, SpriteEffects.None, 0);
+        }
     }
 
     private string DescribeSpecial(TowerInstance tower)

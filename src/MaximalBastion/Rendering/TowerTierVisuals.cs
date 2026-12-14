@@ -4,6 +4,7 @@ namespace MaximalBastion.Rendering;
 public static class TowerTierVisuals
 {
     public static int Stage(int level, bool apex) => apex ? 4 : Math.Clamp(level, 1, 3);
+    public static float MountScale(int stage) => stage switch { 1 => .89f, 2 => .99f, 3 => 1.06f, _ => 1.12f };
 
     public static float FrostRotorRadius(int stage) => stage switch { 1 => .32f, 2 => .40f, 3 => .46f, _ => .52f };
     public static float FrostCoolantOffset(int stage) => stage switch { 1 => .56f, 2 => .68f, 3 => .79f, _ => .91f };

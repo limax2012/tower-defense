@@ -8,7 +8,7 @@ internal readonly record struct EnemyVisualFeedback(
     float FrostSpread = 1, float BurnIgnition = 0, float StunDischarge = 0,
     float MaterialTime = 0, float OrnamentScale = 1,
     IReadOnlyList<EnemyMaterialParticle>? Particles = null,
-    float OverdriveElapsed = float.PositiveInfinity);
+    float OverdriveElapsed = float.PositiveInfinity, float HealthHit = 0);
 
 internal enum EnemyMaterialParticleKind { Ember, Vapor, IceFlake }
 
@@ -49,6 +49,8 @@ internal sealed class EnemyVisualTimeline
         time = MathF.Max(time, _lastTime);
         _lastTime = time;
         _lastSimulationTime = session.Statistics.SimulatedSeconds;
+        var timerTolerance = MathF.Max(.0001f,
+            MathF.BitIncrement(_lastSimulationTime) - _lastSimulationTime);
         _liveIds.Clear();
         _density.Clear();
         if (detailedMaterials)
@@ -66,11 +68,20 @@ internal sealed class EnemyVisualTimeline
             {
                 _enemies.Add(enemy.Id, new ObservedEnemy(enemy, time)
                 {
-                    Fog = EnemyFogEnvelope.Restore(session, enemy, time)
+                    Fog = EnemyFogEnvelope.Restore(session, enemy, time),
+                    HealthObservedSimulationTime = session.Statistics.SimulatedSeconds
                 });
                 continue;
             }
             previous.Fog.Observe(session, enemy, time);
+            var simulationElapsed = MathF.Max(0, session.Statistics.SimulatedSeconds - previous.HealthObservedSimulationTime);
+            var expectedDamagePause = MathF.Max(0, previous.DamagePauseTimer - simulationElapsed);
+            var healthHit = enemy.Health < previous.Health || enemy.DamagePauseTimer > expectedDamagePause + timerTolerance;
+            if (healthHit && time - previous.HealthHitAt >= EnemyHitPresentation.DurationSeconds)
+                previous.HealthHitAt = time;
+            previous.Health = enemy.Health;
+            previous.DamagePauseTimer = enemy.DamagePauseTimer;
+            previous.HealthObservedSimulationTime = session.Statistics.SimulatedSeconds;
             if (enemy.Shield < previous.Shield)
             {
                 previous.ShieldHitAt = time;
@@ -102,7 +113,7 @@ internal sealed class EnemyVisualTimeline
             float.IsNegativeInfinity(state.FrostAt) ? 1 :
                 .32f + .68f * MathHelper.SmoothStep(0, 1, Math.Clamp((time - state.FrostAt) / .45f, 0, 1)),
             Fade(state.BurnAt, .24f), Fade(state.StunAt, .16f), time, state.OrnamentScale, state.Particles,
-            time - state.OverdriveAt);
+            time - state.OverdriveAt, EnemyHitPresentation.Pulse(time - state.HealthHitAt));
 
         float Fade(float start, float duration) => Math.Clamp(1 - (time - start) / duration, 0, 1);
     }
@@ -186,6 +197,11 @@ internal sealed class EnemyVisualTimeline
 
     private sealed class ObservedEnemy(EnemyInstance enemy, float time)
     {
+        public float Health = enemy.Health;
+        public float DamagePauseTimer = enemy.DamagePauseTimer;
+        public float HealthObservedSimulationTime;
+        public float HealthHitAt = enemy.DamagePauseTimer > 1 - EnemyHitPresentation.DurationSeconds
+            ? time - MathF.Max(0, 1 - enemy.DamagePauseTimer) : float.NegativeInfinity;
         public float Shield = enemy.Shield;
         public bool Overdrive = enemy.BossPhaseActive;
         public bool Burning = enemy.StatusEffects.IsBurning;

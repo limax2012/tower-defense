@@ -14,8 +14,34 @@ public sealed partial class VisualVerificationGame
     {
         var ui = new UIManager(font, display);
         ConfigureUi(ui, content);
+        var nodeInspection = new GameSession(content, "relay_divide", "normal", "standard");
+        foreach (var inspectedNode in nodeInspection.Map.Definition.PowerNodes)
+        {
+            var position = inspectedNode.Position.ToVector2();
+            ui.HandleGameplayInput(Pointer(position.X, position.Y), nodeInspection);
+            var pixels = RenderPixels(ui, GameState.Playing, nodeInspection);
+            var titleRows = Enumerable.Range(486, 34).Where(y =>
+                CountColorPixels(pixels, new Rectangle(1026, y, 238, 1), ColorPalette.Paper) > 0).ToArray();
+            Require(titleRows.Length > 0 && MathF.Abs((titleRows[0] + titleRows[^1] + 1) * .5f - 503) <= 1,
+                $"{inspectedNode.Id}: the title is vertically centered on the node device.", assertions);
+            Require(CountColorPixels(pixels, new Rectangle(980, 530, 280, 20), ColorPalette.Paper) > 20 &&
+                    CountColorPixels(pixels, new Rectangle(980, 554, 280, 20), ColorPalette.Muted) > 20 &&
+                    CountColorPixels(pixels, new Rectangle(972, 583, 296, 1), inspectedNode.NodeColor) > 100,
+                $"{inspectedNode.Id}: named Helix nodes fit their bonus and radius directly below the title.", assertions);
+            scenes.Add(Capture($"47h-node-intel-{inspectedNode.Id}.png", ui, GameState.Playing, nodeInspection));
+        }
+        var prism = new GameSession(content, "prism_circuit", "normal", "standard");
+        var lens = prism.Map.Definition.PowerNodes.Single(node => node.Id == "prism_lens");
+        var lensPosition = lens.Position.ToVector2();
+        ui.HandleGameplayInput(Pointer(lensPosition.X, lensPosition.Y), prism);
+        var lensPixels = RenderPixels(ui, GameState.Playing, prism);
+        var lensText = ColorPalette.BalancedAccentText(lens.NodeColor, ColorPalette.PanelAlt);
+        Require(CountColorPixels(lensPixels, new Rectangle(1028, 508, 236, 20), lensText) > 10,
+            "Prism Lens retains its Surge Node type in Intel.", assertions);
+        ui.HandleGameplayInput(Pointer(0, 0), nodeInspection);
         var placement = new GameSession(content, "relay_divide", "normal", "sandbox_lab");
         placement.BeginPlacement("needle_turret");
+        ui.HandleGameplayInput(Pointer(285, 345), placement);
         placement.HandleWorldInput(Pointer(285, 345));
         var coveredNodes = placement.Map.GetPowerNodes(placement.PlacementPreviewPosition);
         Require(placement.PlacementFailure == PlacementFailure.None && coveredNodes.Count == 1,

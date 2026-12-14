@@ -102,7 +102,7 @@ public static partial class NightGridArt
             _ => 6
         };
         var rotation = sides == 4 ? MathHelper.PiOver4 : -MathHelper.PiOver2;
-        var mountSize = stage switch { 1 => .89f, 2 => .99f, 3 => 1.06f, _ => 1.12f };
+        var mountSize = TowerTierVisuals.MountScale(stage);
         var triangular = sides == 3;
         var supports = stage < 2 ? 0 : triangular ? 3 : stage >= 3 ? 4 : 2;
         var supportRotation = triangular ? -MathHelper.PiOver2 : supports == 2 ? MathHelper.PiOver2 : MathHelper.PiOver4;

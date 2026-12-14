@@ -22,7 +22,7 @@ public enum ProtocolActivationOrigin { Manual, ArmedAutomatic, ApexAutomatic, Sa
 
 public sealed class GameSession
 {
-    private const float BuildPlacementAssistRadius = 64f;
+    private const float BuildPlacementAssistRadius = 12f;
     private const float BuildPlacementAssistStep = 2f;
     private static readonly TargetMode[] StandardTargetModes = Enum.GetValues<TargetMode>()
         .Where(mode => mode != TargetMode.Support)
@@ -91,6 +91,12 @@ public sealed class GameSession
         }
     }
     public bool CanDirectPurchaseEmergencyDefense => TacticalSystemsEnabled && Waves.IsActive && Economy.CanAfford(CurrentEmergencyDirectPurchaseCost);
+    public bool CanBeginPulsePlatePlacement => PulsePlatesEnabled &&
+        _nextEmergencyDefenseId <= GameConstants.MaximumPulsePlateId &&
+        EmergencyDefenses.Count < _content.Tactics.EmergencyDefense.MaximumActive &&
+        (IsSandbox || EmergencyInventory > 0 || CanDirectPurchaseEmergencyDefense);
+    public bool CanUseForgeControl => TacticalSystemsEnabled &&
+        (Generator is not null || Economy.CanAfford(_content.Tactics.Generator.PurchaseCost));
     public TowerInstance? SelectedTower { get; private set; }
     public TowerInstance? HoveredTower { get; private set; }
     public ChargeForgeInstance? SelectedGenerator { get; private set; }
@@ -101,6 +107,8 @@ public sealed class GameSession
     public Vector2 PlacementPreviewPosition { get; private set; }
     public bool HasPlacementPreview { get; private set; }
     public PlacementFailure PlacementFailure { get; private set; }
+    internal Vector2? ValidPlacementPosition => HasPlacementPreview && PlacementFailure == PlacementFailure.None
+        ? PlacementPreviewPosition : null;
     public float Speed { get; private set; } = 1f;
     public float OverdriveCooldownRemaining { get; private set; }
     public int AutoOverdriveTowerId { get; private set; }
@@ -184,9 +192,6 @@ public sealed class GameSession
         if (IsVictory || IsDefeat) return;
         if (IsCoOpPaused)
         {
-            // A shared pause freezes the defense, but the early-call window is
-            // a real planning deadline rather than bankable paused time.
-            UpdatePausedIntermission(unscaledDeltaSeconds);
             _buffSystem.Update(Towers);
             return;
         }
@@ -213,13 +218,6 @@ public sealed class GameSession
 
         if (!IsSandbox && Economy.Lives <= 0) IsDefeat = true;
         else if (Waves.IsFinalWaveCleared && !Waves.EndlessModeEnabled && Enemies.Count == 0) IsVictory = true;
-    }
-
-    public void UpdatePausedIntermission(float unscaledDeltaSeconds)
-    {
-        if (IsVictory || IsDefeat || IsSandbox || Waves.IsActive) return;
-        var deltaSeconds = MathF.Min(0.1f, MathF.Max(0, unscaledDeltaSeconds)) * Speed;
-        Waves.UpdateIntermission(deltaSeconds);
     }
 
     public void HandleWorldInput(InputSnapshot input, Action<GameCommand>? commandSink = null, int playerId = 1)
@@ -381,7 +379,7 @@ public sealed class GameSession
 
     public void BeginEmergencyPlacement()
     {
-        if (!PulsePlatesEnabled) return;
+        if (!CanBeginPulsePlatePlacement) return;
         PlacementTowerId = null;
         TacticalPlacement = TacticalPlacementKind.PulsePlate;
         PlacementFailure = PlacementFailure.None;
@@ -392,9 +390,10 @@ public sealed class GameSession
 
     public void BeginGeneratorPlacement()
     {
-        if (!TacticalSystemsEnabled) return;
+        if (!CanUseForgeControl) return;
         if (Generator is not null)
         {
+            CancelPlacement();
             SelectedGenerator = Generator;
             SelectedTower = null;
             return;
@@ -698,7 +697,7 @@ public sealed class GameSession
         position.X >= 0 && position.X < GameConstants.MapWidth &&
         position.Y >= 0 && position.Y <= GameConstants.LogicalHeight;
 
-    private static bool IsInteractiveBattlefieldPosition(Vector2 position) =>
+    internal static bool IsInteractiveBattlefieldPosition(Vector2 position) =>
         IsBattlefieldPosition(position) && position.Y >= GameConstants.TopBarHeight;
 
     public bool TryDeployEmergencyDefense(Vector2 position, int ownerPlayerId = 1)
@@ -859,6 +858,7 @@ public sealed class GameSession
         var tower = Towers.FirstOrDefault(candidate => candidate.Id == towerId);
         if (tower is null || tower.IsSandboxDisabled || tower.IsApex) return false;
         AutoOverdriveTowerId = towerId;
+        Statistics.AutoProtocolUsed = true;
         return true;
     }
 
@@ -1098,7 +1098,7 @@ public sealed class GameSession
         }
 
         AnnouncementTitle = immortal ? "IMMORTAL TARGETS DEPLOYED" : $"{count} {definition.DisplayName.ToUpperInvariant()} DEPLOYED";
-        var signalLabel = signalRole == EnemySignalRole.None ? "" : $" | {signalRole.ToString().ToUpperInvariant()} SIGNAL";
+        var signalLabel = signalRole == EnemySignalRole.None ? "" : $" | {EnemySignalRoleNames.DisplayName(signalRole).ToUpperInvariant()} SIGNAL";
         AnnouncementSubtitle = immortal
             ? $"Damage and status effects register, but target health cannot fall.{signalLabel}"
             : $"Fixed health scale {healthMultiplier:0.##}x // {rank.ToUpperInvariant()} rank{signalLabel}.";
@@ -1169,7 +1169,7 @@ public sealed class GameSession
         var tower = Towers.FirstOrDefault(candidate => candidate.Id == towerId);
         if (tower is null || !TrySellTower(towerId)) return false;
         AnnouncementTitle = "TOWER REMOVED";
-        AnnouncementSubtitle = $"{tower.Definition.DisplayName} was removed; targets and other towers were preserved.";
+        AnnouncementSubtitle = tower.Definition.DisplayName;
         AnnouncementPositive = true;
         AnnouncementRemaining = 1.8f;
         return true;
@@ -1297,8 +1297,8 @@ public sealed class GameSession
     {
         if (!IsVictory || IsDefeat || !Waves.EnableEndlessMode()) return false;
         IsVictory = false;
-        AnnouncementTitle = "ENDLESS // APEX ONLINE";
-        AnnouncementSubtitle = $"Endless begins at wave {GameConstants.GeneratedEndlessStartWave}. Promote final-tier towers or expand the defense.";
+        AnnouncementTitle = "ENDLESS";
+        AnnouncementSubtitle = $"Endless begins at wave {GameConstants.GeneratedEndlessStartWave}.";
         AnnouncementPositive = true;
         AnnouncementRemaining = 3.4f;
         return true;
@@ -1847,7 +1847,7 @@ public sealed class GameSession
             generator.InvestedCredits < definition.PurchaseCost ||
             !float.IsFinite(generator.ProductionRemaining) || generator.ProductionRemaining < 0 ||
             generator.ProductionRemaining > definition.Levels[generator.LevelIndex].ProductionSeconds + 0.01f)
-            throw new InvalidDataException("Restored Charge Forge progression or timer state exceeds its allowed limits.");
+            throw new InvalidDataException("Restored Plate Forge progression or timer state exceeds its allowed limits.");
     }
 
     private static void ValidateRestoredDefenseLayout(GameSession session)
@@ -1900,7 +1900,7 @@ public sealed class GameSession
             !session.Map.IsBuildable(generatorPosition) ||
             session.Map.Path.DistanceToPath(generatorPosition) < GameConstants.PlacementPathClearance ||
             session.Towers.Any(tower => Vector2.DistanceSquared(tower.Position, generatorPosition) < 48f * 48f))
-            throw new InvalidDataException("Restored Charge Forge placement is outside the selected map's legal defense area.");
+            throw new InvalidDataException("Restored Plate Forge placement is outside the selected map's legal defense area.");
     }
 
     private static string NormalizeRunId(string? runId, string fallback) =>

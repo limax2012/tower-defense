@@ -22,7 +22,7 @@ The connection handshake is bounded to ten seconds and validates:
 - join code
 - frame shape and direction
 
-Mismatched executable/content versions are rejected before gameplay. Content fingerprinting includes authored JSON recursively, so equal assemblies with different tower or wave data cannot begin a deterministic match.
+Both peers must use wire protocol 13 and the same game build. The build fingerprint covers the game assembly and authored JSON recursively, including tower and wave data.
 
 ## Authority and simulation
 
@@ -57,12 +57,12 @@ Credits, lives, kills, waves, enemies, towers, tactical devices, and results are
 `SessionChecksum` covers all gameplay-relevant state, including:
 
 - map/profile/directive and current tick
-- economy and categorized statistics
+- economy and run statistics, including whether either player has armed the shared Auto receiver
 - wave groups, timers, intermission, and progression mode
 - enemy identity/rank/role, route position, health/shield, statuses, and ability timers
 - tower ownership, position, doctrine/final role/Apex, cooldowns, targeting, Protocol/disruption state, and lifetime metrics
 - projectiles
-- Pulse Plates and Charge Forge
+- Pulse Plates and Plate Forge
 - pause, speed, ready state, IDs, and other deterministic counters
 
 The host sends one checksum per second. A mismatch requests an authoritative repair instead of ending the match. A post-snapshot fence ignores stale checksums and commands that were already in flight before replacement.
@@ -85,7 +85,7 @@ Relevant wave, enemies, defenses, credits, lives, timers, pause, ready, tactical
 
 Escape, P, or the HUD control requests a shared pause. Both peers stop on the same fixed tick. While paused, placement, upgrades, sales, targeting, tactical systems, speed, and ready commands are locked. Combat, spawning, Forge production, cooldowns, and effects freeze.
 
-An already-running early-call deadline continues during shared pause so pausing cannot create extra rewarded planning time. Both peers must ready before the deadline to earn the co-op early bonus.
+The early-call countdown freezes during shared pause and resumes from its remaining time. Both peers must ready before the countdown expires to earn the co-op early bonus.
 
 ## Presentation-only collaboration
 
@@ -94,10 +94,10 @@ Remote intent is intentionally excluded from deterministic checksums:
 - cursor/crosshair
 - location pings
 - selected deployed tower label
-- snapped tower or Plate placement ghost
+- held tower, Plate, or Forge and its placement footprint
 - transient connection banners
 
-Cursor state is heartbeat-refreshed and expires quickly when stale. Placement ghosts show the resolved candidate without creating an entity. A confirmed click still goes through the normal host-validated command path.
+Cursor state is heartbeat-refreshed and expires quickly when stale. Remote tower, Plate, and Forge previews snap to the resolved placement point. A blocked preview has a red footprint at the peer's cursor. The peer's crosshair stays at their actual cursor position. A confirmed click sends the resolved position through the host-validated command path.
 
 Auto selection, remote inspection, player ownership, and placement preview use distinct visual treatments so they do not resemble Slow or other enemy effects. Relevant towers/previews are raised above crowded defenses while the cue is active, then return to normal draw ordering.
 

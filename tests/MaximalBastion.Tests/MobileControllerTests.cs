@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MaximalBastion.Combat;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Mobile;
@@ -21,6 +22,22 @@ internal static class MobileControllerTests
             var catalog = Send("catalog").GetProperty("result");
             Assert(catalog.GetProperty("towers").GetArrayLength() == content.Towers.Count, "The roster is read from shared content.");
             Assert(catalog.GetProperty("maps").GetArrayLength() == content.Maps.Count, "Every authored map is exposed.");
+            var medium = catalog.GetProperty("difficulties").EnumerateArray().Single(difficulty => difficulty.GetProperty("id").GetString() == "normal");
+            Assert(medium.GetProperty("description").GetString() == "Enemy health 100% · Enemy speed 100% · 12 lives",
+                "The difficulty description separates enemy health, speed and lives.");
+            var modeRules = catalog.GetProperty("challenges").EnumerateArray().ToDictionary(
+                mode => mode.GetProperty("id").GetString()!,
+                mode => mode.GetProperty("rules").EnumerateArray().Select(rule => rule.GetString()!).ToArray());
+            foreach (var modeId in new[] { "standard", "core_six", "no_reserves" })
+            {
+                var multiplier = content.Challenges[modeId].StartingCreditsMultiplier;
+                var expected = multiplier == 1f ? Array.Empty<string>() : [$"START CREDITS x{multiplier:0.00}"];
+                Assert(modeRules[modeId].SequenceEqual(expected),
+                    "The mode summary is supplemented only for a change in starting credits.");
+            }
+            Assert(modeRules["close_quarters"].Contains("W2 ACCELERATE · W3 REPAIR · W4 SHIELD") &&
+                   modeRules["sandbox_lab"].Any(rule => rule.Contains("IMMORTAL")),
+                "Signal timing and Sandbox target options appear in mode setup.");
             var enemyRanks = catalog.GetProperty("enemyRanks");
             Assert(enemyRanks.GetProperty("t5_regenerator").EnumerateArray().Any(rank => rank.GetString() == "Boss") &&
                    content.Enemies.Keys.Where(key => key != "t5_regenerator").All(key =>
@@ -95,6 +112,69 @@ internal static class MobileControllerTests
             mobile.SetSuspended(false);
             Send("load", new { slot = 0 });
             Assert(mobile.Session!.Towers.Count == 1, "Backgrounding refreshes the current between-wave checkpoint.");
+
+            Send("newRun", new { mapId = "foundry_loop", difficultyId = "normal", challengeId = "standard" });
+            mobile.Session!.Economy.AddCredits(1000);
+            Send("beginPlacement", new { kind = "forge" });
+            var forgePreview = State().GetProperty("placement").GetProperty("stats");
+            Assert(forgePreview.GetArrayLength() == 3 && forgePreview[1].GetProperty("label").GetString() == "CAPACITY" &&
+                   forgePreview[2].GetProperty("value").GetString() == "+0%",
+                "An unbuilt Forge shows its capacity and base Plate damage bonus.");
+            Send("pointer", new { x = 190, y = 175, commit = true });
+            var forgeIntel = State().GetProperty("generator");
+            var forgeStorage = forgeIntel.GetProperty("stats")[1];
+            var forgeUpgradeStats = forgeIntel.GetProperty("upgrade").GetProperty("stats");
+            Assert(forgeStorage.GetProperty("label").GetString() == "STORAGE" &&
+                   forgeStorage.GetProperty("value").GetString() == "3" &&
+                   forgeUpgradeStats[1].GetProperty("previousValue").GetString() == "3" &&
+                   forgeUpgradeStats[1].GetProperty("value").GetString() == "4" &&
+                   forgeUpgradeStats[0].GetProperty("direction").GetString() == "Increase",
+                "Built Forge Intel compares total storage slots and marks faster production as an upgrade.");
+            Send("command", new { type = "UpgradeGenerator" });
+            Send("beginPlacement", new { kind = "plate" });
+            var plateIntel = State().GetProperty("placement");
+            Assert(plateIntel.GetProperty("stats").EnumerateArray().Any(row =>
+                    row.GetProperty("label").GetString() == "DAMAGE" && row.GetProperty("value").GetString() == "43.7"),
+                "The Plate's damage includes the current Forge bonus.");
+
+            Send("newRun", new { mapId = "foundry_loop", difficultyId = "normal", challengeId = "standard" });
+            Send("command", new { type = "StartWave" });
+            var countdownSession = mobile.Session!;
+            for (var tick = 0; tick < 3600 && countdownSession.Waves.IsActive; tick++)
+            {
+                mobile.Update(1f / 60);
+                foreach (var enemy in countdownSession.Enemies.ToArray())
+                    countdownSession.DamageResolver.Apply(enemy, new DamagePayload { Damage = 100_000 });
+            }
+            Assert(countdownSession.CanStartWave && countdownSession.IntermissionRemaining > 0,
+                "Mobile pause fixture reaches the first intermission.");
+            Send("settings", new { autoStartWaves = true, autoStartDelaySeconds = 3 });
+            Send("command", new { type = "SetSpeed", speed = 2 });
+            for (var tick = 0; tick < 30; tick++) mobile.Update(1f / 60);
+            Send("pause", new { paused = true });
+            var countdownPausedHash = Checksum();
+            var countdownPaused = countdownSession.IntermissionRemaining;
+            var countdownSimulationTime = countdownSession.Statistics.SimulatedSeconds;
+            var pausedWaveLabel = State().GetProperty("waveButtonLabel").GetString();
+            for (var tick = 0; tick < 720; tick++) mobile.Update(1f / 60);
+            mobile.Update(100);
+            Assert(Checksum() == countdownPausedHash && countdownSession.CurrentWave == 1,
+                "Mobile pause freezes the countdown and auto-start without accumulating catch-up time.");
+            Check.Nearly(countdownPaused, countdownSession.IntermissionRemaining, "mobile pause preserves the early-call deadline");
+            Check.Nearly(countdownSimulationTime, countdownSession.Statistics.SimulatedSeconds, "mobile pause freezes scored time");
+            Assert(State().GetProperty("waveButtonLabel").GetString() == pausedWaveLabel,
+                "The paused auto-wave label retains the same remaining delay.");
+            Send("pause", new { paused = false });
+            for (var tick = 0; tick < 30; tick++) mobile.Update(1f / 60);
+            Assert(countdownSession.CurrentWave == 1, "Resume waits for the remaining automatic delay.");
+            Check.Nearly(countdownPaused - 1, countdownSession.IntermissionRemaining,
+                "mobile countdown resumes at double speed without catching up paused time");
+            for (var tick = 0; tick < 31; tick++) mobile.Update(1f / 60);
+            Assert(countdownSession.CurrentWave == 2 && countdownSession.Waves.IsActive,
+                "Auto-start launches once its remaining unpaused delay elapses.");
+            Assert(countdownSession.Economy.EarlyStartCreditsEarned == GameConstants.EarlyStartBonus,
+                "The resumed automatic wave awards exactly one early-call bonus.");
+            Send("settings", new { autoStartWaves = false });
 
             Send("newRun", new { mapId = "foundry_loop", difficultyId = "normal", challengeId = "sandbox_lab" });
             Send("sandbox", new { operation = "spawn", enemyId = "t3_brute", rank = "Boss" }, accepted: false);

@@ -72,7 +72,7 @@ public sealed partial class UIManager
         DrawContext(0, "MAP", session.Map.Definition.DisplayName,
             ColorPalette.Environment(session.Map.Definition.PathVisual.Style).Accent);
         DrawContext(1, "DIFFICULTY", session.Difficulty.DisplayName, session.Difficulty.AccentColor);
-        DrawContext(2, session.IsCoOp ? "MODE / CO-OP" : "MODE", session.Challenge.DisplayName,
+        DrawContext(2, session.IsCoOp ? "MODE · CO-OP" : "MODE", session.Challenge.DisplayName,
             session.Challenge.AccentColor);
 
         void DrawContext(int column, string label, string value, Color accent)

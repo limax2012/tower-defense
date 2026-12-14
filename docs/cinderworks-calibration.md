@@ -1,6 +1,6 @@
 # Cinderworks / Bastion / Signal Gauntlet
 
-The layout planner clears all 30 authored Cinderworks (`foundry_loop`) waves from the ordinary empty starting board. The verified campaign ends with 2,158 kills, zero leaks, one life and 321 credits. Its 38 towers, three Apex upgrades and fully upgraded Charge Forge also survive the first generated Endless wave without further permanent investment. The scenario uses seed 1337, oracle information, expert execution and authoritative 60 Hz stepping. Mid-wave selling is prohibited; both traces contain zero sales of any kind.
+The layout planner clears all 30 authored Cinderworks (`foundry_loop`) waves from the ordinary empty starting board. The verified campaign ends with 2,158 kills, zero leaks, one life and 321 credits. Its 38 towers, three Apex upgrades and fully upgraded Plate Forge also survive the first generated Endless wave without further permanent investment. The scenario uses seed 1337, oracle information, expert execution and authoritative 60 Hz stepping. Mid-wave selling is prohibited; both traces contain zero sales of any kind.
 
 ## Reproduce
 

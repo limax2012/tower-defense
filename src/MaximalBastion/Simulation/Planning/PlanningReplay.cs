@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using MaximalBastion.Data;
 using MaximalBastion.Multiplayer;
@@ -111,8 +112,17 @@ public static class PlanningFingerprint
         WaveSets = content.WaveSets.OrderBy(pair => pair.Key, StringComparer.Ordinal),
         Difficulties = content.Difficulties.OrderBy(pair => pair.Key, StringComparer.Ordinal),
         Challenges = content.Challenges.OrderBy(pair => pair.Key, StringComparer.Ordinal),
-        content.Tactics
+        Tactics = TacticsIdentity(content.Tactics)
     }, JsonOptions));
+
+    private static JsonNode TacticsIdentity(TacticsDefinition tactics)
+    {
+        var identity = JsonSerializer.SerializeToNode(tactics, JsonOptions)!;
+        // Schema 1 replay fingerprints encode the Plate Forge under this display name.
+        if (tactics.Generator is { Id: "charge_forge", DisplayName: "Plate Forge" })
+            identity[nameof(TacticsDefinition.Generator)]![nameof(GeneratorDefinition.DisplayName)] = "Charge Forge";
+        return identity;
+    }
 
     // Loaded definitions remain immutable while search workers share them. Verification
     // recomputes Content instead of trusting this per-search object-identity cache.
@@ -129,6 +139,8 @@ public static class PlanningFingerprint
         var snapshot = session.CaptureCoOpState(tick, 0, false);
         // Run IDs identify persistence slots, not simulation state.
         snapshot.RunId = "planning-state";
+        // History tracks past Auto use. The current Auto receiver determines future activations.
+        snapshot.Statistics.AutoProtocolUsed = null;
         // Dictionary storage slots can differ after a restored sale and replacement.
         // Attribution identity depends on keys and values, not enumeration order.
         if (canonical)

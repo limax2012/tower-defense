@@ -6,10 +6,27 @@ namespace MaximalBastion.Rendering;
 /// <summary>Foundation-mounted projectors and control hardware for battlefield interaction.</summary>
 public static class BattlefieldInteractionArt
 {
+    public static void DrawPlacementFootprint(SpriteBatch b, PrimitiveRenderer p, Vector2 center,
+        float radius, string hardwareId, bool canPlace, float strength, bool glow)
+    {
+        var color = canPlace ? ColorPalette.PlacementValid : ColorPalette.PlacementInvalid;
+        var mount = hardwareId is "pulse_plate" or "charge_forge"
+            ? radius * NightGridArt.TacticalMountScale + 1f
+            : radius * TowerTierVisuals.MountScale(1);
+        DrawMountedFootprint(b, p, center, mount, hardwareId, color, strength, true, glow);
+    }
+
     public static void DrawFootprint(SpriteBatch b, PrimitiveRenderer p, Vector2 center, float radius,
         string towerId, int level, bool apex, Color color, float strength, bool selected, bool glow = true)
     {
         var stage = TowerTierVisuals.Stage(level, apex);
+        DrawMountedFootprint(b, p, center, radius * TowerTierVisuals.MountScale(stage), towerId,
+            color, strength, selected, glow);
+    }
+
+    private static void DrawMountedFootprint(SpriteBatch b, PrimitiveRenderer p, Vector2 center, float mount,
+        string towerId, Color color, float strength, bool selected, bool glow)
+    {
         var sides = towerId switch
         {
             "watchtower" or "frost_spire" => 4,
@@ -18,7 +35,6 @@ public static class BattlefieldInteractionArt
             _ => 6
         };
         var rotation = sides == 4 ? MathHelper.PiOver4 : -MathHelper.PiOver2;
-        var mount = radius * (stage switch { 1 => .89f, 2 => .99f, 3 => 1.06f, _ => 1.12f });
         var light = color * Math.Clamp(strength, 0, 1);
         if (glow) p.Glow(b, center, mount * 1.8f, color, selected ? .19f : .09f);
         // A layered skirt hugs the foundation, leaving its rotating weapon unobstructed.

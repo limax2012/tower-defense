@@ -413,11 +413,12 @@ public sealed partial class VisualVerificationGame
         ApplyReviewStatus(all, "STACKED");
         all.Enemy.ApplyStatus(new StatusApplication { Type = StatusType.Stun, Duration = 5, Magnitude = 1 });
         Span<EnemyCondition> active = stackalloc EnemyCondition[8];
-        var written = EnemyConditionPresentation.CopyActive(all.Enemy, active);
+        var written = EnemyConditionPresentation.CopyActive(all.Enemy, active, exclude: EnemyCondition.Shield);
         var every = EnemyConditionPresentation.Compose(all.Enemy);
         Span<EnemyCondition> allZones = stackalloc EnemyCondition[4];
-        Require(written == 8 && every.ActiveCount == 8 && EnemyDebuffAuraArt.CopyDebuffs(all.Enemy, allZones) == 4,
-            "Four sustained debuffs form fog regions while all eight states remain available as inspector text.", assertions);
+        Require(written == 7 && every.ActiveCount == 8 && every.Has(EnemyCondition.Shield) &&
+                EnemyDebuffAuraArt.CopyDebuffs(all.Enemy, allZones) == 4,
+            "Enemy Intel lists seven effects beside the shield stat while four sustained debuffs form fog regions.", assertions);
         Require(EnemyConditionPresentation.Accent(EnemyCondition.Exposed) == ColorPalette.Violet &&
                 EnemyConditionPresentation.Accent(EnemyCondition.Burn) == ColorPalette.EmberShot &&
                 EnemyConditionPresentation.Accent(EnemyCondition.ArmorBreak) == ColorPalette.BreakerShot &&
@@ -476,7 +477,7 @@ public sealed partial class VisualVerificationGame
         foreach (var id in new[] { "t2_runner", "t1_crawler", "t3_brute" })
         foreach (var role in Enum.GetValues<EnemySignalRole>().Where(role => role != EnemySignalRole.None))
         {
-            var sample = StatusSample(content, id, role.ToString().ToUpperInvariant(), role) with
+            var sample = StatusSample(content, id, EnemySignalRoleNames.DisplayName(role).ToUpperInvariant(), role) with
                 { Heading = id == "t2_runner" ? .38f : id == "t1_crawler" ? -1.1f : 2.2f };
             if (id == "t3_brute") ApplyReviewStatus(sample, "STACKED");
             samples.Add(sample);

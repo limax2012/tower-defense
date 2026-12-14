@@ -324,7 +324,7 @@ public sealed class SaveSlotRepository
         if (data.Generator is { } generator && (generator.OwnerPlayerId is < 1 or > 2 || generator.LevelIndex < 0 ||
             generator.InvestedCredits < 0 || !float.IsFinite(generator.X) || !float.IsFinite(generator.Y) ||
             !IsNonnegativeFinite(generator.ProductionRemaining)))
-            throw new InvalidDataException("Save Charge Forge data is structurally invalid.");
+            throw new InvalidDataException("Save Plate Forge data is structurally invalid.");
 
         ValidateStatistics(data.Statistics);
     }

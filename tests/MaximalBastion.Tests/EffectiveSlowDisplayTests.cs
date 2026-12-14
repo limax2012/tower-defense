@@ -92,11 +92,11 @@ internal static class EffectiveSlowDisplayTests
             TowerInfo.ProtocolEffectSummary(protocol, false), TowerInfo.ProtocolEffectSummary(protocol, true),
             TowerInfo.ProtocolSummary(new TowerDefinition { Protocol = protocol })
         }.Concat(TowerInfo.ProtocolBonusRows(protocol));
-        Check.True(texts.All(text => text.Contains($"SLOW {cap}/", StringComparison.Ordinal) &&
-                !text.Contains($"SLOW {protocol.BurstStatusMagnitude:P0}/", StringComparison.Ordinal)),
+        Check.True(texts.All(text => text.Contains($"SLOW {cap} · ", StringComparison.Ordinal) &&
+                !text.Contains($"SLOW {protocol.BurstStatusMagnitude:P0} · ", StringComparison.Ordinal)),
             "all Protocol summary surfaces cap an over-cap slow magnitude");
         Check.True(TowerInfo.ProtocolLiveSummary(frost.Protocol).Contains(frost.Protocol.BurstStatusMagnitude.ToString("P0"), StringComparison.Ordinal),
-            "the authored below-cap Flash Freeze magnitude is unchanged");
+            "the authored below-cap Flash Chill magnitude is unchanged");
     }
 
     private static void EnemyDetailUsesMovementCap(GameContent content)

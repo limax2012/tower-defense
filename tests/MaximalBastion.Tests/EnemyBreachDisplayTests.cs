@@ -32,8 +32,8 @@ internal static class EnemyBreachDisplayTests
                 "Rank-aware preview and live breach details agree");
             Check.Equal(checksum, SessionChecksum.Compute(session, 0), "Breach inspection leaves gameplay unchanged");
         }
-        Check.Equal("BREACH: LOSE 1 LIFE", EnemyInfo.Breach(session.Enemies[0]).Summary, "One-life breach uses singular wording");
-        Check.Equal("BREACH: LOSE 10 LIVES", EnemyInfo.Breach(session.Enemies[^1]).Summary, "Boss breach states the life loss explicitly");
+        Check.Equal("BREACH PENALTY: 1 LIFE", EnemyInfo.Breach(session.Enemies[0]).Summary, "One-life breach uses singular wording");
+        Check.Equal("BREACH PENALTY: 10 LIVES", EnemyInfo.Breach(session.Enemies[^1]).Summary, "Boss breach states the life loss explicitly");
         var costly = new EnemyDefinition { Id = "costly", MaxHealth = 100, Speed = 1, LivesLost = 17 };
         foreach (var rank in Enum.GetValues<EnemyRank>())
         {

@@ -28,6 +28,7 @@ public sealed class EnemyInstance
     public bool IsElite => Rank == EnemyRank.Elite;
     public bool IsBoss => Rank == EnemyRank.Boss;
     public bool BossPhaseActive { get; private set; }
+    public float BossPhaseSpeedMultiplier => BossPhaseActive ? 1.28f : 1f;
     public bool BossPhasePulsePending => _bossPhasePulsePending;
     public int Reward { get; }
     public int LivesLost { get; }
@@ -49,7 +50,7 @@ public sealed class EnemyInstance
     public float EffectiveArmor => MathF.Max(0, BaseArmor - StatusEffects.ArmorReduction - (StatusEffects.IsBurning ? 2f : 0f));
     public float SpeedMultiplier => StatusEffects.IsStunned ? 0 : 1f - EffectiveSlowFraction(StatusEffects.SlowFactor);
     public float CurrentSpeed => Definition.Speed * _speedMultiplier * _rankSpeedMultiplier * FormationSpeedMultiplier *
-        (BossPhaseActive ? 1.28f : 1f) * SpeedMultiplier;
+        BossPhaseSpeedMultiplier * SpeedMultiplier;
 
     public IReadOnlyList<ActiveStatus> GetActiveBurns() => StatusEffects.GetActiveBurns(EffectiveArmor);
 

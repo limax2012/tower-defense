@@ -289,7 +289,6 @@ public sealed class Game1 : Game
                 if (_session is not null)
                 {
                     HandlePauseAction(WithUiAudio(_ui.HandlePausedInput(input, _session)));
-                    if (_state == GameState.Paused) _session.UpdatePausedIntermission(elapsedSeconds);
                 }
                 break;
             case GameState.Victory:
@@ -323,7 +322,7 @@ public sealed class Game1 : Game
         var connectionTimedOut = _coOpConnection is not null && _coOpHeartbeat.Advance(elapsedSeconds);
         _ui?.SetCoOpLinkSilence(_coOpHeartbeat.SilenceSeconds);
         if (connectionTimedOut)
-            HandleConnectionLoss("CONNECTION TIMED OUT", "No co-op traffic was received for 15 seconds. The match is preserved for reconnection.");
+            HandleConnectionLoss("CONNECTION TIMED OUT", "No co-op traffic was received for 15 seconds.");
 
         RecordTerminalRun();
 
@@ -378,7 +377,12 @@ public sealed class Game1 : Game
         }
 
         if (!(_session.IsCoOp && _session.IsCoOpPaused))
-            _session.HandleWorldInput(input, commandSink, _localPlayerId);
+        {
+            var fieldInput = input.MousePosition.Y < GameConstants.TopBarHeight
+                ? input with { MousePosition = new Vector2(-1), LeftPressed = false }
+                : input;
+            _session.HandleWorldInput(fieldInput, commandSink, _localPlayerId);
+        }
         SendLocalCoOpCursor(input);
         if (_networkRunner is null)
         {
@@ -738,7 +742,7 @@ public sealed class Game1 : Game
             {
                 _connectionTask = LanCoOpClient.ConnectAsync(endpoint.Host, endpoint.Port, _joinCode, _networkCancellation?.Token ?? CancellationToken.None, _contentFingerprint);
                 _reconnectRetryRemaining = 2f;
-                _ui.SetCoOpLobbyStatus("RECONNECTING TO HOST", $"Trying {endpoint.Host}:{endpoint.Port}. The match is preserved.", _joinCode);
+                _ui.SetCoOpLobbyStatus("RECONNECTING TO HOST", $"Trying {endpoint.Host}:{endpoint.Port}.", _joinCode);
             }
         }
 
@@ -1171,12 +1175,12 @@ public sealed class Game1 : Game
         if (_isNetworkHost && _coOpHost is not null && _networkCancellation is not null)
         {
             _connectionTask = _coOpHost.AcceptPlayerAsync(_networkCancellation.Token);
-            _ui.SetCoOpLobbyStatus("PLAYER 2 DISCONNECTED", "Match paused. Rejoin with the same address and code.", _coOpHost.JoinCode);
+            _ui.SetCoOpLobbyStatus("PLAYER 2 DISCONNECTED", "Rejoin with the same address and code.", _coOpHost.JoinCode);
         }
         else
         {
             _reconnectRetryRemaining = 0;
-            _ui.SetCoOpLobbyStatus("CONNECTION TO HOST LOST", "Match paused. Reconnecting automatically...", _joinCode);
+            _ui.SetCoOpLobbyStatus("CONNECTION TO HOST LOST", "Reconnecting automatically...", _joinCode);
         }
     }
 
@@ -1342,14 +1346,14 @@ public sealed class Game1 : Game
             _activeSaveSlot = null;
             _lastAutosaveAttemptedWave = restored.CurrentWave;
             _ui.SetSaveState(true, resumedFromCoOp
-                ? $"Retrying wave {restored.CurrentWave + 1} solo from the co-op autosave."
-                : $"Retrying wave {restored.CurrentWave + 1} from the autosave.");
+                ? "Co-op checkpoint continues solo."
+                : "");
             _state = GameState.Playing;
             PlatformServices.RuntimeStageSetter?.Invoke("gameplay");
         }
         catch (Exception exception)
         {
-            _ui.SetSaveState(SaveSlotsExistSafely(), $"Retry failed: {exception.GetBaseException().Message}");
+            _ui.SetSaveState(SaveSlotsExistSafely(), $"Retry failed: {exception.GetBaseException().Message}", isError: true);
             PrepareTerminalResultScreen();
         }
     }
@@ -1410,7 +1414,7 @@ public sealed class Game1 : Game
         SendAuthoritativeSnapshot("Host-authoritative co-op restart");
     }
 
-    private void OpenSaveSlots(bool writeMode, GameState returnState)
+    private void OpenSaveSlots(bool writeMode, GameState returnState, string? error = null)
     {
         _saveSlotWriteMode = writeMode;
         _saveSlotReturnState = returnState;
@@ -1419,12 +1423,12 @@ public sealed class Game1 : Game
             var slots = SaveGameStore.GetSlots();
             if (writeMode) slots = slots.Where(slot => slot.Slot != SaveSlotRepository.AutosaveSlot).ToArray();
             _ui.ConfigureSaveSlots(slots, writeMode, _activeSaveSlot);
-            _ui.SetSaveState(SaveSlotsExistSafely());
+            _ui.SetSaveState(SaveSlotsExistSafely(), error, isError: error is not null);
         }
         catch (Exception exception)
         {
             _ui.ConfigureSaveSlots(Array.Empty<SaveSlotInfo>(), writeMode, _activeSaveSlot);
-            _ui.SetSaveState(false, $"Save storage unavailable: {exception.GetBaseException().Message}");
+            _ui.SetSaveState(false, $"Save storage unavailable: {exception.GetBaseException().Message}", isError: true);
         }
         _state = GameState.SaveSlots;
     }
@@ -1592,7 +1596,7 @@ public sealed class Game1 : Game
         }
         catch (Exception exception)
         {
-            _ui.SetSaveState(SaveSlotsExistSafely(), $"Delete failed: {exception.GetBaseException().Message}");
+            _ui.SetSaveState(SaveSlotsExistSafely(), $"Delete failed: {exception.GetBaseException().Message}", isError: true);
         }
     }
 
@@ -1608,7 +1612,7 @@ public sealed class Game1 : Game
         }
         catch (Exception exception)
         {
-            _ui.SetSaveState(SaveSlotsExistSafely(), $"Duplicate failed: {exception.GetBaseException().Message}");
+            _ui.SetSaveState(SaveSlotsExistSafely(), $"Duplicate failed: {exception.GetBaseException().Message}", isError: true);
         }
     }
 
@@ -1626,20 +1630,20 @@ public sealed class Game1 : Game
                 : requestedSlot ?? _activeSaveSlot ?? SaveGameStore.FindFirstEmptySlot();
             if (slot is null)
             {
-                _ui.SetSaveState(true, "Save index capacity is exhausted; delete an old save before continuing.");
+                _ui.SetSaveState(true, "Save index capacity is exhausted; delete an old save before continuing.", isError: true);
                 return;
             }
             SaveGameStore.Save(_session, slot.Value);
             if (!automatic) _activeSaveSlot = slot;
             _lastAutosaveAttemptedWave = _session.CurrentWave;
             var label = automatic
-                ? $"Autosaved wave {_session.CurrentWave}."
+                ? ""
                 : $"Saved wave {_session.CurrentWave} to slot {slot}.";
             _ui.SetSaveState(true, label);
         }
         catch (Exception exception)
         {
-            _ui.SetSaveState(SaveSlotsExistSafely(), $"Save failed: {exception.GetBaseException().Message}");
+            _ui.SetSaveState(SaveSlotsExistSafely(), $"Save failed: {exception.GetBaseException().Message}", isError: true);
         }
     }
 
@@ -1674,8 +1678,7 @@ public sealed class Game1 : Game
         }
         catch (Exception exception)
         {
-            _ui.SetSaveState(SaveSlotsExistSafely(), $"Load failed: {exception.GetBaseException().Message}");
-            OpenSaveSlots(_saveSlotWriteMode, _saveSlotReturnState);
+            OpenSaveSlots(_saveSlotWriteMode, _saveSlotReturnState, $"Load failed: {exception.GetBaseException().Message}");
             return false;
         }
     }
@@ -1854,7 +1857,7 @@ public sealed class Game1 : Game
         var placementTowerId = _session.PlacementTowerId ?? "";
         var tacticalPlacement = _session.TacticalPlacement;
         var hasPlacementPreview = (placementTowerId.Length > 0 || tacticalPlacement != TacticalPlacementKind.None) &&
-                                  _session.HasPlacementPreview &&
+                                  _session.HasPlacementPreview && _session.PlacementFailure == PlacementFailure.None &&
                                   !_session.IsCoOpPaused;
         if (!_coOpCursor.TryCaptureLocal(input.MousePosition, input.IsMouseOverLogicalCanvas,
                 _session.SelectedTower?.Id ?? 0, placementTowerId, tacticalPlacement, hasPlacementPreview,

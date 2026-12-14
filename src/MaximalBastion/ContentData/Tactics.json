@@ -27,7 +27,7 @@
   },
   "generator": {
     "id": "charge_forge",
-    "displayName": "Charge Forge",
+    "displayName": "Plate Forge",
     "purchaseCost": 300,
     "visual": { "shape": "hexagon", "primary": "#2AC275", "accent": "#E8B637", "radius": 22, "marks": 3, "ring": true },
     "levels": [

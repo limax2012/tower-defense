@@ -9,7 +9,7 @@ Maximal Bastion is an industrial cyberpunk tower-defense game built with C# and 
 - Standard, Signal Gauntlet, Core Six, and Entrenched modes, plus a solo Sandbox Lab.
 - Ten towers. Every tower has two tier-two doctrines, two compatible tier-three roles, a unique Protocol, and an Apex promotion with independent automatic Protocol activation.
 - Seven general targeting modes: First, Last, Strongest, Weakest, Nearest, Fastest, and Armored. Signal Gauntlet adds Support targeting for its signal enemies, and Sandbox exposes it for signal testing.
-- Pulse Plates, a three-level Charge Forge, Surge Nodes, automatic Protocol activation, and configurable wave auto-start.
+- Pulse Plates, a three-level Plate Forge, Surge Nodes, automatic Protocol activation, and configurable wave auto-start.
 - One rolling autosave, expandable manual save slots, save duplication/deletion, recovery generations, run history, final-layout inspection, medals, achievements, and career records.
 - Contextual Tower Intel with complete live statistics, upgrade comparisons, Protocol controls, and lifetime contributions.
 - Soft colored fog summarizes Burn, Slow, Armor Break, and Expose, with exact values available by hovering or selecting an enemy. Stun has fine branching blue discharges, brief contact sparks, and a restrained chassis shudder over planted feet or tracks. Reduced Effects keeps steady electrical contacts without vibration. Support carriers show their application radius; recipients do not receive redundant buff auras. Health bars remain visible from entry, shields retain a quiet shell and capacity meter, and family-specific grounded movement reinforces enemy scale.
@@ -132,9 +132,9 @@ Tower statistics do not change with difficulty, wave number, map, or elapsed tim
 ### Modes
 
 - **Standard** enables the complete roster and every tactical system.
-- **Signal Gauntlet** introduces Accelerator, Restorer, Bulwark, Jammer, and Disruptor signal enemies from the early campaign onward without bonus opening credits. Accelerators raise formation speed by 20%; Restorers repair 10% maximum health every 5 seconds; Bulwarks grant 10% maximum-health shielding every 5 seconds up to a 20% reserve; Jammers suppress every combat tower in their pulse radius; and Disruptors pause one high-investment tower in reach every 5 seconds. The Support targeting mode prioritizes signal enemies and otherwise selects the strongest available target.
+- **Signal Gauntlet** introduces Accelerator, Restorer, Bulwark, Suppressor, and Disruptor signal enemies from the early campaign onward without bonus opening credits. Accelerators raise formation speed by 20%; Restorers repair 10% maximum health every 5 seconds; Bulwarks grant 10% maximum-health shielding every 5 seconds up to a 20% reserve; Suppressors suppress every combat tower in their pulse radius; and Disruptors pause one high-investment tower in reach every 5 seconds. The Support targeting mode prioritizes signal enemies and otherwise selects the strongest available target.
 - **Core Six** restricts the roster to Needle Turret, Frost Spire, Shard Fan, Ember Coil, Breaker Cannon, and Signal Beacon with the standard opening economy.
-- **Entrenched** disables Pulse Plates, Charge Forge, manual and armed Protocol controls, and selling without compensating credits. Apex towers retain their permanent self-activating Protocol system.
+- **Entrenched** disables Pulse Plates, Plate Forge, manual and armed Protocol controls, and selling without compensating credits. Apex towers retain their permanent self-activating Protocol system.
 - **Sandbox Lab** provides unlimited resources and lives for controlled tower, upgrade, Protocol, status, enemy-rank, selectable signal-role, and campaign-wave experiments. Pulse Plates deploy freely from the Plates control or `Q`, with normal placement and field limits; Reset Test clears them. Wave signals are off by default and can be toggled before a replay; when enabled, waves use the same signal assignments as Signal Gauntlet. Standard and Elite ranks are available for every enemy family; Boss is available only for Regenerator. Sandbox sessions do not create competitive saves or run-history records.
 
 ## Towers and tactical systems
@@ -156,15 +156,15 @@ Each tower family progresses from compact T1 hardware to larger T2, specialized 
 
 Pulse Plates begin with one stored charge, support up to 16 deployed plates, and carry two pulses. A direct active-wave purchase starts at 60 credits and rises by 15 for each additional direct purchase during that wave; the price resets on the next wave. Plates deal fixed area damage, stun and slow their blast, and use bounded knockback with reduced displacement against elites and bosses.
 
-The Charge Forge costs 300 credits and creates stored Plates only while a wave is active. Its three levels improve production from 34 to 26 to 20 seconds, raise storage from 3 to 4 to 5, and add plate-damage bonuses at the later levels.
+The Plate Forge costs 300 credits and creates stored Plates only while a wave is active. Its three levels improve production from 34 to 26 to 20 seconds, raise storage from 3 to 4 to 5, and add plate-damage bonuses at the later levels.
 
 ## Controls
 
-- Left click selects, places, or activates a control. Right click cancels placement.
+- Left click selects, places, or activates a control. Right-click or press `Escape` to cancel placement.
 - Click an enemy to keep its family, rank, signal, live defenses, and active conditions open in Intel as it moves. Gold corner brackets identify the selected enemy. Right click or `Escape` clears it; clicking another enemy or structure changes the selection, and clicking empty battlefield clears it. Hover inspection is available when no enemy is selected. Placement previews retain priority.
 - `1`-`0` prepares the corresponding tower.
-- `Q` prepares a stored Pulse Plate or buys one during an active wave. Sandbox allows free deployment at any time.
-- `G` prepares or selects the Charge Forge.
+- `Q` prepares a Pulse Plate. Placing it uses a stored plate or buys one during an active wave. Sandbox allows free deployment at any time.
+- `G` prepares or selects the Plate Forge.
 - `E` activates or resets the selected tower's Protocol.
 - `A` arms or disarms automatic Protocol use for the selected tower. With no tower selected, it selects the armed tower. The Protocol row stays visible and shows the shared manual cooldown.
 - `U` and `I` choose the upper/first and lower/second upgrade paths.
@@ -179,7 +179,7 @@ The Charge Forge costs 300 credits and creates stored Plates only while a wave i
 
 Settings can hide hotkey badges without disabling any keyboard shortcuts. Sandbox adds compact hotkeys for enemy selection, group/rank/health selection, spawning, test reset, tower clearing, campaign-wave selection, and the `L` wave-signal toggle; the active controls are shown in its interface.
 
-Placement remains continuous rather than grid-based. Tower, Forge, and Plate previews snap to the nearest legal point inside a small assistance radius, display the resolved position and range, and do not alter co-op state until placement is confirmed.
+Towers and the Plate Forge snap to a legal build spot within 12 logical pixels. Pulse Plates snap to an available spot on the road. The preview and tooltip move together to the spot where a click will place the defense. The footprint is green when placement is available and red when blocked. The tooltip also shows any tower node bonuses.
 
 ## Saves and records
 
@@ -193,7 +193,9 @@ Persistent data lives under `%LocalAppData%\MaximalBastion`:
 - `settings.json` stores display, audio, effects, hotkey-badge, and auto-start preferences.
 - `Logs\latest-crash.log` stores the latest unexpected top-level failure.
 
-Save and settings writes are atomic and retain one bounded `.bak` recovery generation. Saves can be duplicated into a manual slot, including the autosave, and deleted with confirmation. A co-op checkpoint can be reopened as a host or continued alone; the original tower placer remains recorded but does not restrict control.
+Save and settings writes are atomic and retain one bounded `.bak` recovery generation. Saves can be duplicated into a manual slot, including the autosave, and deleted with confirmation.
+
+In the desktop Load menu, click a save to select it or double-click to load it. Double-clicking a co-op save continues it solo. Choose **Host Co-op** to reopen it for two players. The game records who placed each tower, and both players can control it.
 
 Run History records campaign, Endless, victory, and defeat outcomes under one persistent run identity. Continuing beyond wave 30 updates that run instead of creating a second campaign record. Records include tower contributions, economy, tactical-system use, the complete enemy field remaining at defeat, medals, achievements, and a path-cleared final layout whose towers can be inspected. The current career contains 28 run medals and 56 broader achievements, plus best-result records by profile.
 

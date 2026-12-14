@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maximal_bastion_mobile/engine/engine_bridge.dart';
@@ -45,21 +47,27 @@ void main() {
                 'rank': 'Standard',
                 'count': 3,
                 'spawnInterval': 1,
-                'breach': {'livesLost': 1, 'summary': 'BREACH: LOSE 1 LIFE'},
+                'breach': {'livesLost': 1, 'summary': 'BREACH PENALTY: 1 LIFE'},
               },
               {
                 'enemyId': 'aegis',
                 'rank': 'Elite',
                 'count': 2,
                 'spawnInterval': 1,
-                'breach': {'livesLost': 4, 'summary': 'BREACH: LOSE 4 LIVES'},
+                'breach': {
+                  'livesLost': 4,
+                  'summary': 'BREACH PENALTY: 4 LIVES',
+                },
               },
               {
                 'enemyId': 'regenerator',
                 'rank': 'Boss',
                 'count': 1,
                 'spawnInterval': 1,
-                'breach': {'livesLost': 10, 'summary': 'BREACH: LOSE 10 LIVES'},
+                'breach': {
+                  'livesLost': 10,
+                  'summary': 'BREACH PENALTY: 10 LIVES',
+                },
               },
             ],
           },
@@ -69,16 +77,28 @@ void main() {
       );
       await tester.tap(find.text('Wave 0/30'));
       await tester.pumpAndSettle();
+      expect(find.textContaining('enemies remaining'), findsNothing);
+      expect(find.text('Boss'), findsOneWidget);
+      expect(find.textContaining('spawn interval'), findsNWidgets(2));
       for (final label in [
-        'BREACH: LOSE 1 LIFE',
-        'BREACH: LOSE 4 LIVES',
-        'BREACH: LOSE 10 LIVES',
+        'BREACH PENALTY: 1 LIFE',
+        'BREACH PENALTY: 4 LIVES',
+        'BREACH PENALTY: 10 LIVES',
       ]) {
         expect(find.text(label), findsOneWidget);
         await tester.ensureVisible(find.text(label));
         await tester.pump();
         expect(tester.takeException(), isNull);
       }
+      bridge.receive(
+        jsonEncode({
+          'type': 'state',
+          'protocol': 1,
+          'state': {...bridge.state, 'waveActive': true, 'enemiesRemaining': 3},
+        }),
+      );
+      await tester.pump();
+      expect(find.text('3 enemies remaining'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       bridge.dispose();
     });

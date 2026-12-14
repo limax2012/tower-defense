@@ -26,7 +26,7 @@ public sealed partial class VisualVerificationGame
         ApplyReviewStatus(stacked, "STACKED");
         var samples = new List<StatusReviewEnemy> { shielded, weakened, depleted, stacked };
         foreach (var role in Enum.GetValues<EnemySignalRole>().Where(role => role != EnemySignalRole.None))
-            samples.Add(AegisSample(content, role.ToString().ToUpperInvariant(), role));
+            samples.Add(AegisSample(content, EnemySignalRoleNames.DisplayName(role).ToUpperInvariant(), role));
         samples.Add(AegisSample(content, "ELITE", rank: "Elite"));
         samples.Add(AegisSample(content, "BOSS", rank: "Boss"));
         var expired = AegisSample(content, "WEAKEN EXPIRED");

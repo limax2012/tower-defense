@@ -68,13 +68,13 @@ internal static class SlowStatusTests
         enemy.ApplyStatus(Slow(2, .3f, 4));
         Check.Nearly(1 - EnemyInstance.MaximumSlowFraction, enemy.SpeedMultiplier,
             "the shared raw slow respects the movement cap");
-        Check.Equal($"SPEED -{EnemyInstance.MaximumSlowFraction:P0} / {4f:0.0}s",
+        Check.Equal($"-{EnemyInstance.MaximumSlowFraction:P0} SPEED · {4f:0.0}s",
             EnemyConditionPresentation.Detail(enemy, EnemyCondition.Slow),
             "the inspector shows effective slow strength and the refreshed shared duration");
         enemy.StatusEffects.Update(1);
         Check.Nearly(1 - EnemyInstance.MaximumSlowFraction, enemy.SpeedMultiplier,
             "a weaker refresh sustains the capped movement reduction beyond the original duration");
-        Check.Equal($"SPEED -{EnemyInstance.MaximumSlowFraction:P0} / {3f:0.0}s",
+        Check.Equal($"-{EnemyInstance.MaximumSlowFraction:P0} SPEED · {3f:0.0}s",
             EnemyConditionPresentation.Detail(enemy, EnemyCondition.Slow), "the inspector follows the shared countdown");
         enemy.StatusEffects.Update(3);
         Check.Nearly(1, enemy.SpeedMultiplier, "movement returns to normal when the shared slow expires");

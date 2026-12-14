@@ -6,6 +6,8 @@ namespace MaximalBastion.Rendering;
 /// <summary>Shared mechanical silhouettes and infrastructure for the field and tactical displays.</summary>
 public static partial class NightGridArt
 {
+    internal const float TacticalMountScale = 1.05f;
+
     public static Color TowerAccent(string id) => id switch
     {
         "needle_turret" => ColorPalette.NeedleShot,
@@ -45,7 +47,7 @@ public static partial class NightGridArt
 
         const int mountSides = 6;
         const float mountRotation = MathHelper.PiOver2;
-        var mountRadius = r * 1.05f;
+        var mountRadius = r * TacticalMountScale;
         if (groundEffects)
         {
             var shadowCenter = center + new Vector2(Math.Clamp(r * .09f, .75f, 3), Math.Clamp(r * .15f, 1.25f, 5));

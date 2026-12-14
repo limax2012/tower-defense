@@ -13,6 +13,12 @@ public enum EnemySignalRole
     Disruptor
 }
 
+public static class EnemySignalRoleNames
+{
+    public static string DisplayName(EnemySignalRole role) =>
+        role == EnemySignalRole.Jammer ? "Suppressor" : role.ToString();
+}
+
 public static class EnemySignalSchedule
 {
     public static EnemySignalRole Resolve(WaveDefinition wave, int groupIndex, int spawnedInGroup,

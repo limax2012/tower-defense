@@ -15,8 +15,13 @@ public enum TowerStatDirection
 public readonly record struct TowerStatDisplay(
     string Label,
     string Value,
-    TowerStatDirection Direction,
-    string? PreviousValue = null);
+    TowerStatDirection Direction = TowerStatDirection.Unchanged,
+    string? PreviousValue = null)
+{
+    public static TowerStatDisplay Compare(string label, string current, string next, bool improves) =>
+        current == next ? new(label, current) :
+        new(label, next, improves ? TowerStatDirection.Increase : TowerStatDirection.Decrease, current);
+}
 
 public static class TowerInfo
 {
@@ -48,7 +53,8 @@ public static class TowerInfo
             ? stat.Value
             : $"{stat.PreviousValue} -> {stat.Value}";
 
-    public static string ComparisonStatLabelText(TowerStatDisplay stat) => stat.Label;
+    public static string ComparisonStatLabelText(TowerStatDisplay stat) =>
+        stat.Label == "SPEED" ? "PROJ SPEED" : stat.Label;
 
     public static IReadOnlyList<TowerStatDisplay> ComparisonStats(
         TowerDefinition definition,
@@ -61,7 +67,9 @@ public static class TowerInfo
         float signalRateMultiplier = 1f)
     {
         var authored = definition.Levels.Concat(definition.Specializations.Select(choice => choice.Level)).ToArray();
+        var starting = definition.Levels.FirstOrDefault() ?? current;
         var result = new List<TowerStatDisplay>();
+        var zeroStats = new List<TowerStatDisplay>();
         var shown = preview ?? current;
         var protocolDamage = activeProtocol?.DamageBonus ?? 0;
         var protocolRate = activeProtocol?.AttackSpeedBonus ?? 0;
@@ -75,15 +83,15 @@ public static class TowerInfo
         {
             var protocolAuraRate = activeProtocol?.AuraAttackSpeedBonus ?? 0;
             var protocolAuraRange = activeProtocol?.AuraRangeBonus ?? 0;
-            Add("FIELD", current.AuraRange * (1 + protocolAuraRange), shown.AuraRange * (1 + protocolAuraRange), "0");
-            Add("RATE BONUS", current.AuraAttackSpeedBonus + protocolAuraRate, shown.AuraAttackSpeedBonus + protocolAuraRate, "P0");
-            Add("RANGE BONUS", current.AuraRangeBonus + protocolAuraRange, shown.AuraRangeBonus + protocolAuraRange, "P0");
-            return result;
+            Add("FIELD", starting.AuraRange, current.AuraRange * (1 + protocolAuraRange), shown.AuraRange * (1 + protocolAuraRange), "0");
+            Add("RATE BONUS", starting.AuraAttackSpeedBonus, current.AuraAttackSpeedBonus + protocolAuraRate, shown.AuraAttackSpeedBonus + protocolAuraRate, "P0");
+            Add("RANGE BONUS", starting.AuraRangeBonus, current.AuraRangeBonus + protocolAuraRange, shown.AuraRangeBonus + protocolAuraRange, "P0");
+            return OrderedStats();
         }
 
-        Add("DAMAGE", current.Damage * damageMultiplier, shown.Damage * damageMultiplier, "0.#");
-        Add("RATE", current.AttacksPerSecond * rateMultiplier, shown.AttacksPerSecond * rateMultiplier, "0.##", "/s");
-        Add("RANGE", current.Range * rangeMultiplier, shown.Range * rangeMultiplier, "0");
+        Add("DAMAGE", starting.Damage, current.Damage * damageMultiplier, shown.Damage * damageMultiplier, "0.#");
+        Add("RATE", starting.AttacksPerSecond, current.AttacksPerSecond * rateMultiplier, shown.AttacksPerSecond * rateMultiplier, "0.##", "/s");
+        Add("RANGE", starting.Range, current.Range * rangeMultiplier, shown.Range * rangeMultiplier, "0");
         AddPotential("SPEED", level => level.ProjectileSpeed, current.ProjectileSpeed, shown.ProjectileSpeed, "0");
         AddPotential("SHOTS", level => level.PelletCount > 1 ? level.PelletCount : 0, current.PelletCount > 1 ? current.PelletCount : 0, shown.PelletCount > 1 ? shown.PelletCount : 0, "0");
         AddPotential("SPREAD", level => level.PelletSpreadDegrees, current.PelletSpreadDegrees, shown.PelletSpreadDegrees, "0.#", "deg");
@@ -102,7 +110,8 @@ public static class TowerInfo
         AddPotential("BREAK", level => level.ArmorReduction, current.ArmorReduction, shown.ArmorReduction, "0.#");
         AddPotential("BREAK TIME", level => level.ArmorReductionDuration, current.ArmorReductionDuration, shown.ArmorReductionDuration, "0.#", "s");
         AddPotential("HEAVY", level => level.PriorityDamageMultiplier > 1 ? level.PriorityDamageMultiplier : 0,
-            current.PriorityDamageMultiplier, shown.PriorityDamageMultiplier, "0.##", "x", prefixSuffix: true);
+            current.PriorityDamageMultiplier, shown.PriorityDamageMultiplier, "0.##", "x", prefixSuffix: true,
+            startingValue: starting.PriorityDamageMultiplier);
         AddPotential("ARCS", level => level.ChainCount, current.ChainCount, shown.ChainCount, "0");
         AddPotential("ARC DAMAGE", level => level.ChainDamage, current.ChainDamage, shown.ChainDamage, "0.#");
         AddPotential("ARC RANGE", level => level.ChainRange, current.ChainRange, shown.ChainRange, "0");
@@ -116,35 +125,36 @@ public static class TowerInfo
             // enough to use the same before -> after syntax as numeric stats.
             var before = current.IgnoreShield ? "PASS" : "BLOCK";
             var after = shown.IgnoreShield ? "PASS" : "BLOCK";
-            var direction = preview is null || after == before
-                ? TowerStatDirection.Unchanged
-                : shown.IgnoreShield ? TowerStatDirection.Increase : TowerStatDirection.Decrease;
-            result.Add(new TowerStatDisplay("SHIELDS", after, direction,
-                direction == TowerStatDirection.Unchanged ? null : before));
+            var destination = starting.IgnoreShield ? result : zeroStats;
+            destination.Add(TowerStatDisplay.Compare("SHIELDS", before, after, shown.IgnoreShield));
         }
-        return result;
+        return OrderedStats();
+
+        IReadOnlyList<TowerStatDisplay> OrderedStats()
+        {
+            result.AddRange(zeroStats);
+            return result;
+        }
 
         void AddPotential(string label, Func<TowerLevelDefinition, float> potential, float before, float after,
-            string format, string suffix = "", bool prefixSuffix = false)
+            string format, string suffix = "", bool prefixSuffix = false, float? startingValue = null)
         {
             if (authored.All(level => MathF.Abs(potential(level)) < 0.001f)) return;
-            Add(label, before, after, format, suffix, prefixSuffix);
+            Add(label, startingValue ?? potential(starting), before, after, format, suffix, prefixSuffix);
         }
 
-        void Add(string label, float before, float after, string format, string suffix = "", bool prefixSuffix = false)
+        void Add(string label, float startingValue, float before, float after, string format, string suffix = "", bool prefixSuffix = false)
         {
             var formattedBefore = before.ToString(format);
             var formattedAfter = after.ToString(format);
             var beforeText = prefixSuffix ? suffix + formattedBefore : formattedBefore + suffix;
             var afterText = prefixSuffix ? suffix + formattedAfter : formattedAfter + suffix;
-            // A direction color must always correspond to a visible value
-            // change. Tiny authored multiplier differences that round to the
-            // same displayed value remain neutral instead of implying a gain.
-            var direction = preview is null || beforeText == afterText
-                ? TowerStatDirection.Unchanged
-                : after > before ? TowerStatDirection.Increase : TowerStatDirection.Decrease;
-            result.Add(new TowerStatDisplay(label, afterText, direction,
-                direction == TowerStatDirection.Unchanged ? null : beforeText));
+            var formattedZero = 0f.ToString(format);
+            // Each tower's starting stats define permanent groups; upgrades,
+            // previews, and temporary modifiers only change the displayed values.
+            var nonZero = startingValue.ToString(format) != formattedZero;
+            var destination = nonZero ? result : zeroStats;
+            destination.Add(TowerStatDisplay.Compare(label, beforeText, afterText, after > before));
         }
     }
 
@@ -174,7 +184,7 @@ public static class TowerInfo
         if (protocol.RangeBonus > 0) bonuses.Add($"RANGE +{protocol.RangeBonus:P0}");
         if (protocol.ArmorPierceBonus > 0) bonuses.Add($"PIERCE +{protocol.ArmorPierceBonus:0.#}");
         if (protocol.AuraAttackSpeedBonus > 0) bonuses.Add($"AURA RATE +{protocol.AuraAttackSpeedBonus:P0}");
-        if (protocol.AuraRangeBonus > 0) bonuses.Add($"AURA/TOWER RANGE +{protocol.AuraRangeBonus:P0}");
+        if (protocol.AuraRangeBonus > 0) bonuses.Add($"AURA · TOWER RANGE +{protocol.AuraRangeBonus:P0}");
         if (protocol.BurstRadius > 0 && (protocol.BurstDamage > 0 || !string.IsNullOrWhiteSpace(protocol.BurstStatus)))
             bonuses.Add($"AREA {protocol.BurstRadius:0}");
         if (protocol.BurstDamage > 0) bonuses.Add($"PULSE {protocol.BurstDamage:0.#}");
@@ -188,7 +198,7 @@ public static class TowerInfo
 
         var effects = new List<string>();
         effects.Add(protocol.BurstDamage > 0
-            ? $"PULSE {protocol.BurstDamage:0.#} / AREA {protocol.BurstRadius:0}"
+            ? $"PULSE {protocol.BurstDamage:0.#} · AREA {protocol.BurstRadius:0}"
             : $"AREA {protocol.BurstRadius:0}");
         if (!string.IsNullOrWhiteSpace(protocol.BurstStatus)) effects.Add(ProtocolStatusBonus(protocol));
         if (protocol.AttackSpeedBonus > 0) effects.Add($"RATE +{protocol.AttackSpeedBonus:P0}");
@@ -209,18 +219,18 @@ public static class TowerInfo
         $"PROTOCOL  {protocol.DisplayName.ToUpperInvariant()}  |  ACTIVE {protocol.DurationSeconds:0.#}s  |  CD {protocol.CooldownSeconds:0.#}s";
 
     public static string ProtocolAutoTriggerSummary(TowerProtocolDefinition protocol) =>
-        $"AUTO TRIGGER: {ProtocolAutoTriggerCondition(protocol)}, OR ANY ENGAGED ELITE / BOSS";
+        $"AUTO TRIGGER: {ProtocolAutoTriggerCondition(protocol)}, OR ANY ENGAGED ELITE · BOSS";
 
     public static string ProtocolAutoTriggerCompact(TowerProtocolDefinition protocol) =>
         ProtocolAutoTriggerModes.Normalize(protocol.AutoTriggerMode) switch
         {
-            ProtocolAutoTriggerModes.ProtocolArea => $"{protocol.AutoTriggerCount}+ AREA / ELITE",
-            ProtocolAutoTriggerModes.PriorityTargets => $"{protocol.AutoTriggerCount}+ ARMOR / ELITE",
-            ProtocolAutoTriggerModes.DenseCluster => $"{protocol.AutoTriggerCount}+ CLUSTER / ELITE",
+            ProtocolAutoTriggerModes.ProtocolArea => $"{protocol.AutoTriggerCount}+ AREA · ELITE",
+            ProtocolAutoTriggerModes.PriorityTargets => $"{protocol.AutoTriggerCount}+ ARMOR · ELITE",
+            ProtocolAutoTriggerModes.DenseCluster => $"{protocol.AutoTriggerCount}+ CLUSTER · ELITE",
             ProtocolAutoTriggerModes.EngagedRecipients when protocol.AutoTriggerTargetCount > 0 =>
-                $"{protocol.AutoTriggerCount}+ ALLIES / {protocol.AutoTriggerTargetCount}+ ON ONE / ELITE",
-            ProtocolAutoTriggerModes.EngagedRecipients => $"{protocol.AutoTriggerCount}+ ALLIES / ELITE",
-            _ => $"{protocol.AutoTriggerCount}+ RANGE / ELITE"
+                $"{protocol.AutoTriggerCount}+ ALLIES · {protocol.AutoTriggerTargetCount}+ ON ONE · ELITE",
+            ProtocolAutoTriggerModes.EngagedRecipients => $"{protocol.AutoTriggerCount}+ ALLIES · ELITE",
+            _ => $"{protocol.AutoTriggerCount}+ RANGE · ELITE"
         };
 
     public static string ProtocolAutoTriggerBadge(TowerProtocolDefinition protocol) =>
@@ -248,13 +258,15 @@ public static class TowerInfo
     private static string ProtocolStatusBonus(TowerProtocolDefinition protocol) =>
         protocol.BurstStatus.ToLowerInvariant() switch
         {
-            "slow" => $"SLOW {EnemyInstance.EffectiveSlowFraction(protocol.BurstStatusMagnitude):P0}/{protocol.BurstStatusDuration:0.##}s",
-            "burn" => $"BURN {protocol.BurstStatusMagnitude:0.#}/s/{protocol.BurstStatusDuration:0.##}s",
-            "exposed" => $"EXPOSE +{protocol.BurstStatusMagnitude:P0}/{protocol.BurstStatusDuration:0.##}s",
-            "armorbreak" => $"BREAK {protocol.BurstStatusMagnitude:0.#}/{protocol.BurstStatusDuration:0.##}s",
+            "slow" => $"SLOW {EnemyInstance.EffectiveSlowFraction(protocol.BurstStatusMagnitude):P0} · {protocol.BurstStatusDuration:0.##}s",
+            "burn" => $"BURN {protocol.BurstStatusMagnitude:0.#}/s · {protocol.BurstStatusDuration:0.##}s",
+            "exposed" => $"EXPOSE +{protocol.BurstStatusMagnitude:P0} · {protocol.BurstStatusDuration:0.##}s",
+            "armorbreak" => $"BREAK {protocol.BurstStatusMagnitude:0.#} · {protocol.BurstStatusDuration:0.##}s",
             "stun" => $"STUN {protocol.BurstStatusDuration:0.##}s",
             _ => protocol.BurstStatus.ToUpperInvariant()
         };
+
+    public static string PriceAndRole(TowerDefinition definition) => $"{definition.PurchaseCost} credits · {ShortRole(definition)}";
 
     public static string ShortRole(TowerDefinition definition) => definition.Behavior.ToLowerInvariant() switch
     {
@@ -277,7 +289,7 @@ public static class TowerInfo
         {
             "single_projectile" => DirectProjectileSummary(level),
             "pellet_burst" => $"{level.PelletCount} projectiles; spread {level.PelletSpreadDegrees:0.#}deg; pierce {level.ArmorPierce:0.#}",
-            "slow_projectile" => $"Area {level.SplashRadius:0}; slow {EnemyInstance.EffectiveSlowFraction(level.SlowPercent):P0}/{level.SlowDuration:0.#}s",
+            "slow_projectile" => $"Area {level.SplashRadius:0}; slow {EnemyInstance.EffectiveSlowFraction(level.SlowPercent):P0} · {level.SlowDuration:0.#}s",
             "burn_projectile" => level.SplashRadius > 0
                 ? $"Burn {level.BurnDamagePerSecond:0.#}/s for {level.BurnDuration:0.#}s; area {level.SplashRadius:0}; armor -2"
                 : $"Burn {level.BurnDamagePerSecond:0.#}/s for {level.BurnDuration:0.#}s; armor -2",
@@ -394,10 +406,10 @@ public static class TowerInfo
         if (current.HomingSplash != next.HomingSplash)
             impactChanges.Add(next.HomingSplash ? "HOMING" : "FIXED IMPACT");
         if (impactChanges.Count > 0)
-            changes["IMPACT"] = string.Join(" / ", impactChanges);
+            changes["IMPACT"] = string.Join(" · ", impactChanges);
         if (Changed(current.RicochetDamageMultiplier, next.RicochetDamageMultiplier) ||
             Changed(current.RicochetRange, next.RicochetRange))
-            changes["RICOCHET"] = $"RICOCHET {current.RicochetDamageMultiplier:P0}>{next.RicochetDamageMultiplier:P0} / REACH {current.RicochetRange:0}>{next.RicochetRange:0}";
+            changes["RICOCHET"] = $"RICOCHET {current.RicochetDamageMultiplier:P0}>{next.RicochetDamageMultiplier:P0} · REACH {current.RicochetRange:0}>{next.RicochetRange:0}";
         var currentSlow = EnemyInstance.EffectiveSlowFraction(current.SlowPercent);
         var nextSlow = EnemyInstance.EffectiveSlowFraction(next.SlowPercent);
         if (Changed(currentSlow, nextSlow) || Changed(current.SlowDuration, next.SlowDuration))

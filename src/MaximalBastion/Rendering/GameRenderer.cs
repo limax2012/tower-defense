@@ -129,58 +129,55 @@ public sealed class GameRenderer
         else if (session.SelectedTower is null && session.HoveredTower is { IsSupport: false } hovered)
             p.Ring(batch, hovered.Position, DisplayRange(session, hovered), ColorPalette.Cyan * .38f, 1);
 
-        var placementOnMap = session.PlacementPosition.X >= 0 && session.PlacementPosition.X < GameConstants.MapWidth &&
-                             session.PlacementPosition.Y >= GameConstants.TopBarHeight && session.PlacementPosition.Y < GameConstants.LogicalHeight;
-        if (placementOnMap && session.HasPlacementPreview && session.PlacementTowerId is { } towerId &&
-            session.Content.Towers.TryGetValue(towerId, out var definition))
-        {
-            var position = session.PlacementPreviewPosition;
-            var placementRange = definition.Behavior.Equals("aura", StringComparison.OrdinalIgnoreCase)
-                ? definition.Levels[0].AuraRange
-                : definition.Levels[0].Range;
-            p.Ring(batch, position, placementRange,
-                (definition.Behavior.Equals("aura", StringComparison.OrdinalIgnoreCase) ? ColorPalette.BeaconEnergy : ColorPalette.Cyan) * .48f, 1);
-            BattlefieldInteractionArt.DrawFootprint(batch, p, position, definition.Visual.Radius,
-                definition.Id, 1, false,
-                session.PlacementFailure == PlacementFailure.None ? ColorPalette.PlacementValid : ColorPalette.PlacementInvalid,
-                1, true, !ReducedEffects);
-            NightGridArt.Tower(batch, p, position, definition.Visual.Radius, definition.Id, opacity: .5f, lights: !ReducedEffects);
-        }
+        if (!GameSession.IsInteractiveBattlefieldPosition(session.PlacementPosition) ||
+            session.PlacementTowerId is not { } towerId || session.ValidPlacementPosition is not { } position) return;
 
-        if (!placementOnMap || session.TacticalPlacement == TacticalPlacementKind.None) return;
-        if (session.TacticalPlacement == TacticalPlacementKind.PulsePlate)
-        {
-            if (!session.HasPlacementPreview) return;
-            var tactical = session.Content.Tactics.EmergencyDefense;
-            var position = session.PlacementPreviewPosition;
-            BattlefieldInteractionArt.DrawFootprint(batch, p, position, tactical.Visual.Radius,
-                tactical.Id, 1, false,
-                session.PlacementFailure == PlacementFailure.None ? ColorPalette.PlacementValid : ColorPalette.PlacementInvalid,
-                .8f, true, !ReducedEffects);
-            NightGridArt.Tower(batch, p, position, tactical.Visual.Radius, tactical.Id, tactical.Charges, opacity: .5f, lights: !ReducedEffects);
-        }
-        else if (session.TacticalPlacement == TacticalPlacementKind.ChargeForge)
-        {
-            if (!session.HasPlacementPreview) return;
-            var generator = session.Content.Tactics.Generator;
-            BattlefieldInteractionArt.DrawFootprint(batch, p, session.PlacementPreviewPosition, generator.Visual.Radius,
-                generator.Id, 1, false,
-                session.PlacementFailure == PlacementFailure.None ? ColorPalette.PlacementValid : ColorPalette.PlacementInvalid,
-                .8f, true, !ReducedEffects);
-            NightGridArt.Tower(batch, p, session.PlacementPreviewPosition, generator.Visual.Radius, generator.Id, opacity: .5f, lights: !ReducedEffects);
-        }
+        var definition = session.Content.Towers[towerId];
+        var aura = definition.Behavior.Equals("aura", StringComparison.OrdinalIgnoreCase);
+        var level = definition.Levels[0];
+        var placementRange = aura ? level.AuraRange : level.Range * (1f + session.Map.GetPowerBuff(position).RangeBonus);
+        p.Ring(batch, position, placementRange,
+            (aura ? ColorPalette.BeaconEnergy : ColorPalette.Cyan) * .48f, 1);
     }
 
     private static float DisplayRange(MaximalBastion.GameSession session, TowerInstance tower) =>
         tower.IsSupport ? session.GetEffectiveAuraRange(tower) : session.GetEffectiveRange(tower);
 
-    private static void DrawPlacementIndicators(SpriteBatch batch, PrimitiveRenderer p,
+    private static (string Id, TowerVisualData Visual, int Level)? HeldHardware(GameSession session)
+    {
+        if (session.PlacementTowerId is { } towerId)
+        {
+            var tower = session.Content.Towers[towerId];
+            return (tower.Id, tower.Visual, 1);
+        }
+        var tactics = session.Content.Tactics;
+        return session.TacticalPlacement switch
+        {
+            TacticalPlacementKind.PulsePlate => (tactics.EmergencyDefense.Id, tactics.EmergencyDefense.Visual, tactics.EmergencyDefense.Charges),
+            TacticalPlacementKind.ChargeForge => (tactics.Generator.Id, tactics.Generator.Visual, 1),
+            _ => null
+        };
+    }
+
+    internal static void DrawHeldPlacement(SpriteBatch batch, PrimitiveRenderer p, GameSession session,
+        Vector2 position, bool canPlace, bool reducedEffects)
+    {
+        if (HeldHardware(session) is not { } hardware) return;
+        BattlefieldInteractionArt.DrawPlacementFootprint(batch, p, position, hardware.Visual.Radius, hardware.Id,
+            canPlace, 1f, !reducedEffects);
+        NightGridArt.Tower(batch, p, position, hardware.Visual.Radius, hardware.Id, hardware.Level,
+            opacity: .55f, lights: !reducedEffects, groundEffects: false);
+    }
+
+    private void DrawPlacementIndicators(SpriteBatch batch, PrimitiveRenderer p,
         MaximalBastion.GameSession session)
     {
-        if (!session.HasPlacementPreview || session.PlacementTowerId is null) return;
-
-        var position = session.PlacementPreviewPosition;
-        DrawPowerNodePlacementIndicator(batch, p, position, session.Map.GetPowerNodes(position));
+        if (!GameSession.IsInteractiveBattlefieldPosition(session.PlacementPosition)) return;
+        var validPosition = session.ValidPlacementPosition;
+        var position = validPosition ?? session.PlacementPosition;
+        DrawHeldPlacement(batch, p, session, position, validPosition.HasValue, ReducedEffects);
+        if (validPosition.HasValue && session.PlacementTowerId is not null)
+            DrawPowerNodePlacementIndicator(batch, p, position, session.Map.GetPowerNodes(position));
     }
 
     internal static void DrawPowerNodePlacementIndicator(SpriteBatch batch, PrimitiveRenderer p, Vector2 position,
@@ -600,7 +597,7 @@ public sealed class GameRenderer
             var feedback = _enemyVisuals.Feedback(enemy, time);
             EnemyModelArt.Draw(batch, p, enemy, position, headingAngle, time, ReducedEffects,
                 enemy.DistanceAlongPath + enemy.CurrentSpeed * presentation.LeadSeconds,
-                Math.Clamp((enemy.DamagePauseTimer - .88f) * 6, 0, .7f), feedback.OverdriveOpening, _enemyLocomotion,
+                feedback.HealthHit, feedback.OverdriveOpening, _enemyLocomotion,
                 castShadows: false,
                 groundContacts: _enemyGroundContacts.AsSpan(index * 8, EnemyLocomotion.ContactSlots(enemy).Length),
                 overdriveElapsed: feedback.OverdriveElapsed);

@@ -132,7 +132,7 @@ public sealed class ChargeForgeInstance
     public static ChargeForgeInstance RestoreSaveData(GeneratorSaveData data, GeneratorDefinition definition)
     {
         if (data.LevelIndex < 0 || data.LevelIndex >= definition.Levels.Count)
-            throw new InvalidDataException("Saved Charge Forge level is invalid.");
+            throw new InvalidDataException("Saved Plate Forge level is invalid.");
         var forge = new ChargeForgeInstance(new Vector2(data.X, data.Y), definition, data.OwnerPlayerId)
         {
             LevelIndex = data.LevelIndex,

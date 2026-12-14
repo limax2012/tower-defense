@@ -16,7 +16,7 @@ Every arena asks a different strategic question. Fold short-range towers around 
 - Choose between two Tier 2 doctrines, then develop each tower into one of four Tier 3 combinations.
 - Promote proven towers into powerful Apex forms during the final campaign waves and Endless play.
 - Set targeting priorities for fast, armored, support, strong, or route-critical enemies.
-- Use Pulse Plates, the Charge Forge, automatic Protocols, and map-specific Surge Nodes to reinforce your core strategy.
+- Use Pulse Plates, the Plate Forge, automatic Protocols, and map-specific Surge Nodes to reinforce your core strategy.
 
 ### Four authored campaigns
 

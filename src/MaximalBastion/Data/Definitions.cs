@@ -156,7 +156,7 @@ public sealed class EmergencyDefenseDefinition
 public sealed class GeneratorDefinition
 {
     public string Id { get; set; } = "charge_forge";
-    public string DisplayName { get; set; } = "Charge Forge";
+    public string DisplayName { get; set; } = "Plate Forge";
     public int PurchaseCost { get; set; } = 320;
     public TowerVisualData Visual { get; set; } = new() { Shape = "hexagon", Primary = "#2AC275", Accent = "#E8B637", Radius = 22, Marks = 3, Ring = true };
     public List<GeneratorLevelDefinition> Levels { get; set; } =

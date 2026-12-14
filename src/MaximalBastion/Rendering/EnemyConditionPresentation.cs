@@ -54,10 +54,10 @@ public static class EnemyConditionPresentation
         return new EnemyConditionComposition(first, second, count) { ActiveMask = mask };
     }
 
-    public static int CopyActive(EnemyInstance enemy, Span<EnemyCondition> destination)
+    public static int CopyActive(EnemyInstance enemy, Span<EnemyCondition> destination, EnemyCondition exclude = EnemyCondition.None)
     {
         var count = 0;
-        var mask = ActiveMask(enemy);
+        var mask = ActiveMask(enemy) & ~(1u << (int)exclude);
         foreach (var condition in Priority)
         {
             if ((mask & 1u << (int)condition) == 0) continue;
@@ -107,7 +107,7 @@ public static class EnemyConditionPresentation
         }
         if (EnemyStatusArt.IsRegenerating(enemy)) mask |= 1u << (int)EnemyCondition.Regeneration;
         if (enemy.Shield > 0) mask |= 1u << (int)EnemyCondition.Shield;
-        if (enemy.FormationSpeedMultiplier > 1.001f) mask |= 1u << (int)EnemyCondition.Acceleration;
+        if (enemy.FormationSpeedMultiplier > 1.001f || enemy.BossPhaseActive) mask |= 1u << (int)EnemyCondition.Acceleration;
         return mask;
     }
 
@@ -133,20 +133,20 @@ public static class EnemyConditionPresentation
         EnemyCondition.Burn => ColorPalette.Burn,
         EnemyCondition.Regeneration => ColorPalette.Green,
         EnemyCondition.Shield => ColorPalette.Shield,
-        EnemyCondition.Acceleration => ColorPalette.Acceleration,
+        EnemyCondition.Acceleration => ColorPalette.AccelerationGem,
         _ => ColorPalette.Muted
     };
 
     public static string Detail(EnemyInstance enemy, EnemyCondition condition) => condition switch
     {
-        EnemyCondition.Stun => $"MOVEMENT PAUSED / {Remaining(enemy, StatusType.Stun):0.0}s",
-        EnemyCondition.Slow => $"SPEED -{EnemyInstance.EffectiveSlowFraction(enemy.StatusEffects.SlowFactor):P0} / {Remaining(enemy, StatusType.Slow):0.0}s",
-        EnemyCondition.ArmorBreak => $"ARMOR -{enemy.StatusEffects.ArmorReduction:0.#} / {Remaining(enemy, StatusType.ArmorBreak):0.0}s",
-        EnemyCondition.Exposed => $"DAMAGE +{enemy.StatusEffects.DamageMultiplier - 1:P0} / {Remaining(enemy, StatusType.Exposed):0.0}s",
-        EnemyCondition.Burn => $"{BurnDamage(enemy):0.#} DAMAGE/S / {Remaining(enemy, StatusType.Burn):0.0}s",
-        EnemyCondition.Regeneration => $"+{enemy.Definition.RegenerationPerSecond:0.#} HEALTH/S",
+        EnemyCondition.Stun => $"MOVEMENT PAUSED · {Remaining(enemy, StatusType.Stun):0.0}s",
+        EnemyCondition.Slow => $"-{EnemyInstance.EffectiveSlowFraction(enemy.StatusEffects.SlowFactor):P0} SPEED · {Remaining(enemy, StatusType.Slow):0.0}s",
+        EnemyCondition.ArmorBreak => $"-{enemy.StatusEffects.ArmorReduction:0.#} ARMOR · {Remaining(enemy, StatusType.ArmorBreak):0.0}s",
+        EnemyCondition.Exposed => $"+{enemy.StatusEffects.DamageMultiplier - 1:P0} DAMAGE TAKEN · {Remaining(enemy, StatusType.Exposed):0.0}s",
+        EnemyCondition.Burn => $"{BurnDamage(enemy):0.#} DAMAGE/s · {Remaining(enemy, StatusType.Burn):0.0}s",
+        EnemyCondition.Regeneration => $"+{enemy.Definition.RegenerationPerSecond:0.#} HEALTH/s",
         EnemyCondition.Shield => $"{enemy.Shield:0.#} SHIELD REMAINING",
-        EnemyCondition.Acceleration => $"FORMATION SPEED +{enemy.FormationSpeedMultiplier - 1:P0}",
+        EnemyCondition.Acceleration => $"+{enemy.FormationSpeedMultiplier * enemy.BossPhaseSpeedMultiplier - 1:P0} SPEED",
         _ => ""
     };
 

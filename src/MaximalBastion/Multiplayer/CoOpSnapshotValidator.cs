@@ -87,7 +87,7 @@ internal static class CoOpSnapshotValidator
             throw new InvalidDataException("Co-op snapshot tower state is structurally invalid.");
         if (towers.Any(tower => tower.Id >= snapshot.NextTowerId) ||
             snapshot.AutoOverdriveTowerId != 0 &&
-            towers.All(tower => tower.Id != snapshot.AutoOverdriveTowerId || tower.IsApex))
+            (statistics.AutoProtocolUsed == false || towers.All(tower => tower.Id != snapshot.AutoOverdriveTowerId || tower.IsApex)))
             throw new InvalidDataException("Co-op snapshot tower identity state is inconsistent.");
 
         ValidateCount(enemies.Count, MaximumEnemies, "enemy");
@@ -155,7 +155,7 @@ internal static class CoOpSnapshotValidator
         if (snapshot.Generator is { } generator && (generator.OwnerPlayerId is < 1 or > 2 ||
             !float.IsFinite(generator.X) || !float.IsFinite(generator.Y) || generator.LevelIndex < 0 ||
             generator.InvestedCredits < 0 || !IsNonnegativeFinite(generator.ProductionRemaining)))
-            throw new InvalidDataException("Co-op snapshot Charge Forge state is structurally invalid.");
+            throw new InvalidDataException("Co-op snapshot Plate Forge state is structurally invalid.");
 
         ValidateStatistics(statistics);
         if (pending.Count > DeterministicSessionRunner.MaximumPendingCommands || pending.Any(item => item is null ||

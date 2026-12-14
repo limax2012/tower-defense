@@ -63,22 +63,7 @@ public sealed partial class UIManager
     {
         if (SelectedEnemyIntelTarget(session) is not { } enemy) return;
         var position = PresentationFrame.Create(session, 0).EnemyPosition(enemy);
-        var reach = EnemyModelArt.BodyRadius(enemy) + 5;
-        var minimum = Vector2.Max(position - new Vector2(reach), new Vector2(2, GameConstants.TopBarHeight + 2));
-        var maximum = Vector2.Min(position + new Vector2(reach), new Vector2(GameConstants.MapWidth - 2, GameConstants.LogicalHeight - 2));
-        if (maximum.X - minimum.X < 12 || maximum.Y - minimum.Y < 12) return;
-        for (var corner = 0; corner < 4; corner++)
-        {
-            var left = (corner & 1) == 0;
-            var top = (corner & 2) == 0;
-            var origin = new Vector2(left ? minimum.X : maximum.X, top ? minimum.Y : maximum.Y);
-            var horizontal = origin + new Vector2(left ? 6 : -6, 0);
-            var vertical = origin + new Vector2(0, top ? 6 : -6);
-            p.Line(batch, origin, horizontal, ColorPalette.Canvas, 3);
-            p.Line(batch, origin, vertical, ColorPalette.Canvas, 3);
-            p.Line(batch, origin, horizontal, ColorPalette.Gold * .85f, 1);
-            p.Line(batch, origin, vertical, ColorPalette.Gold * .85f, 1);
-        }
+        DrawFieldBrackets(batch, p, position, EnemyModelArt.BodyRadius(enemy) + 5, ColorPalette.Gold * .85f, 6, 1);
     }
 
     private void DrawEnemyIntel(SpriteBatch batch, PrimitiveRenderer p, GameSession session, EnemyInstance enemy)
@@ -91,19 +76,19 @@ public sealed partial class UIManager
         var center = new Vector2(1005, 508);
         DrawEnemyIntelModel(batch, p, enemy, center, _intelTransform);
         DrawDisplayValue(batch, enemy.Definition.DisplayName, new Vector2(1036, 492), ColorPalette.Paper, .76f, 220);
-        var role = enemy.SignalRole == EnemySignalRole.None ? "NO SIGNAL" : enemy.SignalRole.ToString().ToUpperInvariant();
-        DrawFittedText(batch, $"{enemy.Rank.ToString().ToUpperInvariant()} / {role}",
+        var roleSuffix = enemy.SignalRole == EnemySignalRole.None ? "" : $" · {EnemySignalRoleNames.DisplayName(enemy.SignalRole).ToUpperInvariant()}";
+        DrawFittedText(batch, $"{enemy.Rank.ToString().ToUpperInvariant()}{roleSuffix}",
             new Vector2(1036, 516), ColorPalette.Muted, .46f, 220);
         DrawFittedText(batch, $"HEALTH  {enemy.Health:0} / {enemy.MaxHealth:0}",
             new Vector2(980, 537), ColorPalette.Paper, .51f, 274);
-        DrawFittedText(batch, $"ARMOR {enemy.EffectiveArmor:0.#}    SHIELD {enemy.Shield:0}    SPEED {enemy.CurrentSpeed:0}",
+        DrawFittedText(batch, $"ARMOR {enemy.EffectiveArmor:0.#}    SHIELD {enemy.Shield:0.#}    SPEED {enemy.CurrentSpeed:0}",
             new Vector2(980, 556), ColorPalette.Muted, .42f, 274);
         DrawFittedText(batch, EnemyInfo.Breach(enemy).Summary,
             new Vector2(980, 576), ColorPalette.Hostile, .46f, 274);
-        p.Line(batch, new Vector2(980, 595), new Vector2(1260, 595), ColorPalette.Divider, 1);
-
         Span<EnemyCondition> active = stackalloc EnemyCondition[8];
-        var count = EnemyConditionPresentation.CopyActive(enemy, active);
+        var count = EnemyConditionPresentation.CopyActive(enemy, active, exclude: EnemyCondition.Shield);
+        if (count > 0)
+            p.Line(batch, new Vector2(980, 595), new Vector2(1260, 595), ColorPalette.Divider, 1);
         for (var index = 0; index < count; index++)
         {
             var condition = active[index];
@@ -116,13 +101,6 @@ public sealed partial class UIManager
             DrawFittedText(batch, EnemyConditionPresentation.Detail(enemy, condition), new Vector2(x, y + 10),
                 ColorPalette.Paper, .37f, 134);
         }
-        if (count == 0)
-            DrawText(batch, "NO ACTIVE CONDITIONS", new Vector2(980, 606), ColorPalette.Muted, .45f);
-        var note = enemy.BossPhaseActive ? "OVERDRIVE / DRIVE AND SHIELD SURGE" :
-            enemy.Definition.RegenerationPerSecond > 0 && enemy.DamagePauseTimer > 0
-                ? $"REPAIR PAUSED  {enemy.DamagePauseTimer:0.0}s" :
-            ReferenceEquals(_selectedEnemyIntel, enemy) ? "SELECTED / RIGHT CLICK OR ESC TO CLEAR" : "CLICK ENEMY TO KEEP INTEL OPEN";
-        DrawFittedText(batch, note, new Vector2(980, 700), ColorPalette.Muted, .36f, 274);
     }
 
     internal static void DrawEnemyIntelModel(SpriteBatch batch, PrimitiveRenderer p, EnemyInstance enemy,

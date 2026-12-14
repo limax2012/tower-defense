@@ -18,5 +18,5 @@ public static class EnemyInfo
     }
 
     private static EnemyBreachDisplay Breach(int livesLost) =>
-        new(livesLost, $"BREACH: LOSE {livesLost} {(livesLost == 1 ? "LIFE" : "LIVES")}");
+        new(livesLost, $"BREACH PENALTY: {livesLost} {(livesLost == 1 ? "LIFE" : "LIVES")}");
 }

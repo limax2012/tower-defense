@@ -132,7 +132,7 @@ internal static class Program
             ("sandbox pulse plates", SandboxPulsePlates),
             ("profile matrix state reconstruction", ProfileMatrixStateReconstruction),
             ("power node tower intel", PowerNodeTowerIntel),
-            ("pause UI glyph coverage", PauseUiGlyphCoverage),
+            ("pause control flow", PauseControlFlow),
             ("opening wave balance", OpeningWaveBalance),
             ("path progress", PathProgress),
             ("target modes", TargetModes),
@@ -145,6 +145,7 @@ internal static class Program
             ("effective slow display", EffectiveSlowDisplayTests.Run),
             ("enemy breach display", EnemyBreachDisplayTests.Run),
             ("enemy readability and local transitions", EnemyReadabilityTests.Run),
+            ("enemy health-hit presentation", EnemyHitPresentationTests.Run),
             ("enemy short-circuit presentation", EnemyStunPresentationTests.Run),
             ("enemy material lifecycle and world particles", EnemyMaterialTimelineTests.Run),
             ("planted enemy contacts and corner gait", EnemyLocomotionTests.Run),
@@ -204,9 +205,10 @@ internal static class Program
             ("authored tower protocols", AuthoredTowerProtocols),
             ("Shard Fan activation volley", ShardFanActivationVolley),
             ("emergency pulse plates", EmergencyPulsePlates),
-            ("charge forge production", ChargeForgeProduction),
+            ("plate forge production", ChargeForgeProduction),
             ("checkpoint round trip", CheckpointRoundTrip),
             ("independent solo and co-op save slots", IndependentSaveSlots),
+            ("double-click checkpoint loading", DoubleClickCheckpointLoading),
             ("save slot recovery backup", SaveSlotRecoveryBackup),
             ("persistent run history", PersistentRunHistory),
             ("career medals and records", CareerMedalsAndRecords),
@@ -422,9 +424,10 @@ internal static class Program
             "pulse plate anti-chain grace");
         Check.True(content.Tactics.EmergencyDefense.BossKnockbackMultiplier < content.Tactics.EmergencyDefense.EliteKnockbackMultiplier,
             "boss knockback resistance exceeds elite resistance");
-        Check.Equal(3, content.Tactics.Generator.Levels.Count, "charge forge levels");
+        Check.Equal("Plate Forge", content.Tactics.Generator.DisplayName, "forge display name");
+        Check.Equal(3, content.Tactics.Generator.Levels.Count, "plate forge levels");
         Check.True(content.Tactics.Generator.Levels.Select(x => x.ProductionSeconds).SequenceEqual(new[] { 34f, 26f, 20f }),
-            "charge forge production curve");
+            "plate forge production curve");
         Check.True(content.Towers["prism_beam"].Levels.Select(x => x.ArmorPierce).SequenceEqual(new[] { 3f, 5f, 8f }), "prism beam penetration curve");
         Check.Equal(20, content.Towers.Values.Sum(x => x.Specializations.Count), "specialization count");
         Check.True(content.Towers.Values.All(x => x.Specializations.Count == 2), "every tower has two final roles");
@@ -1279,7 +1282,7 @@ internal static class Program
             "sandbox plates still require a road position");
         Check.Equal(PlacementFailure.TacticalSystemsDisabled,
             session.ValidateTacticalPlacement(TacticalPlacementKind.ChargeForge, new Vector2(45, 200)),
-            "sandbox plate access does not enable the Charge Forge");
+            "sandbox plate access does not enable the Plate Forge");
 
         var plate = session.EmergencyDefenses.Single();
         Check.True(session.SpawnSandboxTargets("t1_crawler", 1, 1, "Standard", true),
@@ -1317,6 +1320,10 @@ internal static class Program
         Check.Equal(PlacementFailure.DefenseCapacityReached,
             session.ValidateTacticalPlacement(TacticalPlacementKind.PulsePlate, position),
             "unlimited sandbox availability preserves the active plate cap");
+        session.BeginPlacement("needle_turret");
+        ui.HandleGameplayInput(WorldInput(position) with { EmergencyPressed = true }, session);
+        Check.True(session.PlacementTowerId == "needle_turret" && session.TacticalPlacement == TacticalPlacementKind.None,
+            "Q leaves the current Sandbox tool selected when the Plate field is full");
     }
 
     private static void ProfileMatrixStateReconstruction()
@@ -1754,10 +1761,8 @@ internal static class Program
         Check.Equal("NO COMPATIBLE COMBAT STAT CHANGE", TowerInfo.PowerNodeStatChange(content.Towers["signal_beacon"], content.Towers["signal_beacon"].Levels[0], session.Map.GetPowerBuff(position)), "support compatibility warning");
     }
 
-    private static void PauseUiGlyphCoverage()
+    private static void PauseControlFlow()
     {
-        foreach (var canSave in new[] { false, true })
-            Check.True(UIManager.PauseCheckpointStatus(canSave).All(character => character is >= ' ' and <= '~'), "pause status uses compiled ASCII glyphs");
         Check.Equal(UiAction.None,
             new UIManager(null!).HandlePausedInput(WorldInput(Vector2.Zero) with { EnterPressed = true }, Session()),
             "pause Enter cannot activate a command");
@@ -3246,17 +3251,17 @@ internal static class Program
         var displacedForgeSession = Session();
         displacedForgeSession.Economy.AddCredits(20);
         Check.True(displacedForgeSession.TryPlaceGenerator(new Vector2(50, 200)),
-            "place Charge Forge for malformed layout test");
+            "place Plate Forge for malformed layout test");
         var displacedForge = displacedForgeSession.CaptureCoOpState(0, 0, false);
         displacedForge.Generator!.Y = 30;
         Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, displacedForge, 2),
-            "reconnect rejects a Charge Forge restored onto the road");
+            "reconnect rejects a Plate Forge restored onto the road");
 
         var excessForgeTimer = displacedForgeSession.CaptureCoOpState(0, 0, false);
         excessForgeTimer.Generator!.ProductionRemaining =
             displacedForgeSession.Content.Tactics.Generator.Levels[0].ProductionSeconds + 1;
         Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, excessForgeTimer, 2),
-            "reconnect rejects Charge Forge timers that reconstruction would clamp");
+            "reconnect rejects Plate Forge timers that reconstruction would clamp");
 
         var inconsistentWaveSession = SessionWithWave();
         Check.True(inconsistentWaveSession.StartNextWave(), "start active wave for malformed progress test");
@@ -3925,9 +3930,9 @@ internal static class Program
         Check.Equal("JOIN P1 | EARLY +20 | 8s",
             UIManager.CoOpWaveButtonLabel(2, 1, 0b01, false, false, 7.1f),
             "joining player sees the same early timer");
-        Check.Equal("P1R | P2W | +20 8s",
-            UIManager.CoOpReadyStatusLabel(1, 0b01, false, false, 7.1f),
-            "compact sidebar ready state retains the same early timer without truncation");
+        Check.Equal("P1 READY | P2 WAIT",
+            UIManager.CoOpReadyStatusLabel(0b01),
+            "sidebar identifies readiness for each player");
         Check.Equal("STARTING | +20 LOCKED",
             UIManager.CoOpWaveButtonLabel(1, 1, 0b11, true, true, 0),
             "queued start communicates the locked reward");
@@ -4029,11 +4034,11 @@ internal static class Program
         ui.SetCoOpLobbyStatus("HOSTING ONLINE CO-OP", "Share this code with your friend.", "Q7M2XP");
         Check.Equal(UiAction.None, ui.HandleCoOpLobby(WorldInput(Vector2.Zero) with { CopyPressed = true }),
             "copying the host join code keeps the lobby open");
-        Check.True(ui.CoOpLobbyCopyStatus is "JOIN CODE COPIED" or "CLIPBOARD UNAVAILABLE",
+        Check.True(ui.CoOpLobbyCopyStatus is "COPIED" or "CLIPBOARD UNAVAILABLE",
             "host lobby reports the join-code copy result");
         Check.Equal(UiAction.None, ui.HandleCoOpReconnect(WorldInput(Vector2.Zero) with { CopyPressed = true }),
             "copying the host rejoin code keeps the preserved session open");
-        Check.True(ui.CoOpLobbyCopyStatus is "REJOIN CODE COPIED" or "CLIPBOARD UNAVAILABLE",
+        Check.True(ui.CoOpLobbyCopyStatus is "COPIED" or "CLIPBOARD UNAVAILABLE",
             "reconnect overlay reports the rejoin-code copy result");
         Check.Equal(UiAction.MainMenu, ui.HandleCoOpReconnect(WorldInput(Vector2.Zero) with { EscapePressed = true }),
             "reconnect Escape remains the explicit leave-session action");
@@ -5956,6 +5961,17 @@ internal static class Program
         Check.True(Vector2.Distance(justPastUpperCorner, foundryCorner.PlacementPreviewPosition) < 4,
             "Foundry corner assist chooses the nearest legal point rather than a later-authored zone");
 
+        foundryCorner.Economy.AddCredits(authoredContent.Tactics.Generator.PurchaseCost);
+        var nearDeck = new Vector2(81, 200);
+        var beyondDeckAssist = new Vector2(83, 200);
+        Check.True(foundryCorner.TryResolveTowerPlacement("needle_turret", nearDeck, out var towerDrop) &&
+                   foundryCorner.TryResolveChargeForgePlacement(nearDeck, out var forgeDrop) &&
+                   towerDrop == forgeDrop && Vector2.Distance(nearDeck, towerDrop) <= 12,
+            "tower and Forge placement can correct a near miss at a deck edge");
+        Check.True(!foundryCorner.TryResolveTowerPlacement("needle_turret", beyondDeckAssist, out _) &&
+                   !foundryCorner.TryResolveChargeForgePlacement(beyondDeckAssist, out _),
+            "tower and Forge placement stop assisting more than twelve logical pixels outside a deck");
+
         var session = Session();
         Check.Equal(PlacementFailure.BlocksPath, session.ValidatePlacement("tower", new Vector2(50, 78)), "path rejection");
         Check.Equal(PlacementFailure.OutsideBuildableRegion, session.ValidatePlacement("tower", new Vector2(700, 500)), "buildable rejection");
@@ -5964,7 +5980,8 @@ internal static class Program
         Check.Equal(1, session.Towers.Count, "tower count");
         Check.Equal(PlacementFailure.OverlapsTower, session.ValidatePlacement("tower", new Vector2(75, 200)), "overlap rejection");
         session.BeginPlacement("tower");
-        session.HandleWorldInput(WorldInput(new Vector2(75, 200)));
+        var nearGap = new Vector2(81, 200);
+        session.HandleWorldInput(WorldInput(nearGap));
         Check.True(session.HasPlacementPreview && session.PlacementFailure == PlacementFailure.None,
             "tower cursor overlapping a defense resolves to a nearby legal preview");
         Check.True(Vector2.Distance(session.Towers[0].Position, session.PlacementPreviewPosition) >=
@@ -5972,7 +5989,7 @@ internal static class Program
             "assisted tower preview respects the authored minimum gap");
         var snappedPosition = session.PlacementPreviewPosition;
         var placementCommands = new List<GameCommand>();
-        session.HandleWorldInput(WorldInput(new Vector2(75, 200)) with { LeftPressed = true }, placementCommands.Add, 2);
+        session.HandleWorldInput(WorldInput(nearGap) with { LeftPressed = true }, placementCommands.Add, 2);
         Check.Equal(1, placementCommands.Count, "assisted tower click emits one network command");
         Check.Nearly(snappedPosition.X, placementCommands[0].X,
             "network tower command uses the visible snapped x position");
@@ -5981,7 +5998,7 @@ internal static class Program
         session.BeginPlacement("tower");
         session.HandleWorldInput(WorldInput(new Vector2(500, 500)));
         Check.True(!session.HasPlacementPreview,
-            "cursor far from authored build zones does not create a misleading invalid ghost");
+            "cursor far from authored build zones has no legal drop position");
         Check.True(session.PlacementFailure != PlacementFailure.None,
             "cursor far from authored build zones retains an actionable placement failure");
         session.CancelPlacement();
@@ -6187,22 +6204,65 @@ internal static class Program
         pausedCountdown.ConfigureCoOp(1);
         Check.True(pausedCountdown.StartNextWave(), "start shared-pause countdown setup wave");
         ResolveSingleEnemyWave(pausedCountdown);
+        pausedCountdown.SetSpeed(2);
         var countdownBeforePause = pausedCountdown.IntermissionRemaining;
         var simulatedBeforePause = pausedCountdown.Statistics.SimulatedSeconds;
+        var pausedReady = new CoOpWaveReadyCoordinator();
+        Check.True(pausedReady.RegisterReady(1, true, true), "first player readies before shared pause");
         Check.True(pausedCountdown.SetCoOpPaused(true, 1), "pause during early-call countdown");
-        pausedCountdown.Update(1f);
-        Check.True(pausedCountdown.IntermissionRemaining < countdownBeforePause,
-            "early-call countdown continues during shared pause");
+        var pausedState = pausedCountdown.CaptureCoOpState(0, pausedReady.ReadyMask, false);
+        var mirroredCountdown = GameSession.RestoreCoOpState(pausedCountdown.Content, pausedState, 2);
+        var pausedHostRunner = new DeterministicSessionRunner(pausedCountdown);
+        var pausedPeerRunner = new DeterministicSessionRunner(mirroredCountdown);
+        var pausedChecksum = SessionChecksum.Compute(pausedCountdown, 0);
+        pausedHostRunner.RunTicks(720);
+        pausedPeerRunner.RunTicks(720);
+        Check.Nearly(countdownBeforePause, pausedCountdown.IntermissionRemaining,
+            "shared pause preserves the early-call deadline beyond a full intermission");
         Check.Nearly(simulatedBeforePause, pausedCountdown.Statistics.SimulatedSeconds,
-            "shared pause still freezes scored simulation time while the planning deadline runs");
+            "shared pause freezes scored simulation time");
+        Check.Equal(pausedChecksum, SessionChecksum.Compute(pausedCountdown, 0),
+            "paused deterministic ticks do not mutate authoritative countdown state");
+        Check.Equal(SessionChecksum.Compute(pausedCountdown, pausedHostRunner.Tick),
+            SessionChecksum.Compute(mirroredCountdown, pausedPeerRunner.Tick),
+            "a reconnected peer preserves the same paused countdown and checksum");
+        var resume = new GameCommand { Sequence = 1, PlayerId = 2, Type = GameCommandType.SetPaused, Paused = false };
+        Check.True(pausedHostRunner.Schedule(pausedHostRunner.Tick, resume) &&
+                   pausedPeerRunner.Schedule(pausedPeerRunner.Tick, resume), "schedule mirrored countdown resume");
+        pausedHostRunner.RunTicks(30);
+        pausedPeerRunner.RunTicks(30);
+        Check.Nearly(countdownBeforePause - 1, pausedCountdown.IntermissionRemaining,
+            "resumed countdown advances one second in half a second at double speed without catch-up");
+        Check.True(pausedReady.RegisterReady(2, pausedCountdown.CanStartWave, pausedCountdown.IntermissionRemaining > 0),
+            "second player can ready after the preserved countdown resumes");
+        Check.True(pausedReady.EarlyBonusQueued, "pause preserves the second player's early-call eligibility");
+        Check.True(pausedCountdown.StartNextWave(pausedReady.EarlyBonusQueued) &&
+                   mirroredCountdown.StartNextWave(pausedReady.EarlyBonusQueued), "mirrored ready calls start the next wave");
+        Check.Equal(GameConstants.EarlyStartBonus, pausedCountdown.Economy.EarlyStartCreditsEarned,
+            "the preserved early-call window awards the bonus once");
+        Check.Equal(SessionChecksum.Compute(pausedCountdown, pausedHostRunner.Tick),
+            SessionChecksum.Compute(mirroredCountdown, pausedPeerRunner.Tick), "resume and early reward remain synchronized");
 
-        var soloPausedCountdown = SessionWithWaves(2);
-        Check.True(soloPausedCountdown.StartNextWave(), "start solo-pause countdown setup wave");
-        ResolveSingleEnemyWave(soloPausedCountdown);
-        var soloCountdownBeforePause = soloPausedCountdown.IntermissionRemaining;
-        soloPausedCountdown.UpdatePausedIntermission(1f);
-        Check.True(soloPausedCountdown.IntermissionRemaining < soloCountdownBeforePause,
-            "solo pause uses the same non-bankable early-call deadline");
+        var queuedDuringPause = SessionWithWaves(2);
+        queuedDuringPause.ConfigureCoOp(1);
+        Check.True(queuedDuringPause.StartNextWave(), "start queued-ready pause setup wave");
+        ResolveSingleEnemyWave(queuedDuringPause);
+        Check.True(queuedDuringPause.SetCoOpPaused(true), "pause before a committed wave command arrives");
+        Check.True(GameCommandProcessor.Apply(queuedDuringPause, new GameCommand
+        {
+            PlayerId = 1, Type = GameCommandType.StartWave, EarlyStartEligible = true
+        }).Accepted, "a wave call committed before pause may enter the shared state");
+        var queuedSimulationTime = queuedDuringPause.Statistics.SimulatedSeconds;
+        queuedDuringPause.Update(1);
+        Check.True(queuedDuringPause.CurrentWave == 2 && queuedDuringPause.Enemies.Count == 0,
+            "a committed wave stays unspawned while shared pause is active");
+        Check.Nearly(queuedSimulationTime, queuedDuringPause.Statistics.SimulatedSeconds,
+            "committed wave entry does not resume paused simulation");
+        Check.Equal(GameConstants.EarlyStartBonus, queuedDuringPause.Economy.EarlyStartCreditsEarned,
+            "the committed wave retains its locked early bonus");
+        Check.True(queuedDuringPause.SetCoOpPaused(false), "resume the committed wave");
+        queuedDuringPause.Update(.01f);
+        Check.Equal(1, queuedDuringPause.Enemies.Count, "the committed wave starts spawning only after resume");
     }
 
     private static void ResolveSingleEnemyWave(GameSession session)
@@ -6837,6 +6897,12 @@ internal static class Program
             "upgrade comparison marks explicit branch tradeoffs for red rendering");
         Check.Equal(TowerStatDirection.Decrease, loaderPreview.Single(stat => stat.Label == "AREA").Direction,
             "upgrade comparison exposes reduced splash area instead of hiding it in prose");
+        var forgeLevels = content.Tactics.Generator.Levels;
+        var weakerForge = TacticalInfo.ForgeStats(forgeLevels[1], built: true, preview: forgeLevels[0]);
+        Check.True(weakerForge.All(stat => stat.Direction == TowerStatDirection.Decrease),
+            "longer Forge production time, fewer storage slots, and weaker plates are all red comparisons");
+        Check.Equal($"{forgeLevels[1].ProductionSeconds:0.#}s -> {forgeLevels[0].ProductionSeconds:0.#}s",
+            TowerInfo.ComparisonStatValueText(weakerForge[0]), "Forge interval comparison keeps the original and prospective times");
         Check.True(content.Towers.Values.All(definition => definition.Levels.Zip(definition.Levels.Skip(1))
                 .All(pair => pair.Second.Damage >= pair.First.Damage &&
                     pair.Second.AttacksPerSecond >= pair.First.AttacksPerSecond &&
@@ -6930,7 +6996,7 @@ internal static class Program
         Check.Nearly(0, beacon.Protocol.AttackSpeedBonus, "beacon protocol does not advertise a no-op self attack-rate bonus");
         Check.True(!TowerInfo.ProtocolBonuses(beacon.Protocol).StartsWith("RATE", StringComparison.Ordinal),
             "beacon protocol summary leads with its actual aura effects");
-        Check.True(TowerInfo.ProtocolBonuses(beacon.Protocol).Contains("AURA/TOWER RANGE +20%", StringComparison.Ordinal),
+        Check.True(TowerInfo.ProtocolBonuses(beacon.Protocol).Contains("AURA · TOWER RANGE +20%", StringComparison.Ordinal),
             "beacon protocol explains that its range surge affects coverage and recipients");
         Check.Equal("AURA 145   RATE +15%   RANGE +10%", TowerInfo.ActiveAuraSummary(source),
             "beacon live summary reports its exact resting aura");
@@ -6948,10 +7014,10 @@ internal static class Program
                 string.Join("  ", bonusRows),
                 $"{definition.Id} compact protocol rows preserve every authored effect");
         }
-        Check.Equal("AUTO TRIGGER: 2+ TARGETS IN TOWER RANGE, OR ANY ENGAGED ELITE / BOSS",
+        Check.Equal("AUTO TRIGGER: 2+ TARGETS IN TOWER RANGE, OR ANY ENGAGED ELITE · BOSS",
             TowerInfo.ProtocolAutoTriggerSummary(content.Towers["watchtower"].Protocol),
             "each tower exposes its authored Auto threshold");
-        Check.Equal("AUTO TRIGGER: 2+ SUPPORTED TOWERS ENGAGED, OR 6+ TARGETS ON ONE RECIPIENT, OR ANY ENGAGED ELITE / BOSS",
+        Check.Equal("AUTO TRIGGER: 2+ SUPPORTED TOWERS ENGAGED, OR 6+ TARGETS ON ONE RECIPIENT, OR ANY ENGAGED ELITE · BOSS",
             TowerInfo.ProtocolAutoTriggerSummary(content.Towers["signal_beacon"].Protocol),
             "Signal Beacon Auto describes recipient engagement instead of enemies near the non-attacking Beacon");
         Check.True(TowerInfo.ProtocolAutoTriggerSummary(content.Towers["breaker_cannon"].Protocol)
@@ -6962,12 +7028,12 @@ internal static class Program
             "Mortar Auto requires enemies grouped tightly enough to share an impact");
         var breakerProtocol = TowerInfo.ProtocolBonuses(content.Towers["breaker_cannon"].Protocol, int.MaxValue);
         Check.True(breakerProtocol.Contains("PULSE 20", StringComparison.Ordinal) &&
-            breakerProtocol.Contains("BREAK 4/5s", StringComparison.Ordinal) &&
+            breakerProtocol.Contains("BREAK 4 · 5s", StringComparison.Ordinal) &&
             breakerProtocol.Contains("AREA 185", StringComparison.Ordinal),
             "Protocol Intel preserves instant damage and status payload");
         var breakerLiveProtocol = TowerInfo.ProtocolLiveSummary(content.Towers["breaker_cannon"].Protocol);
-        Check.True(breakerLiveProtocol.Contains("PULSE 20 / AREA 185", StringComparison.Ordinal) &&
-            breakerLiveProtocol.Contains("BREAK 4/5s", StringComparison.Ordinal),
+        Check.True(breakerLiveProtocol.Contains("PULSE 20 · AREA 185", StringComparison.Ordinal) &&
+            breakerLiveProtocol.Contains("BREAK 4 · 5s", StringComparison.Ordinal),
             "live Protocol Intel prioritizes the immediate area payload and status");
         var shardProtocol = TowerInfo.ProtocolBonuses(content.Towers["shard_fan"].Protocol, int.MaxValue);
         Check.True(shardProtocol.Contains("FREE VOLLEY", StringComparison.Ordinal) &&
@@ -7005,10 +7071,8 @@ internal static class Program
     {
         var session = Session();
         var position = new Vector2(200, 30);
-        Check.True(UIManager.PulsePlateButtonLabel(session).Contains("FIELD 0/16", StringComparison.Ordinal),
-            "plate button always shows active field capacity");
-        Check.True(UIManager.PulsePlateButtonLabel(session).StartsWith("DEPLOY 1", StringComparison.Ordinal),
-            "stored plate label leads with its available action");
+        Check.Equal("1 PLATE STORED | FIELD 0/16", UIManager.PulsePlateButtonLabel(session),
+            "the starting Plate shows its stock without a Forge capacity");
         Check.Equal(PlacementFailure.None, session.ValidateTacticalPlacement(TacticalPlacementKind.PulsePlate, position), "road placement");
         Check.Equal(PlacementFailure.None, session.ValidateTacticalPlacement(TacticalPlacementKind.PulsePlate, new Vector2(250, 61)), "visible road edge placement");
         Check.Equal(PlacementFailure.MustBeOnPath, session.ValidateTacticalPlacement(TacticalPlacementKind.PulsePlate, new Vector2(200, 100)), "off-road rejection");
@@ -7071,15 +7135,34 @@ internal static class Program
         Check.True(!session.TryDeployEmergencyDefense(new Vector2(300, 30)), "direct plate buying is unavailable between waves");
 
         var directSession = SessionWithWaves(2);
+        var ui = new UIManager(null!);
+        var plateHotkey = WorldInput(new Vector2(1100, 112)) with { EmergencyPressed = true };
         Check.True(directSession.TryDeployEmergencyDefense(new Vector2(200, 30)), "deploy stored plate before wave");
+        Check.Equal("0 PLATES STORED | FIELD 1/16", UIManager.PulsePlateButtonLabel(directSession),
+            "empty stock between waves shows the deployed Plate");
+        directSession.BeginPlacement("tower");
+        ui.HandleGameplayInput(plateHotkey, directSession);
+        Check.True(directSession.PlacementTowerId == "tower" && directSession.TacticalPlacement == TacticalPlacementKind.None,
+            "Q preserves tower placement when there are no Plates between waves");
         Check.True(directSession.StartNextWave(), "start wave for direct buying");
+        Check.Equal("BUY 1 PLATE FOR 60 | FIELD 1/16", UIManager.PulsePlateButtonLabel(directSession),
+            "the first direct purchase shows its quantity, current price and field count");
+        ui.HandleGameplayInput(plateHotkey, directSession);
+        Check.Equal(TacticalPlacementKind.PulsePlate, directSession.TacticalPlacement, "Q opens an affordable purchase");
         Check.True(directSession.TryDeployEmergencyDefense(new Vector2(300, 30)), "first direct plate purchase");
         Check.Equal(240, directSession.Economy.Credits, "first direct plate keeps accessible base cost");
-        Check.True(UIManager.PulsePlateButtonLabel(directSession).Contains("BUY 75", StringComparison.Ordinal),
-            "active-wave plate label leads with the next direct purchase price");
+        Check.Equal("BUY 1 PLATE FOR 75 | FIELD 2/16", UIManager.PulsePlateButtonLabel(directSession),
+            "the next direct purchase displays the increased price");
         Check.True(directSession.TryDeployEmergencyDefense(new Vector2(330, 30)), "second direct plate purchase");
         Check.Equal(165, directSession.Economy.Credits, "second direct plate pays escalating cost");
         Check.Equal(90, directSession.CurrentEmergencyDirectPurchaseCost, "next direct plate price is visible and deterministic");
+        Check.True(directSession.Economy.TrySpend(76), "leave one credit less than the next Plate price");
+        Check.Equal("BUY 1 PLATE FOR 90 | FIELD 3/16", UIManager.PulsePlateButtonLabel(directSession),
+            "an unaffordable Plate still shows its current price");
+        directSession.BeginPlacement("tower");
+        ui.HandleGameplayInput(plateHotkey, directSession);
+        Check.True(directSession.PlacementTowerId == "tower" && directSession.TacticalPlacement == TacticalPlacementKind.None,
+            "Q preserves tower placement when the next Plate is unaffordable");
         ResolveSingleEnemyWave(directSession);
         Check.True(directSession.StartNextWave(), "start next wave for direct-price reset");
         Check.Equal(60, directSession.CurrentEmergencyDirectPurchaseCost, "every wave starts at the same direct plate price");
@@ -7111,21 +7194,37 @@ internal static class Program
         Check.True(capSession.TryDeployEmergencyDefense(new Vector2(160, 30)), "field plate three");
         Check.Equal(PlacementFailure.DefenseCapacityReached,
             capSession.ValidateTacticalPlacement(TacticalPlacementKind.PulsePlate, new Vector2(190, 30)), "active plate field cap");
-        Check.True(UIManager.PulsePlateButtonLabel(capSession).Contains("FIELD 3/3", StringComparison.Ordinal),
-            "full plate button retains active field count");
+        Check.Equal("0 PLATES STORED | FIELD 3/3", UIManager.PulsePlateButtonLabel(capSession),
+            "a full field shows stock and the authored field limit even during a wave");
+        Check.True(capSession.TryPlaceGenerator(new Vector2(50, 200)), "build a Forge with the field full");
+        new TacticalDefenseSystem().Update(34.1f, capSession);
+        Check.Equal("1/3 PLATES STORED | FIELD 3/3", UIManager.PulsePlateButtonLabel(capSession),
+            "a full field still reports generated stock and Forge capacity");
+        ui.HandleGameplayInput(plateHotkey, capSession);
+        Check.True(capSession.SelectedGenerator is not null && capSession.TacticalPlacement == TacticalPlacementKind.None,
+            "Q leaves the Forge selected when stock is available but the field is full");
     }
 
     private static void ChargeForgeProduction()
     {
         var session = SessionWithWave();
+        session.BeginEmergencyPlacement();
+        session.BeginGeneratorPlacement();
+        Check.True(!session.CanUseForgeControl && session.TacticalPlacement == TacticalPlacementKind.PulsePlate,
+            "an unaffordable Forge leaves the current placement selected");
         session.Economy.AddCredits(100);
+        session.BeginGeneratorPlacement();
+        Check.Equal(TacticalPlacementKind.ChargeForge, session.TacticalPlacement, "an affordable Forge can be selected for placement");
         var position = new Vector2(50, 200);
         Check.Equal(PlacementFailure.None, session.ValidateTacticalPlacement(TacticalPlacementKind.ChargeForge, position), "forge placement");
         Check.True(session.TryPlaceGenerator(position), "place forge");
+        session.BeginEmergencyPlacement();
+        session.BeginGeneratorPlacement();
+        Check.True(session.SelectedGenerator == session.Generator && session.TacticalPlacement == TacticalPlacementKind.None,
+            "opening an existing Forge clears pending Plate placement even with fewer credits than its purchase price");
         Check.Equal(80, session.Economy.Credits, "forge purchase cost");
         Check.Equal(1, session.EmergencyInventory, "initial inventory retained");
-        Check.True(UIManager.PulsePlateButtonLabel(session).Contains("DEPLOY 1/3", StringComparison.Ordinal) &&
-            UIManager.PulsePlateButtonLabel(session).Contains("FIELD 0/16", StringComparison.Ordinal),
+        Check.Equal("1/3 PLATES STORED | FIELD 0/16", UIManager.PulsePlateButtonLabel(session),
             "plate button distinguishes forge storage from active field capacity");
 
         var system = new TacticalDefenseSystem();
@@ -7136,9 +7235,13 @@ internal static class Program
         Check.True(session.StartNextWave(), "start wave for forge production");
         system.Update(34.1f, session);
         Check.Equal(2, session.EmergencyInventory, "forge produces to capacity");
+        Check.Equal("2/3 PLATES STORED | FIELD 0/16", UIManager.PulsePlateButtonLabel(session),
+            "available Forge stock takes priority over the direct purchase during a wave");
         session.Economy.AddCredits(210);
         Check.True(session.TryUpgradeGenerator(), "upgrade forge");
         Check.Equal(4, session.Generator!.Level.Capacity, "upgraded storage");
+        Check.Equal("2/4 PLATES STORED | FIELD 0/16", UIManager.PulsePlateButtonLabel(session),
+            "Forge upgrades immediately update the displayed storage capacity");
         Check.Nearly(0.15f, session.Generator.Level.DefenseDamageBonus, "upgraded pulse damage");
     }
 
@@ -7378,6 +7481,56 @@ internal static class Program
         }
     }
 
+    private static void DoubleClickCheckpointLoading()
+    {
+        var ui = new UIManager(null!);
+        SaveSlotInfo[] slots = [
+            new(SaveSlotRepository.AutosaveSlot, true),
+            new(1, true),
+            new(2, true, IsCoOp: true),
+            new(3, false),
+            new(4, true, Error: "Unreadable checkpoint"),
+            new(8, true)
+        ];
+        UiAction ClickRow(int row, int x = 600) =>
+            ui.HandleSaveSlots(WorldInput(new Vector2(x, 160 + row * 76)) with { LeftPressed = true });
+
+        ui.ConfigureSaveSlots(slots, writeMode: false);
+        foreach (var row in new[] { 0, 1, 2 })
+        {
+            Check.Equal(UiAction.None, ClickRow(row), "one click selects a readable save without loading");
+            Check.Equal(slots[row].Slot, ui.SelectedSaveSlot, "the clicked save is selected");
+            ui.AdvanceVisualTime(0.15f);
+            Check.Equal(UiAction.ConfirmSaveSlot, ClickRow(row, 602), "a nearby second click performs the default Load action");
+        }
+        foreach (var row in new[] { 3, 4 })
+        {
+            Check.Equal(UiAction.None, ClickRow(row), "an empty or unreadable row can be selected");
+            Check.Equal(UiAction.None, ClickRow(row), "an empty or unreadable row cannot be double-clicked to load");
+        }
+
+        Check.Equal(UiAction.None, ClickRow(1), "a single click starts selection");
+        ui.AdvanceVisualTime(0.75f);
+        Check.Equal(UiAction.None, ClickRow(1), "slow clicks on one save do not load it");
+        Check.Equal(UiAction.None, ClickRow(1, 750), "separate locations on one save do not form a double-click");
+        Check.Equal(UiAction.None, ClickRow(2, 750), "rapid clicks on different rows do not load either save");
+        ui.ConfigureSaveSlots(slots, writeMode: false, activeSlot: 2);
+        Check.Equal(UiAction.None, ClickRow(2, 750), "reopening Load clears any pending double-click");
+        ui.HandleSaveSlots(WorldInput(Vector2.Zero) with { NavigateUpPressed = true });
+        Check.Equal(UiAction.None, ClickRow(2, 750), "keyboard navigation ends a pending double-click");
+        ClickRow(0);
+        ui.HandleSaveSlots(WorldInput(Vector2.Zero) with { NavigateRightPressed = true });
+        Check.Equal(UiAction.None, ClickRow(0), "the same row position on a new page needs a fresh double-click");
+        Check.Equal(UiAction.ConfirmSaveSlot, ClickRow(0), "a readable slot on a later page can be double-clicked");
+        Check.Equal(8, ui.SelectedSaveSlot, "loading uses the slot's identity on the current page");
+
+        ui.ConfigureSaveSlots(slots, writeMode: true);
+        Check.Equal(UiAction.None, ClickRow(1), "a click in Save mode selects an existing slot");
+        Check.Equal(UiAction.None, ClickRow(1), "double-clicking in Save mode cannot overwrite the slot");
+        Check.Equal(UiAction.ConfirmSaveSlot, ui.HandleSaveSlots(WorldInput(Vector2.Zero) with { EnterPressed = true }),
+            "explicit Save confirmation remains available");
+    }
+
     private static void SaveSlotRecoveryBackup()
     {
         var testRoot = Path.Combine(Path.GetTempPath(), "MaximalBastion.Tests", Guid.NewGuid().ToString("N"));
@@ -7571,6 +7724,7 @@ internal static class Program
             Check.Equal(31, updated.CurrentWave, "endless continuation updates the original run record");
             Check.True(!updated.Victory && updated.IsEndless, "run conclusion changes from campaign clear to endless defeat");
             Check.Equal(24, updated.ProtocolActivations, "run history retains protocol usage");
+            Check.True(updated.AutoProtocolUsed == true, "an armed receiver proves Auto use in an archived layout");
             Check.Equal(8, updated.PlateDeployments, "run history retains tactical deployments");
             Check.Nearly(640, updated.PlateDamage, "run history retains tactical damage");
             Check.Equal(6, updated.ForgedCharges, "run history retains forged charge output");
@@ -7620,6 +7774,7 @@ internal static class Program
             Check.Equal("standard", legacy.ChallengeId, "legacy history defaults to the standard directive");
             Check.Equal(0, legacy.EarlyCallCredits, "legacy history defaults missing early-call telemetry");
             Check.Equal(0, legacy.ProtocolActivations, "legacy history defaults missing protocol telemetry");
+            Check.True(legacy.AutoProtocolUsed is null, "missing Auto history remains unknown");
             Check.Equal(0, legacy.PlateDeployments, "legacy history defaults missing plate telemetry");
             Check.Nearly(0, legacy.PlateDamage, "legacy history defaults missing plate damage");
             Check.Equal(0, legacy.ForgedCharges, "legacy history defaults missing forge telemetry");
@@ -7677,17 +7832,31 @@ internal static class Program
             Check.Throws<ArgumentException>(() => oversizedRepository.Upsert(first with { RunId = "run-c", TopTowerName = new string('X', 129) }),
                 "invalid caller-supplied history is rejected before writing");
 
-            var session = Session();
-            Check.True(session.TryPlaceTower("tower", new Vector2(50, 200), 2),
+            var content = new ContentLoader(Path.Combine(AppContext.BaseDirectory, "ContentData")).Load();
+            var session = new GameSession(content, "foundry_loop", "normal", "standard");
+            var towerPosition = new Vector2(175, 193);
+            Check.True(session.TryPlaceTower("ember_coil", towerPosition, 2),
                 "history inspection source places a tower");
+            Check.True(RunHistoryEntry.FromSession(session).AutoProtocolUsed == false,
+                "a new run records that Auto has never been armed");
+            Check.True(session.TryToggleAutoProtocol(session.Towers[0].Id), "arm the shared Auto receiver");
+            var armedSave = session.CaptureSaveGame();
+            armedSave.Statistics.AutoProtocolUsed = null;
+            Check.True(GameSession.RestoreSaveGame(session.Content, armedSave).Statistics.AutoProtocolUsed == true,
+                "an armed receiver in a legacy checkpoint proves past Auto use");
+            Check.True(session.TryToggleAutoProtocol(session.Towers[0].Id), "disarm the shared Auto receiver");
             var archivedRun = RunHistoryEntry.FromSession(session);
+            repository.Upsert(archivedRun);
+            Check.True(repository.GetEntries().Single(run => run.RunId == session.RunId).AutoProtocolUsed == true &&
+                       archivedRun.FinalLayout!.AutoProtocolTowerId == 0,
+                "History retains past Auto use when the final layout has no armed receiver");
             Check.Equal(1, archivedRun.FinalLayout!.Towers.Count,
                 "terminal capture creates a structured layout rather than a resolution-bound screenshot");
             var inspection = archivedRun.CreateInspectionSession(session.Content);
             Check.Equal(1, inspection.Towers.Count, "archived layout reconstructs its placed tower");
             Check.Equal(0, inspection.Enemies.Count, "archived layout intentionally omits terminal enemies");
             Check.Equal(0, inspection.Projectiles.Projectiles.Count, "archived layout intentionally omits terminal projectiles");
-            inspection.HandleInspectionInput(WorldInput(new Vector2(50, 200)) with { LeftPressed = true });
+            inspection.HandleInspectionInput(WorldInput(towerPosition) with { LeftPressed = true });
             Check.Equal(inspection.Towers[0].Id, inspection.SelectedTower!.Id,
                 "archived towers remain clickable for progression and lifetime-stat inspection");
             Check.Equal(2, inspection.SelectedTower.OwnerPlayerId,
@@ -7697,6 +7866,22 @@ internal static class Program
             Check.Equal(runId, restoredSave.RunId, "checkpoint restore preserves run identity");
             var restoredNetwork = GameSession.RestoreCoOpState(session.Content, session.CaptureCoOpState(4, 0, false), 2);
             Check.Equal(runId, restoredNetwork.RunId, "co-op resync preserves run identity");
+            Check.True(restoredSave.Statistics.AutoProtocolUsed == true && restoredNetwork.Statistics.AutoProtocolUsed == true,
+                "checkpoint and co-op restore preserve past Auto use after disarming");
+            var snapshot = session.CaptureCoOpState(4, 0, false);
+            snapshot.Statistics.AutoProtocolUsed = false;
+            var neverArmed = GameSession.RestoreCoOpState(session.Content, snapshot, 2);
+            Check.True(SessionChecksum.Compute(neverArmed, 4) != SessionChecksum.Compute(restoredNetwork, 4),
+                "co-op checksums distinguish runs that armed and later disarmed Auto");
+            snapshot.AutoOverdriveTowerId = session.Towers[0].Id;
+            Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, snapshot, 2),
+                "co-op rejects an armed receiver paired with an explicit never-used flag");
+            var legacySave = session.CaptureSaveGame();
+            legacySave.Statistics.AutoProtocolUsed = null;
+            var legacySession = GameSession.RestoreSaveGame(session.Content, legacySave);
+            Check.True(legacySession.Statistics.AutoProtocolUsed is null && legacySession.TryToggleAutoProtocol(session.Towers[0].Id) &&
+                       legacySession.Statistics.AutoProtocolUsed == true,
+                "a legacy checkpoint with no receiver stays unknown until the player arms Auto");
         }
         finally
         {
@@ -7955,6 +8140,8 @@ internal static class Program
             "Apex maintains an individual cooldown beyond its active window");
         Check.Equal(1, session.Statistics.ProtocolActivations,
             "Apex self-activation participates in Protocol telemetry");
+        Check.True(session.Statistics.AutoProtocolUsed == false,
+            "Apex self-activation does not count as arming the shared Auto receiver");
         session.Enemies.Clear();
         session.Projectiles.Clear();
 
@@ -8219,7 +8406,7 @@ internal static class Program
         var definition = authored.Towers["shard_fan"];
         var tower = new TowerInstance(1, definition, new Vector2(50, 90));
         Check.True(tower.TryChooseDoctrine("shard_temper") && tower.TrySpecialize("lance_fan") && tower.TryApexUpgrade(),
-            "create an Apex Piercing Fan Protocol fixture");
+            "create an Apex Piercing Shards Protocol fixture");
         session.Towers.Add(tower);
         session.SpawnEnemy("enemy", 1, 1);
         session.Enemies.Single().UpdateMovement(5, session.Map.Path);

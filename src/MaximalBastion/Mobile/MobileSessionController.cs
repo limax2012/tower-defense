@@ -55,11 +55,7 @@ public sealed class MobileSessionController
     {
         if (Session is not { } session || Suspended || InspectingHistory) return;
         if (!float.IsFinite(elapsedSeconds) || elapsedSeconds < 0) return;
-        if (Paused)
-        {
-            session.UpdatePausedIntermission(Math.Min(elapsedSeconds, 0.1f));
-            return;
-        }
+        if (Paused) return;
         const float step = 1f / DeterministicSessionRunner.SimulationTicksPerSecond;
         _accumulator = Math.Min(_accumulator + elapsedSeconds, 6 * step);
         while (_accumulator >= step)
@@ -194,82 +190,51 @@ public sealed class MobileSessionController
         }),
         difficulties = _content.Difficulties.Values.Select(difficulty => new
         {
-            difficulty.Id, difficulty.DisplayName, difficulty.Description, difficulty.ModifierSummary
+            difficulty.Id, difficulty.DisplayName, Description = UIManager.FormatFieldSeparators(difficulty.Description), difficulty.ModifierSummary
         }),
         challenges = _content.Challenges.Values.Select(challenge => new
         {
             challenge.Id, challenge.DisplayName, challenge.Description, challenge.IsSandbox,
-            rules = ChallengeRules(challenge, _content.Towers.Count)
+            rules = ChallengeRules(challenge)
         }),
         enemies = _content.Enemies.Values,
         enemyRanks = _content.Enemies.Values.ToDictionary(enemy => enemy.Id,
             enemy => EnemyRoster.RanksFor(enemy.Id).Select(rank => rank.ToString()).ToArray()),
         signals = Enum.GetValues<EnemySignalRole>().Where(role => role != EnemySignalRole.None).Select(role => new
         {
-            id = role.ToString(), displayName = role + " Signal"
+            id = role.ToString(), displayName = EnemySignalRoleNames.DisplayName(role)
         }),
         tactics = _content.Tactics,
         settings = Settings,
         capabilities = new { onlineCoOp = false, checkpointSaves = true, offline = true }
     };
 
-    private static IReadOnlyList<string> ChallengeRules(ChallengeDefinition challenge, int totalTowerCount)
+    private static IReadOnlyList<string> ChallengeRules(ChallengeDefinition challenge)
     {
+        var rules = new List<string>();
+        if (challenge.StartingCreditsMultiplier != 1f)
+            rules.Add($"START CREDITS x{challenge.StartingCreditsMultiplier:0.00}");
         if (challenge.IsSandbox)
         {
-            return
+            rules.AddRange(
             [
-                "SOLO TEST ENVIRONMENT",
                 "UNLIMITED CREDITS + LIVES",
                 "FIXED OR IMMORTAL TARGETS",
                 "ALL RANKS + SELECTABLE SIGNAL ROLES",
                 "WAVE SIGNALS OPTIONAL; OFF BY DEFAULT",
                 "RESET TOWER DATA + PROTOCOLS"
-            ];
+            ]);
         }
-        if (challenge.CounterPressureEnabled)
+        else if (challenge.CounterPressureEnabled)
         {
-            return
+            rules.AddRange(
             [
-                $"START CREDITS x{challenge.StartingCreditsMultiplier:0.00}",
-                "W2 ACCELERATE / W3 REPAIR / W4 SHIELD",
-                "W5 JAMMER WEAKENS EVERY TOWER IN RANGE",
-                "ELITE + BOSS PRECISION DISRUPTION",
-                "FULL ROSTER + ALL SYSTEMS",
-                "RULE: SIGNAL ENEMIES SUPPORT FORMATIONS"
-            ];
+                "W2 ACCELERATE · W3 REPAIR · W4 SHIELD",
+                "W5 SUPPRESSOR WEAKENS EVERY TOWER IN RANGE",
+                "ELITE + BOSS PRECISION DISRUPTION"
+            ]);
         }
-        var available = Math.Max(0, totalTowerCount - challenge.ExcludedTowerIds.Count);
-        var lines = new List<string>
-        {
-            $"START CREDITS x{challenge.StartingCreditsMultiplier:0.00}",
-            $"TACTICAL RESERVES {(challenge.TacticalSystemsEnabled ? "ON" : "OFF")}",
-            $"TOWER PROTOCOLS {(challenge.ProtocolsEnabled ? "ON" : "OFF")}",
-            $"TOWERS AVAILABLE {available}/{Math.Max(0, totalTowerCount)}"
-        };
-        if (!challenge.SellingEnabled) lines.Add("TOWER SALES OFF");
-        var excluded = challenge.ExcludedTowerIds
-            .Select(id => id.Replace('_', ' ').ToUpperInvariant())
-            .ToArray();
-        if (excluded.Length == 0)
-        {
-            lines.Add("FULL TOWER ROSTER");
-        }
-        else
-        {
-            var split = (excluded.Length + 1) / 2;
-            lines.Add($"OFFLINE: {string.Join(" / ", excluded.Take(split))}");
-            if (split < excluded.Length) lines.Add(string.Join(" / ", excluded.Skip(split)));
-        }
-        lines.Add(challenge.Id.ToLowerInvariant() switch
-        {
-            "standard" => "RULE: ALL SYSTEMS AVAILABLE",
-            "close_quarters" => "RULE: SIGNAL ENEMIES SUPPORT FORMATIONS",
-            "core_six" => "RULE: SIX-TOWER ROSTER LOCK",
-            "no_reserves" => "RULE: TOWERS + UPGRADES ONLY; NO SALES",
-            _ => $"RULE: {challenge.Description.ToUpperInvariant()}"
-        });
-        return lines;
+        return rules;
     }
 
     private object State()
@@ -297,13 +262,28 @@ public sealed class MobileSessionController
                 active = session.PlacementTowerId is not null || session.TacticalPlacement != TacticalPlacementKind.None,
                 session.HasPlacementPreview, x = session.PlacementPreviewPosition.X, y = session.PlacementPreviewPosition.Y,
                 failure = session.PlacementFailure.ToString(),
-                nodes = session.Map.GetPowerNodes(session.PlacementPreviewPosition).Select(node => new { node.DisplayName })
+                nodes = session.Map.GetPowerNodes(session.PlacementPreviewPosition).Select(node => new { node.DisplayName }),
+                stats = session.TacticalPlacement switch
+                {
+                    TacticalPlacementKind.PulsePlate => TacticalInfo.PlateStats(_content.Tactics.EmergencyDefense,
+                        session.Generator?.Level.DefenseDamageBonus ?? 0),
+                    TacticalPlacementKind.ChargeForge => TacticalInfo.ForgeStats(_content.Tactics.Generator.Levels[0]),
+                    _ => null
+                },
+                description = session.TacticalPlacement switch
+                {
+                    TacticalPlacementKind.PulsePlate when session.IsSandbox => "Reset Test clears plates.",
+                    TacticalPlacementKind.PulsePlate => TacticalInfo.PlatePurchaseExplanation + "\n" + TacticalInfo.PlateForgeExplanation,
+                    TacticalPlacementKind.ChargeForge => TacticalInfo.ForgeProductionExplanation,
+                    _ => null
+                }
             },
             availableTowers = _content.Towers.Keys.Where(session.IsTowerAvailable),
             tactical = new
             {
                 session.TacticalSystemsEnabled, session.PulsePlatesEnabled, session.ProtocolsEnabled, session.SellingEnabled,
                 session.EmergencyInventory, session.CurrentEmergencyDirectPurchaseCost, session.CanDirectPurchaseEmergencyDefense,
+                session.CanBeginPulsePlatePlacement, session.CanUseForgeControl,
                 plateLabel = UIManager.PulsePlateButtonLabel(session),
                 plateCount = session.EmergencyDefenses.Count, plateCapacity = _content.Tactics.EmergencyDefense.MaximumActive,
                 session.OverdriveCooldownRemaining, session.AutoOverdriveTowerId, session.ApexUpgradesUnlocked
@@ -319,8 +299,8 @@ public sealed class MobileSessionController
                 healthScale = wave.HealthMultiplier * session.Difficulty.EnemyHealthMultiplier,
                 speedScale = wave.SpeedMultiplier * session.Difficulty.EnemySpeedMultiplier
             },
-            AnnouncementTitle = showAnnouncement ? session.AnnouncementTitle : null,
-            AnnouncementSubtitle = showAnnouncement ? session.AnnouncementSubtitle : null,
+            AnnouncementTitle = showAnnouncement ? UIManager.FormatFieldSeparators(session.AnnouncementTitle) : null,
+            AnnouncementSubtitle = showAnnouncement ? UIManager.FormatFieldSeparators(session.AnnouncementSubtitle) : null,
             AnnouncementRemaining = showAnnouncement ? session.AnnouncementRemaining : 0,
             sandbox = new { session.SandboxWaveActive, session.SandboxWaveSignalsEnabled },
             result = session.IsDefeat || session.IsVictory ? RunHistoryEntry.FromSession(session) : null
@@ -384,7 +364,15 @@ public sealed class MobileSessionController
     {
         selected = session.SelectedGenerator is not null, level = generator.LevelIndex + 1,
         generator.ProductionRemaining, generator.Level.Capacity, generator.Level.ProductionSeconds,
-        generator.CanUpgrade, generator.UpgradeCost, generator.SellValue
+        generator.CanUpgrade, generator.UpgradeCost, generator.SellValue,
+        description = TacticalInfo.ForgeProductionExplanation,
+        stats = session.SelectedGenerator is null ? null : TacticalInfo.ForgeStats(generator.Level, built: true),
+        upgrade = session.SelectedGenerator is not null && !InspectingHistory && generator.CanUpgrade ? new
+        {
+            name = $"Plate Forge · Level {generator.LevelIndex + 2}", summary = TacticalInfo.ForgeProductionExplanation,
+            command = "UpgradeGenerator", cost = generator.UpgradeCost, unlocked = true,
+            stats = TacticalInfo.ForgeStats(generator.Level, built: true, preview: generator.Definition.Levels[generator.LevelIndex + 1])
+        } : null
     };
 
     private bool CanMutate => Session is { IsVictory: false, IsDefeat: false } && !Paused && !Suspended && !InspectingHistory;

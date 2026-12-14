@@ -24,7 +24,7 @@ public sealed partial class VisualVerificationGame
             {
                 if (definition.Id == "signal_beacon" && state == 1) continue;
                 var active = TowerSignalPixels(definition, stage, state, .17f, true);
-                var name = state == 1 ? "Jammer" : "Disrupt";
+                var name = state == 1 ? "Suppressor" : "Disrupt";
                 Require(active.Zip(normal, (left, right) => left != right).Count(changed => changed) >= 8,
                     $"{definition.DisplayName} stage {stage}: {name} visibly changes physical hardware at field scale.", assertions);
                 Require(active.SequenceEqual(TowerSignalPixels(definition, stage, state, .61f, true)),
@@ -214,7 +214,7 @@ public sealed partial class VisualVerificationGame
             StatusLabel(font, definitions[row].DisplayName, new Vector2(28, y + 88), .6f);
             for (var state = 0; state < 3; state++)
                 StatusLabel(font, state == 0 ? "NORMAL" : state == 2 ? "DISRUPTED" :
-                    definitions[row].Id == "signal_beacon" ? "JAMMER: IMMUNE" : "JAMMED",
+                    definitions[row].Id == "signal_beacon" ? "SUPPRESSOR: IMMUNE" : "SUPPRESSED",
                     new Vector2(310 + state * 380, y + 10), .55f);
         }
         _batch.End();

@@ -13,6 +13,8 @@ public sealed partial class VisualVerificationGame
     private void AssertUnifiedHud(GameContent content, SpriteFont font, SpriteFont display,
         ICollection<string> assertions, ICollection<VisualVerificationScene> scenes)
     {
+        VerifyTacticalHotkeys(content, font, display, assertions, scenes);
+        VerifyPlatePlacementTooltip(content, font, display, assertions, scenes);
         var ui = new UIManager(font, display);
         ConfigureUi(ui, content);
         var campaign = new GameSession(content, "crosswind_basin", "bastion", "close_quarters");
@@ -23,9 +25,46 @@ public sealed partial class VisualVerificationGame
             session.SpawnEnemy("t3_brute", 1, 1);
             session.Enemies[^1].SetSandboxPathDistance(220, session.Map.Path);
         }
-        ui.HandleGameplayInput(Pointer(100, 600), campaign);
+        ui.HandleGameplayInput(Pointer(0, 0), campaign);
         var checksum = SessionChecksum.Compute(campaign, 0);
         var normal = RenderPixels(ui, GameState.Playing, campaign);
+        var tacticalShadow = ColorBounds(normal, new Rectangle(990, 194, 60, 8), ColorPalette.Canvas);
+        var towersTitle = ColorBounds(normal, new Rectangle(980, 207, 90, 20), ColorPalette.Paper);
+        var upperDivider = ColorBounds(normal, new Rectangle(980, 197, 280, 10), ColorPalette.Divider);
+        Require(tacticalShadow.Height > 0 && towersTitle.Height > 0 && upperDivider.Width == 280 && upperDivider.Height == 1 &&
+                Math.Abs((upperDivider.Top - tacticalShadow.Bottom) - (towersTitle.Top - upperDivider.Bottom)) <= 1,
+            "The Towers divider is centered between the tactical button shadow and the visible heading.", assertions);
+        var intelHeader = new Rectangle(980, 443, 280, 31);
+        var intelDivider = ColorBounds(normal, intelHeader, ColorPalette.Divider);
+        var intelTitle = ColorBounds(normal, intelHeader, ColorPalette.Paper);
+        Require(intelTitle.Height > 0 && intelDivider.Width == upperDivider.Width && intelDivider.Height == 1 &&
+                Math.Abs((intelDivider.Top - 443) - (intelTitle.Top - intelDivider.Bottom)) <= 1,
+            "The Intel divider is centered between the last tower row and the visible Intel heading.", assertions);
+        var intelArea = new Rectangle(972, 474, 296, 238);
+        var hintText = ColorBounds(normal, intelArea, ColorPalette.Muted);
+        Require(hintText.Width > 100 && hintText.Height is > 3 and < 16 &&
+                Math.Abs(hintText.Center.X - intelArea.Center.X) <= 2 &&
+                Math.Abs(hintText.Center.Y - intelArea.Center.Y) <= 2,
+            $"Empty Intel centers its muted, single-line hint in both directions (text bounds {hintText}).", assertions);
+        const int scale = GameConstants.RenderScale;
+        var hintPixels = Enumerable.Range(hintText.Top * scale, hintText.Height * scale)
+            .SelectMany(y => Enumerable.Range(hintText.Left * scale, hintText.Width * scale)
+                .Select(x => y * GameConstants.RenderWidth + x))
+            .Where(index => normal[index] == ColorPalette.Muted).ToArray();
+        ui.HandleGameplayInput(Pointer(1042, 247), campaign);
+        var towerPreview = RenderPixels(ui, GameState.Playing, campaign);
+        CheckPopulatedIntel(towerPreview, "Tower shop preview");
+        var enemy = campaign.Enemies.Single();
+        var enemyPosition = PresentationFrame.Create(campaign, 0).EnemyPosition(enemy);
+        var selectEnemy = Pointer(enemyPosition.X, enemyPosition.Y, leftPressed: true);
+        if (ui.HandleGameplayInput(selectEnemy, campaign) == UiAction.None)
+            campaign.HandleWorldInput(selectEnemy);
+        Require(ui.SelectedEnemyIntelTarget(campaign) == enemy,
+            "Clicking the enemy on the field pins its Intel.", assertions);
+        ui.HandleGameplayInput(Pointer(0, 0), campaign);
+        var enemyIntel = RenderPixels(ui, GameState.Playing, campaign);
+        CheckPopulatedIntel(enemyIntel, "Selected enemy");
+        ui.HandleGameplayInput(Pointer(0, 0) with { RightPressed = true }, campaign);
         ui.HandleGameplayInput(Pointer(346, 22), campaign);
         var hovering = RenderPixels(ui, GameState.Playing, campaign);
         Require(CountChangedPixels(normal, hovering, new Rectangle(0, 0, 1280, 56)) == 0,
@@ -157,6 +196,18 @@ public sealed partial class VisualVerificationGame
             using var rendered = RenderScene(ui, state, session);
             using var native = DownsampleEnemyLaneScene(rendered);
             scenes.Add(SaveTierScene(native, file));
+        }
+
+        void CheckPopulatedIntel(Color[] frame, string subject)
+        {
+            var headingInk = CountColorPixels(frame, intelTitle, ColorPalette.Paper);
+            var emptyHeadingInk = CountColorPixels(normal, intelTitle, ColorPalette.Paper);
+            Require(headingInk >= .75f * emptyHeadingInk,
+                $"{subject} keeps the Intel heading in place ({headingInk} of {emptyHeadingInk} title pixels).", assertions);
+            var retainedHintPixels = hintPixels.Count(index => frame[index] == ColorPalette.Muted);
+            Require(retainedHintPixels < hintPixels.Length / 4 &&
+                    CountColorPixels(frame, new Rectangle(1040, 486, 120, 18), ColorPalette.Paper) > 30,
+                $"{subject} displays its name and replaces the centered hint ({retainedHintPixels} of {hintPixels.Length} hint pixels remain).", assertions);
         }
 
         static Rectangle ColorBounds(Color[] pixels, Rectangle region, params Color[] colors)

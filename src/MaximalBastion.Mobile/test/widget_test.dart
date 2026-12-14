@@ -4,8 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maximal_bastion_mobile/engine/engine_bridge.dart';
 import 'package:maximal_bastion_mobile/ui/bastion_app.dart';
+import 'package:maximal_bastion_mobile/ui/tower_glyph.dart';
 
-EngineBridge playing() => EngineBridge()
+class _DragBridge extends EngineBridge {
+  final actions = <String>[];
+  final commands = <JsonMap>[];
+  @override
+  Future<dynamic> request(String action, [JsonMap? data]) async {
+    actions.add(action);
+    if (action == 'command' && data != null) commands.add(data);
+  }
+}
+
+EngineBridge playing([EngineBridge? bridge]) => (bridge ?? EngineBridge())
   ..ready = true
   ..catalog = {
     'towers': List.generate(
@@ -34,7 +45,8 @@ EngineBridge playing() => EngineBridge()
     'tactical': {
       'tacticalSystemsEnabled': true,
       'pulsePlatesEnabled': true,
-      'emergencyInventory': 3,
+      'canBeginPulsePlatePlacement': false,
+      'plateLabel': 'BUY 1 PLATE FOR 75 | FIELD 15/16',
     },
   };
 
@@ -63,18 +75,41 @@ void main() {
         );
         expect(tester.takeException(), isNull);
         expect(find.byTooltip('Fit whole map'), findsOneWidget);
+        expect(
+          find.byTooltip('Tower 0\n100 credits · Area control'),
+          findsOneWidget,
+        );
+        final buyPlate = find.widgetWithText(
+          TextButton,
+          'Buy 1 plate for 75\nField 15/16',
+        );
+        expect(tester.widget<TextButton>(buyPlate).onPressed, isNull);
+        await tester.tap(buyPlate);
+        await tester.pump();
+        expect(bridge.error, isNull);
         bridge.state['isSandbox'] = true;
         bridge.state['tactical'] = {
           'tacticalSystemsEnabled': false,
           'pulsePlatesEnabled': true,
-          'emergencyInventory': 0,
+          'canBeginPulsePlatePlacement': true,
+          'plateLabel': 'UNLIMITED PLATES | FIELD 0/16',
         };
         bridge.receive(
           jsonEncode({'type': 'state', 'protocol': 1, 'state': bridge.state}),
         );
         await tester.pump();
-        expect(find.text('◎ ∞'), findsOneWidget);
+        expect(
+          tester
+              .widget<TextButton>(
+                find.widgetWithText(TextButton, 'Unlimited plates\nField 0/16'),
+              )
+              .onPressed,
+          isNotNull,
+        );
         expect(find.text('Forge'), findsNothing);
+        expect(find.text('100 credits'), findsNothing);
+        expect(find.text('Lab controls'), findsOneWidget);
+        expect(find.text('Test wave'), findsNothing);
         expect(tester.takeException(), isNull);
         bridge.state['placement'] = {
           'active': true,
@@ -91,11 +126,205 @@ void main() {
         await tester.pump();
         expect(tester.takeException(), isNull);
         expect(find.text('Tower 0'), findsOneWidget);
+        expect(find.text('Area control'), findsOneWidget);
+        expect(find.textContaining('100 credits'), findsNothing);
+        expect(find.text('Position ready'), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
         bridge.dispose();
       });
     }
   }
+  testWidgets('A dragged tower uses the game model on a valid field preview', (
+    tester,
+  ) async {
+    final bridge = _DragBridge();
+    playing(bridge);
+    addTearDown(bridge.dispose);
+    await tester.pumpWidget(
+      BastionApp(bridge: bridge, surface: const SizedBox()),
+    );
+    final catalog = tester.getCenter(
+      find.byWidgetPredicate(
+        (w) => w is Draggable<JsonMap> && w.data?['id'] == 'tower0',
+      ),
+    );
+    final field =
+        tester.getCenter(find.byKey(const ValueKey('battlefield-input'))) +
+        const Offset(0, 44);
+    final glyph = find.byWidgetPredicate(
+      (w) => w is TowerGlyph && w.size == 48,
+    );
+    final gesture = await tester.startGesture(catalog);
+    await gesture.moveBy(const Offset(0, 24));
+    await tester.pump();
+    expect(bridge.actions, contains('beginPlacement'));
+    expect(glyph, findsOneWidget);
+
+    void setPreview(bool valid) {
+      bridge.state['placement'] = {
+        'active': true,
+        'towerId': 'tower0',
+        'kind': 'Tower',
+        'hasPlacementPreview': valid,
+        'failure': valid ? 'None' : 'OutsideBuildableRegion',
+      };
+      bridge.receive(
+        jsonEncode({'type': 'state', 'protocol': 1, 'state': bridge.state}),
+      );
+    }
+
+    setPreview(false);
+    await tester.pump();
+    await gesture.moveTo(field);
+    await tester.pump();
+    expect(bridge.actions, contains('pointer'));
+    expect(glyph, findsOneWidget);
+    setPreview(true);
+    await tester.pump();
+    expect(glyph, findsNothing);
+    await gesture.moveTo(catalog);
+    await tester.pump();
+    expect(glyph, findsOneWidget);
+    await gesture.moveTo(field);
+    await tester.pump();
+    expect(glyph, findsNothing);
+    await gesture.up();
+    await tester.pump();
+    expect(find.text('Place here'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Invalid build and road positions show their reason in red', (
+    tester,
+  ) async {
+    final bridge = playing();
+    addTearDown(bridge.dispose);
+    await tester.pumpWidget(
+      BastionApp(bridge: bridge, surface: const SizedBox()),
+    );
+    for (final (kind, failure, label) in [
+      ('Tower', 'OutsideBuildableRegion', 'Outside build zone'),
+      ('ChargeForge', 'OutsideBuildableRegion', 'Outside build zone'),
+      ('PulsePlate', 'MustBeOnPath', 'Not on road'),
+    ]) {
+      bridge.state['placement'] = {
+        'active': true,
+        'kind': kind,
+        if (kind == 'Tower') 'towerId': 'tower0',
+        'failure': failure,
+      };
+      bridge.receive(
+        jsonEncode({'type': 'state', 'protocol': 1, 'state': bridge.state}),
+      );
+      await tester.pump();
+      expect(
+        tester.widget<Text>(find.text(label)).style?.color,
+        const Color(0xffbc2f5a),
+      );
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'Forge shows capacity, storage and a confirmable upgrade preview',
+    (tester) async {
+      final bridge = _DragBridge();
+      playing(bridge);
+      addTearDown(bridge.dispose);
+      bridge.catalog['tactics'] = {
+        'generator': {'purchaseCost': 300},
+      };
+      bridge.state['tactical']['emergencyInventory'] = 1;
+      bridge.state['tactical']['canUseForgeControl'] = false;
+      await tester.pumpWidget(
+        BastionApp(bridge: bridge, surface: const SizedBox()),
+      );
+      final forgeButton = find.widgetWithText(TextButton, 'Forge');
+      expect(tester.widget<TextButton>(forgeButton).onPressed, isNull);
+
+      bridge.state['tactical']['canUseForgeControl'] = true;
+      bridge.state['placement'] = {
+        'active': true,
+        'kind': 'ChargeForge',
+        'failure': 'None',
+        'stats': [
+          {'label': 'TIME / PLATE', 'value': '34s'},
+          {'label': 'CAPACITY', 'value': '3'},
+          {'label': 'PLATE DAMAGE', 'value': '+0%'},
+        ],
+        'description': 'Produces plates during waves.',
+      };
+      bridge.receive(
+        jsonEncode({'type': 'state', 'protocol': 1, 'state': bridge.state}),
+      );
+      await tester.pump();
+      expect(tester.widget<TextButton>(forgeButton).onPressed, isNotNull);
+      expect(find.text('CAPACITY'), findsOneWidget);
+      expect(find.text('STORAGE'), findsNothing);
+      expect(find.text('+0%'), findsOneWidget);
+
+      bridge.state['placement'] = {'active': false};
+      bridge.state['generator'] = {
+        'selected': true,
+        'level': 1,
+        'capacity': 3,
+        'description': 'Produces plates during waves.',
+        'stats': [
+          {'label': 'TIME / PLATE', 'value': '34s'},
+          {'label': 'STORAGE', 'value': '3'},
+          {'label': 'PLATE DAMAGE', 'value': '+0%'},
+        ],
+        'upgrade': {
+          'name': 'Plate Forge · Level 2',
+          'summary': 'Produces plates during waves.',
+          'cost': 180,
+          'unlocked': true,
+          'command': 'UpgradeGenerator',
+          'stats': [
+            {
+              'label': 'TIME / PLATE',
+              'previousValue': '34s',
+              'value': '26s',
+              'direction': 'Increase',
+            },
+            {
+              'label': 'STORAGE',
+              'previousValue': '3',
+              'value': '4',
+              'direction': 'Increase',
+            },
+            {
+              'label': 'PLATE DAMAGE',
+              'previousValue': '+0%',
+              'value': '+15%',
+              'direction': 'Increase',
+            },
+          ],
+        },
+      };
+      bridge.receive(
+        jsonEncode({'type': 'state', 'protocol': 1, 'state': bridge.state}),
+      );
+      await tester.pump();
+      expect(find.text('3'), findsOneWidget);
+      expect(find.text('26s'), findsNothing);
+      final upgrade = find.text('Upgrade · 180');
+      await tester.ensureVisible(upgrade);
+      await tester.tap(upgrade);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.arrow_forward), findsNWidgets(3));
+      expect(find.text('4'), findsOneWidget);
+      expect(find.text('26s'), findsOneWidget);
+      expect(bridge.commands, isEmpty);
+      final confirm = find.text('Confirm · 180');
+      await tester.ensureVisible(confirm);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(bridge.commands.single, {'type': 'UpgradeGenerator'});
+    },
+  );
+
   testWidgets('Menus remain scrollable with large text on a small phone', (
     tester,
   ) async {
@@ -115,6 +344,280 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Music'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    bridge.dispose();
+  });
+
+  testWidgets('Setup shows difficulty stats and mode-specific rules once', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const description = 'Enemy health 100% · Enemy speed 100% · 12 lives';
+    const summary =
+        'ENEMY HP 100% | SPEED 100% | START CREDITS 100% | 12 LIVES | 30 WAVES';
+    final bridge = playing()
+      ..state = {'screen': 'menu'}
+      ..catalog = {
+        'challenges': [
+          {
+            'id': 'standard',
+            'displayName': 'Standard',
+            'description':
+                'Full roster | Plates, Forge, Protocols, and selling enabled.',
+            'rules': [],
+          },
+          {
+            'id': 'close_quarters',
+            'displayName': 'Signal Gauntlet',
+            'rules': ['W2 ACCELERATE · W3 REPAIR · W4 SHIELD'],
+          },
+        ],
+        'difficulties': [
+          {
+            'id': 'normal',
+            'displayName': 'Medium',
+            'description': description,
+            'modifierSummary': summary,
+          },
+        ],
+      };
+    await tester.pumpWidget(
+      BastionApp(bridge: bridge, surface: const SizedBox()),
+    );
+    await tester.tap(find.text('New defense'));
+    await tester.pumpAndSettle();
+    expect(find.text(summary), findsOneWidget);
+    expect(find.text(description), findsNothing);
+    expect(find.textContaining('Full roster |'), findsOneWidget);
+    expect(find.text('Full tower roster'), findsNothing);
+    await tester.ensureVisible(find.text('Standard'));
+    await tester.tap(find.text('Standard'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Signal Gauntlet').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('W2 accelerate'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    bridge.dispose();
+  });
+
+  for (final branch in [false, true]) {
+    testWidgets('Permanent role prompt applies to branch choice: $branch', (
+      tester,
+    ) async {
+      final bridge = playing();
+      bridge.state['selected'] = {
+        'id': 1,
+        'displayName': 'Needle Turret',
+        'upgrades': [
+          if (branch) ...[
+            {
+              'name': 'Cycler',
+              'cost': 80,
+              'unlocked': true,
+              'summary': 'Higher rate',
+            },
+            {
+              'name': 'Aperture',
+              'cost': 90,
+              'unlocked': true,
+              'summary': 'Longer range',
+            },
+          ] else
+            {
+              'id': 'apex',
+              'name': 'Apex',
+              'cost': 600,
+              'unlocked': false,
+              'summary': 'Self-activating Protocol',
+            },
+        ],
+      };
+      await tester.pumpWidget(
+        BastionApp(bridge: bridge, surface: const SizedBox()),
+      );
+      await tester.tap(
+        branch ? find.textContaining('Choose upgrade') : find.text('APEX'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Choose an upgrade'),
+        branch ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text('Choose a permanent role.'),
+        branch ? findsOneWidget : findsNothing,
+      );
+      expect(find.text(branch ? 'Cycler' : 'Apex'), findsOneWidget);
+      if (!branch) {
+        expect(find.text('Unlocked after wave 20.'), findsOneWidget);
+        final confirm = tester.widget<ButtonStyleButton>(
+          find
+              .ancestor(
+                of: find.text('Confirm · 600'),
+                matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+              )
+              .first,
+        );
+        expect(confirm.onPressed, isNull);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      bridge.dispose();
+    });
+  }
+
+  testWidgets(
+    'Sandbox branch selection and confirmation omit campaign prices',
+    (tester) async {
+      final bridge = playing();
+      bridge.state['isSandbox'] = true;
+      bridge.state['selected'] = {
+        'id': 1,
+        'displayName': 'Needle Turret',
+        'upgrades': [
+          for (final name in ['Quick Feed', 'Heavy Needles'])
+            {
+              'name': name,
+              'cost': 45,
+              'unlocked': true,
+              'summary': 'Test doctrine',
+            },
+        ],
+      };
+      await tester.pumpWidget(
+        BastionApp(bridge: bridge, surface: const SizedBox()),
+      );
+      await tester.tap(find.text('Choose upgrade'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('45 credits'), findsNothing);
+      await tester.tap(find.text('Quick Feed'));
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm'), findsOneWidget);
+      expect(find.text('Confirm · 45'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      bridge.dispose();
+    },
+  );
+
+  testWidgets('Recorded towers show only earned control and support', (
+    tester,
+  ) async {
+    final bridge = playing();
+    addTearDown(bridge.dispose);
+    bridge.state['screen'] = 'inspect';
+    bridge.state['mutable'] = false;
+    bridge.state['selected'] = {
+      'id': 1,
+      'displayName': 'Frost Spire',
+      'progression': 'Tier 2',
+      'lifetimeDamage': 40,
+      'lifetimeKills': 2,
+      'lifetimeControlSeconds': 0,
+      'lifetimeSupportDamageEquivalent': 0,
+    };
+    await tester.pumpWidget(
+      BastionApp(bridge: bridge, surface: const SizedBox()),
+    );
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lifetime damage: 40'), findsOneWidget);
+    expect(find.text('Kills: 2'), findsOneWidget);
+    for (final (control, support, controlLabel, supportLabel) in [
+      (0.0, 0.0, null, null),
+      (0.01, 0.25, 'Control: <0.1s', 'Support contribution: <1'),
+      (0.05, 0.5, 'Control: 0.1s', 'Support contribution: 1'),
+      (3.25, 6.75, 'Control: 3.3s', 'Support contribution: 7'),
+    ]) {
+      bridge.state['selected']['lifetimeControlSeconds'] = control;
+      bridge.state['selected']['lifetimeSupportDamageEquivalent'] = support;
+      bridge.receive(
+        jsonEncode({'type': 'state', 'protocol': 1, 'state': bridge.state}),
+      );
+      await tester.pump();
+      if (controlLabel == null || supportLabel == null) {
+        expect(find.textContaining('Control:'), findsNothing);
+        expect(find.textContaining('Support contribution:'), findsNothing);
+      } else {
+        expect(find.text(controlLabel), findsOneWidget);
+        expect(find.text(supportLabel), findsOneWidget);
+      }
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Apex reference retains cost and changed multipliers', (
+    tester,
+  ) async {
+    final bridge = playing();
+    addTearDown(bridge.dispose);
+    bridge.catalog['towers'] = [
+      {
+        'id': 'signal_beacon',
+        'displayName': 'Signal Beacon',
+        'role': 'Support',
+        'purchaseCost': 300,
+        'apex': {
+          'upgradeCost': 1250,
+          'damageMultiplier': 1,
+          'attackSpeedMultiplier': 1.0,
+          'projectileSpeedMultiplier': 1.0,
+          'rangeMultiplier': 1.12,
+          'utilityMultiplier': 1.18,
+        },
+      },
+    ];
+    bridge.state['paused'] = true;
+    bridge.state['placement'] = {
+      'active': true,
+      'kind': 'Tower',
+      'towerId': 'signal_beacon',
+      'failure': 'None',
+    };
+    await tester.pumpWidget(
+      BastionApp(bridge: bridge, surface: const SizedBox()),
+    );
+    final reference = find.text('Tower reference');
+    await tester.ensureVisible(reference);
+    await tester.tap(reference);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('utility Multiplier: 1.18'));
+    expect(find.text('range Multiplier: 1.12'), findsOneWidget);
+    expect(find.text('upgrade Cost: 1250'), findsOneWidget);
+    expect(find.textContaining('damage Multiplier:'), findsNothing);
+    expect(find.textContaining('attack Speed Multiplier:'), findsNothing);
+    expect(find.textContaining('projectile Speed Multiplier:'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Clearing Sandbox towers uses a title-only confirmation', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final bridge = playing();
+    bridge.state['isSandbox'] = true;
+    await tester.pumpWidget(
+      BastionApp(bridge: bridge, surface: const SizedBox()),
+    );
+    await tester.tap(find.text('Lab controls'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Clear towers'));
+    await tester.tap(find.text('Clear towers'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clear all towers?'), findsOneWidget);
+    expect(
+      tester.widget<AlertDialog>(find.byType(AlertDialog)).content,
+      isNull,
+    );
+    expect(find.text('Clear'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Clear towers'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     bridge.dispose();
   });

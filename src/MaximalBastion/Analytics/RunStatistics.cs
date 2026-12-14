@@ -30,6 +30,7 @@ public sealed class RunStatistics
     public int GeneratedCharges { get; private set; }
     public int GeneratorPurchases { get; private set; }
     public int GeneratorUpgrades { get; private set; }
+    public bool? AutoProtocolUsed { get; internal set; } = false;
     public int ProtocolActivations => (int)Math.Min(int.MaxValue, _towers.Values.Sum(x => (long)x.Overdrives));
     public IReadOnlyCollection<RunTowerStatistics> Towers => _towers.Values;
     public IReadOnlyCollection<RunEnemyStatistics> Enemies => _enemies.Values;
@@ -110,6 +111,7 @@ public sealed class RunStatistics
             GeneratedCharges = GeneratedCharges,
             GeneratorPurchases = GeneratorPurchases,
             GeneratorUpgrades = GeneratorUpgrades,
+            AutoProtocolUsed = AutoProtocolUsed,
             TowerDefinitionByInstance = new Dictionary<int, string>(_towerDefinitionByInstance),
             Towers = _towers.Values.Select(x => new RunTowerStatisticsSaveData
             {
@@ -157,6 +159,7 @@ public sealed class RunStatistics
         GeneratedCharges = Math.Max(0, data.GeneratedCharges);
         GeneratorPurchases = Math.Max(0, data.GeneratorPurchases);
         GeneratorUpgrades = Math.Max(0, data.GeneratorUpgrades);
+        AutoProtocolUsed = _session.AutoOverdriveTowerId > 0 ? true : data.AutoProtocolUsed;
         _towerByInstance.Clear();
         _towerDefinitionByInstance.Clear();
         _towerInstances.Clear();

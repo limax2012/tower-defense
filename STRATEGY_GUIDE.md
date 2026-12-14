@@ -19,7 +19,7 @@ Maximal Bastion rewards route coverage, counter timing, and completed upgrade ro
 Needle is the best opening filler and remains useful wherever several firing windows overlap. Its low price makes it ideal for learning a route, but small hits lose efficiency against armor unless upgraded appropriately.
 
 - **Quick Feed → Ricochet Array:** crowd coverage. Use where grouped enemies remain close enough for the secondary hit.
-- **Precision Feed → Piercing Rail:** armor-aware direct fire. Use on long approaches or against durable targets.
+- **Heavy Needles → Piercing Rail:** armor-aware direct fire. Use on long approaches or against durable targets.
 - **Targeting:** First by default; Armored can be useful for Piercing Rail.
 - **Late game:** keep efficient, well-positioned Needles. Replace isolated low-impact copies when the same footprint can support a completed Breaker, Prism, or another missing counter.
 
@@ -28,33 +28,33 @@ Needle is the best opening filler and remains useful wherever several firing win
 Frost is strongest where its area can repeatedly touch a busy lane. It defaults to Fastest so it distributes slow toward enemies most likely to escape instead of repeatedly choosing an already-controlled front target.
 
 - **Deep Chill → Permafrost:** reaches the 60% slow cap with the widest area and longest duration. Best when several other towers exploit the added firing time.
-- **Frost Bolt → Hail Barrage:** more direct damage with lighter control. Best when the defense already has enough slowing.
+- **Heavy Hail → Hail Barrage:** more direct damage with lighter control. Best when the defense already has enough slowing.
 - **Targeting:** Fastest is the general choice. Support is situational in Signal Gauntlet if the carrier is the immediate danger.
 - **Pairing:** any damage tower benefits from Frost. Arc gains no special damage multiplier; the combination is useful because both affect groups and layer slow with stun.
 
-Frost costs 140 to place and 85 for either doctrine. Deep Chill at tier two applies 49.56% slow for 2.596 seconds; Frost Bolt applies 31.5% for 1.65 seconds and deals more direct damage. Permafrost costs another 140, Hail Barrage 155, and Apex 650. The completed branches trade control against damage rather than making one doctrine universally better.
+Frost costs 140 to place and 85 for either doctrine. Deep Chill at tier two applies 49.56% slow for 2.596 seconds; Heavy Hail applies 31.5% for 1.65 seconds and deals more direct damage. Permafrost costs another 140, Hail Barrage 155, and Apex 650. The completed branches trade control against damage rather than making one doctrine universally better.
 
 Each pair below shows the completed branch **before / after Apex**, without support, nodes or an active Protocol. Values are rounded; raw DPS is damage per shot times firing rate, before armor or additional splash recipients.
 
 | Doctrine → final role | Total credits | Effective slow | Slow seconds | Splash radius | Range | Raw DPS |
 |---|---:|---:|---:|---:|---:|---:|
 | Deep Chill → Permafrost | 365 / 1,015 | 60% / 60% | 4.01 / 4.73 | 49.56 / 58.48 | 178 / 192.24 | 3.12 / 4.30 |
-| Frost Bolt → Permafrost | 365 / 1,015 | 46.5% / 54.9% | 2.55 / 3.01 | 31.50 / 37.17 | 181.56 / 196.08 | 5.81 / 8.02 |
+| Heavy Hail → Permafrost | 365 / 1,015 | 46.5% / 54.9% | 2.55 / 3.01 | 31.50 / 37.17 | 181.56 / 196.08 | 5.81 / 8.02 |
 | Deep Chill → Hail Barrage | 380 / 1,030 | 41.3% / 48.7% | 2.12 / 2.51 | 37.76 / 44.56 | 175 / 189 | 11.40 / 15.73 |
-| Frost Bolt → Hail Barrage | 380 / 1,030 | 26.3% / 31.0% | 1.35 / 1.59 | 24 / 28.32 | 178.50 / 192.78 | 21.26 / 29.34 |
+| Heavy Hail → Hail Barrage | 380 / 1,030 | 26.3% / 31.0% | 1.35 / 1.59 | 24 / 28.32 | 178.50 / 192.78 | 21.26 / 29.34 |
 
-Deep Chill Permafrost gains no further slow strength from Apex. Its value is longer and wider control, more reach, 38% more raw DPS, faster projectiles, and its own automatic Flash Freeze. Flash Freeze applies 50% slow for 2.5 seconds within radius 170 and grants 45% attack rate and 15% range for six seconds, with an 18-second cooldown. Apex automation remains available in Entrenched. Whether that is worth 650 depends on coverage, available space and the need for independent Protocols; an extra tower can be better where it opens another useful firing window.
+Deep Chill Permafrost gains no further slow strength from Apex. Its value is longer and wider control, more reach, 38% more raw DPS, faster projectiles, and its own automatic Flash Chill. Flash Chill applies 50% slow for 2.5 seconds within radius 170 and grants 45% attack rate and 15% range for six seconds, with an 18-second cooldown. Apex automation remains available in Entrenched. Whether that is worth 650 depends on coverage, available space and the need for independent Protocols; an extra tower can be better where it opens another useful firing window.
 
-Elite and Boss status durations are 70% and 40% of the listed duration. Longer duration therefore matters even when strength is capped. Slow retains the strongest active magnitude, up to the 60% movement-reduction cap, with one shared timer. Each hit sets that timer to the greater of its current remaining time and the incoming duration; durations do not add together. Weaker Frost shots, Flash Freeze, or Pulse Plates can therefore maintain an already stronger Slow.
+Elite and Boss status durations are 70% and 40% of the listed duration. Longer duration therefore matters even when strength is capped. Slow retains the strongest active magnitude, up to the 60% movement-reduction cap, with one shared timer. Each hit sets that timer to the greater of its current remaining time and the incoming duration; durations do not add together. Weaker Frost shots, Flash Chill, or Pulse Plates can therefore maintain an already stronger Slow.
 
 ### Shard Fan — close crowd coverage
 
-Shard Fan converts a good close-range corner into efficient multi-hit pressure. Poor placement hurts it more than most towers because both range and firing angle matter.
+Shard Fan converts a close-range corner into efficient multi-hit pressure. Its guided shards distribute across the selected target and nearby enemies within range. Placement matters because its short reach limits how long it can fire.
 
-- **Wide Scatter → Shard Barrage:** broad crowd clearing on bends and long dwell zones.
-- **Focused Shards → Piercing Fan:** tighter, harder volleys against armor and narrow lanes.
-- **Targeting:** First normally keeps the fan aimed into the leading pack.
-- **Placement:** put it close enough that several pellets connect; do not spend a premium central position on a route it only clips.
+- **Shard Swarm → Shard Barrage:** more shards for crowd clearing on bends and long dwell zones.
+- **Focused Shards → Piercing Shards:** harder-hitting shards with more armor pierce against armored groups.
+- **Targeting:** First selects the leading enemy as the primary target; the remaining shards spread among nearby enemies in range.
+- **Placement:** cover busy route segments so enemies remain in range for repeated volleys.
 
 ### Watchtower — remote priority fire
 
@@ -82,7 +82,7 @@ Other sources keep losing duration while they wait and can take over when select
 
 Breaker should arrive before armored groups become the run's bottleneck. Armor Break also increases the effectiveness of subsequent small hits from the rest of the defense.
 
-- **Rapid Breech → Armor Shatter:** frequent, four-target armor reduction for mixed armored packs.
+- **Rapid Loader → Armor Shatter:** frequent, four-target armor reduction for mixed armored packs.
 - **Heavy Barrel → Piercing Round:** homing, tightly capped heavy hits for armored elites and bosses.
 - **Targeting:** Armored is usually best; Support in Signal Gauntlet when carriers are present.
 - **Planning:** one completed Breaker can unlock the damage already present in many Needle, Shard, or Arc attacks.
@@ -91,8 +91,8 @@ Breaker should arrive before armored groups become the run's bottleneck. Armor B
 
 Beacon is an investment in other towers. It does not attack and should not be purchased until a useful cluster already exists.
 
-- **Field Amplifier → Rapid Field:** strongest attack-rate support in a medium field.
-- **Expanded Field → Extended Field:** widest aura and largest tower-range increase.
+- **Field Amplifier → Rapid Relay:** strongest attack-rate support in a medium field.
+- **Expanded Field → Range Relay:** widest aura and largest tower-range increase.
 - **Placement:** count the recipients and their quality. Four strong towers is a useful benchmark; supporting six weak or badly positioned towers does not make them efficient.
 - **Overlap:** a tower uses the strongest Beacon values affecting it. Two overlapping Beacons do not add their bonuses, so separate their coverage.
 - **Surge Nodes:** combat towers usually deserve the node footprint first. A Beacon just outside the node can support the cluster without consuming a boosted combat position.
@@ -101,7 +101,7 @@ Beacon is an investment in other towers. It does not attack and should not be pu
 
 Arc Relay is strongest against dense groups where each chain can find another target. It is weaker against isolated enemies and needs other focused damage for bosses.
 
-- **Forked Arcs → Chain Storm:** maximum chain count and group throughput.
+- **Arc Cascade → Chain Storm:** maximum chain count and group throughput.
 - **Charged Arc → Stun Coil:** fewer, harder arcs with substantially longer control.
 - **Targeting:** First for stable chain origins; Support in Signal Gauntlet can remove carrier effects earlier.
 - **Balance:** chain count is valuable only when enough enemies are in range. Seven theoretical arcs do not guarantee seven hits against sparse groups.
@@ -119,7 +119,7 @@ Mortar uses remote space and fires toward predicted enemy movement. Each impact 
 
 Prism applies focused pressure and Expose, increasing incoming damage from the entire defense. It is expensive and should usually follow a functioning opening.
 
-- **Rapid Beam → Split Beam:** faster pressure and a second nearby target.
+- **Rapid Beam → Chain Beam:** faster pressure that chains through two additional enemies.
 - **Amplified Beam → Shield Piercer:** maximum focused damage, pierce, and shield bypass.
 - **Targeting:** Strongest; Support in Signal Gauntlet when a carrier is enabling a dangerous pack.
 - **Planning:** place it where long target contact offsets its cost. Expose is most valuable when several other towers can attack the same target.
@@ -149,7 +149,7 @@ The lower starting economy assumes early node use. Large nodes can geometrically
 - **Hard:** 106% health, 101% speed, six lives, and a 30-wave campaign.
 - **Bastion:** 112% health, 102% speed, one life, and the same complete 30-wave campaign. Any breach ends the run.
 
-Check Enemy Intel's `BREACH: LOSE N LIFE/LIVES` before deciding to accept a leak. Crawler, Runner and Brute cost one life at Standard rank; Aegis costs three and Regenerator five. Elite adds one life and Boss costs at least ten. An Elite Regenerator therefore costs six lives even on Easy, independently of its remaining health or the difficulty's health multiplier.
+Check Enemy Intel's `BREACH PENALTY: N LIFE/LIVES` before deciding to accept a leak. Crawler, Runner and Brute cost one life at Standard rank; Aegis costs three and Regenerator five. Elite adds one life and Boss costs at least ten. An Elite Regenerator therefore costs six lives even on Easy, independently of its remaining health or the difficulty's health multiplier.
 
 Standard tests the complete toolset. Signal Gauntlet adds support carriers and tower disruption. Core Six is a roster puzzle rather than a universal numerical handicap. Entrenched tests permanent planning by removing tactical reserves, manual and armed Protocol controls, selling, and the Forge. Apex automatic Protocols remain available.
 

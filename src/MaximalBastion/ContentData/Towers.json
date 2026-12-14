@@ -27,7 +27,7 @@
   {
     "id": "shard_fan", "displayName": "Shard Fan", "role": "Anti-swarm", "behavior": "pellet_burst", "purchaseCost": 150, "defaultTargetMode": "First",
     "visual": { "shape": "triangle", "primary": "#FF8E37", "accent": "#FF8E37", "radius": 18, "marks": 1, "ring": true },
-    "protocol": { "displayName": "Razorstorm", "summary": "Fires a free fan, then boosts shard rate and damage", "durationSeconds": 5, "cooldownSeconds": 18, "attackSpeedBonus": 0.75, "damageBonus": 0.2, "fireOnActivation": true, "autoTriggerMode": "coverage", "autoTriggerCount": 5 },
+    "protocol": { "displayName": "Razorstorm", "summary": "Fires a free volley, then boosts rate and damage", "durationSeconds": 5, "cooldownSeconds": 18, "attackSpeedBonus": 0.75, "damageBonus": 0.2, "fireOnActivation": true, "autoTriggerMode": "coverage", "autoTriggerCount": 5 },
     "apex": { "upgradeCost": 650, "damageMultiplier": 1.25, "attackSpeedMultiplier": 1.15, "rangeMultiplier": 1.08, "projectileSpeedMultiplier": 1.15, "utilityMultiplier": 1.15 },
     "tier2Doctrines": [
       { "id": "shard_scatter", "displayName": "Shard Swarm", "shortLabel": "SWARM", "summary": "Favors shard count and group coverage", "upgradeCost": 90, "damageMultiplier": 0.90, "attackSpeedMultiplier": 0.94, "rangeMultiplier": 0.96, "utilityMultiplier": 0.92, "pelletCountBonus": 1 },
@@ -40,11 +40,11 @@
     ],
     "specializations": [
       {
-        "id": "razor_bloom", "displayName": "Shard Barrage", "shortLabel": "BARRAGE", "summary": "Wide multi-shard burst for dense crowds", "upgradeCost": 135,
+        "id": "razor_bloom", "displayName": "Shard Barrage", "shortLabel": "BARRAGE", "summary": "Many guided shards for dense crowds", "upgradeCost": 135,
         "level": { "range": 140, "damage": 13, "attacksPerSecond": 1.02, "projectileSpeed": 500, "pelletCount": 7, "pelletSpreadDegrees": 30, "armorPierce": 1, "upgradeCost": null }
       },
       {
-        "id": "lance_fan", "displayName": "Piercing Fan", "shortLabel": "PIERCE", "summary": "Tight burst with high damage and armor pierce", "upgradeCost": 140,
+        "id": "lance_fan", "displayName": "Piercing Shards", "shortLabel": "PIERCE", "summary": "Heavy shards with high armor pierce", "upgradeCost": 140,
         "level": { "range": 152, "damage": 19, "attacksPerSecond": 0.82, "projectileSpeed": 560, "pelletCount": 4, "pelletSpreadDegrees": 10, "armorPierce": 5, "upgradeCost": null }
       }
     ]
@@ -77,11 +77,11 @@
   {
     "id": "frost_spire", "displayName": "Frost Spire", "role": "Control", "behavior": "slow_projectile", "purchaseCost": 140, "defaultTargetMode": "Fastest",
     "visual": { "shape": "diamond", "primary": "#6DC8FF", "accent": "#6DC8FF", "radius": 18, "marks": 1, "ring": true },
-    "protocol": { "displayName": "Flash Freeze", "summary": "Freezes its field, then widens control", "durationSeconds": 6, "cooldownSeconds": 18, "attackSpeedBonus": 0.45, "rangeBonus": 0.15, "autoTriggerMode": "protocol_area", "autoTriggerCount": 4, "burstRadius": 170, "burstDamage": 8, "burstStatus": "Slow", "burstStatusMagnitude": 0.5, "burstStatusDuration": 2.5 },
+    "protocol": { "displayName": "Flash Chill", "summary": "Slows nearby enemies, then widens control", "durationSeconds": 6, "cooldownSeconds": 18, "attackSpeedBonus": 0.45, "rangeBonus": 0.15, "autoTriggerMode": "protocol_area", "autoTriggerCount": 4, "burstRadius": 170, "burstDamage": 8, "burstStatus": "Slow", "burstStatusMagnitude": 0.5, "burstStatusDuration": 2.5 },
     "apex": { "upgradeCost": 650, "damageMultiplier": 1.20, "attackSpeedMultiplier": 1.15, "rangeMultiplier": 1.08, "projectileSpeedMultiplier": 1.12, "utilityMultiplier": 1.18 },
     "tier2Doctrines": [
       { "id": "frost_deep_chill", "displayName": "Deep Chill", "shortLabel": "CHILL", "summary": "Favors slow strength and duration", "upgradeCost": 85, "damageMultiplier": 0.80, "attackSpeedMultiplier": 0.95, "rangeMultiplier": 1.0, "utilityMultiplier": 1.18 },
-      { "id": "frost_ice_needle", "displayName": "Frost Bolt", "shortLabel": "BOLT", "summary": "Favors direct damage over slow strength", "upgradeCost": 85, "damageMultiplier": 1.35, "attackSpeedMultiplier": 1.05, "rangeMultiplier": 1.02, "utilityMultiplier": 0.75 }
+      { "id": "frost_ice_needle", "displayName": "Heavy Hail", "shortLabel": "HEAVY", "summary": "Favors direct damage over slow strength", "upgradeCost": 85, "damageMultiplier": 1.35, "attackSpeedMultiplier": 1.05, "rangeMultiplier": 1.02, "utilityMultiplier": 0.75 }
     ],
     "levels": [
       { "range": 150, "damage": 3, "attacksPerSecond": 0.80, "projectileSpeed": 350, "splashRadius": 28, "slowPercent": 0.35, "slowDuration": 2.0, "upgradeCost": 85 },
@@ -130,7 +130,7 @@
     "protocol": { "displayName": "Breach Order", "summary": "Amplifies shells and fractures nearby armor", "durationSeconds": 5.5, "cooldownSeconds": 18, "attackSpeedBonus": 0.25, "damageBonus": 0.55, "armorPierceBonus": 4, "autoTriggerMode": "priority_targets", "autoTriggerCount": 2, "burstRadius": 185, "burstDamage": 20, "burstStatus": "ArmorBreak", "burstStatusMagnitude": 4, "burstStatusDuration": 5 },
     "apex": { "upgradeCost": 1100, "damageMultiplier": 1.30, "attackSpeedMultiplier": 1.12, "rangeMultiplier": 1.08, "projectileSpeedMultiplier": 1.15, "utilityMultiplier": 1.15 },
     "tier2Doctrines": [
-      { "id": "breaker_repeater", "displayName": "Rapid Breech", "shortLabel": "RAPID", "summary": "Favors fire rate for frequent armor hits", "upgradeCost": 150, "damageMultiplier": 0.82, "attackSpeedMultiplier": 1.16, "rangeMultiplier": 0.97, "utilityMultiplier": 0.94 },
+      { "id": "breaker_repeater", "displayName": "Rapid Loader", "shortLabel": "RAPID", "summary": "Favors fire rate for frequent armor hits", "upgradeCost": 150, "damageMultiplier": 0.82, "attackSpeedMultiplier": 1.16, "rangeMultiplier": 0.97, "utilityMultiplier": 0.94 },
       { "id": "breaker_bored", "displayName": "Heavy Barrel", "shortLabel": "BARREL", "summary": "Favors damage, armor pierce, and range", "upgradeCost": 150, "damageMultiplier": 1.05, "attackSpeedMultiplier": 0.93, "rangeMultiplier": 1.05, "utilityMultiplier": 1.12 }
     ],
     "levels": [
@@ -165,11 +165,11 @@
     ],
     "specializations": [
       {
-        "id": "storm_lattice", "displayName": "Chain Storm", "shortLabel": "CHAIN", "summary": "Six arcs with the longest chain reach", "upgradeCost": 325,
+        "id": "storm_lattice", "displayName": "Chain Storm", "shortLabel": "CHAIN", "summary": "Most arcs and the longest chain reach", "upgradeCost": 325,
         "level": { "range": 180, "damage": 34, "attacksPerSecond": 0.78, "chainCount": 6, "chainDamage": 26, "chainRange": 138, "stunDuration": 0.25, "upgradeCost": null }
       },
       {
-        "id": "lockdown_coil", "displayName": "Stun Coil", "shortLabel": "STUN", "summary": "Fewer arcs with a much longer stun", "upgradeCost": 315,
+        "id": "lockdown_coil", "displayName": "Stun Coil", "shortLabel": "STUN", "summary": "Fewer arcs; longer stun on the primary target", "upgradeCost": 315,
         "level": { "range": 188, "damage": 46, "attacksPerSecond": 0.72, "chainCount": 3, "chainDamage": 30, "chainRange": 125, "stunDuration": 0.85, "upgradeCost": null }
       }
     ]
@@ -202,7 +202,7 @@
   {
     "id": "prism_beam", "displayName": "Prism Beam", "role": "Focused damage", "behavior": "beam", "purchaseCost": 450, "defaultTargetMode": "Strongest",
     "visual": { "shape": "diamond", "primary": "#A489EA", "accent": "#A489EA", "radius": 21, "marks": 1, "ring": true },
-    "protocol": { "displayName": "Phase Burn", "summary": "Overclocks the beam and exposes its field", "durationSeconds": 5, "cooldownSeconds": 18, "attackSpeedBonus": 0.85, "damageBonus": 0.15, "autoTriggerMode": "protocol_area", "autoTriggerCount": 3, "burstRadius": 205, "burstStatus": "Exposed", "burstStatusMagnitude": 0.15, "burstStatusDuration": 3 },
+    "protocol": { "displayName": "Phase Surge", "summary": "Overclocks the beam and exposes its field", "durationSeconds": 5, "cooldownSeconds": 18, "attackSpeedBonus": 0.85, "damageBonus": 0.15, "autoTriggerMode": "protocol_area", "autoTriggerCount": 3, "burstRadius": 205, "burstStatus": "Exposed", "burstStatusMagnitude": 0.15, "burstStatusDuration": 3 },
     "apex": { "upgradeCost": 2000, "damageMultiplier": 1.25, "attackSpeedMultiplier": 1.16, "rangeMultiplier": 1.08, "projectileSpeedMultiplier": 1.0, "utilityMultiplier": 1.12 },
     "tier2Doctrines": [
       { "id": "prism_frequency", "displayName": "Rapid Beam", "shortLabel": "RAPID", "summary": "Faster beam with shorter Expose duration", "upgradeCost": 300, "damageMultiplier": 0.90, "attackSpeedMultiplier": 1.20, "rangeMultiplier": 0.94, "utilityMultiplier": 0.86 },
@@ -240,7 +240,7 @@
     ],
     "specializations": [
       {
-        "id": "tempo_beacon", "displayName": "Rapid Field", "shortLabel": "RAPID", "summary": "Maximum attack-rate bonus in a medium field", "upgradeCost": 245,
+        "id": "tempo_beacon", "displayName": "Rapid Relay", "shortLabel": "RAPID", "summary": "Maximum attack-rate bonus in a medium field", "upgradeCost": 245,
         "level": { "range": 0, "damage": 0, "attacksPerSecond": 0, "auraRange": 180, "auraAttackSpeedBonus": 0.45, "auraRangeBonus": 0.12, "upgradeCost": null }
       },
       {

@@ -12,6 +12,7 @@ internal static class PlannerAdapterTests
 {
     public static void Run()
     {
+        ForgeContentIdentity();
         var content = new ContentLoader(Path.Combine(AppContext.BaseDirectory, "ContentData")).Load();
         foreach (var map in content.Maps.Values)
         foreach (var challenge in new[] { "standard", "close_quarters" })
@@ -28,6 +29,18 @@ internal static class PlannerAdapterTests
         CrossBuildPrefixRevalidation(content);
         IntermissionOnlySelling(content);
         ReplacementAfterRestore(content);
+    }
+
+    private static void ForgeContentIdentity()
+    {
+        var content = new GameContent { Map = new(), Waves = new(), Towers = new(), Enemies = new() };
+        var forge = content.Tactics.Generator;
+        forge.DisplayName = "Charge Forge";
+        var legacyHash = PlanningFingerprint.Content(content);
+        forge.DisplayName = "Plate Forge";
+        Check.Equal(legacyHash, PlanningFingerprint.Content(content), "both Forge display names verify schema 1 replays");
+        forge.PurchaseCost++;
+        Check.True(legacyHash != PlanningFingerprint.Content(content), "changing the Forge price changes the replay fingerprint");
     }
 
     private static void ReplacementAfterRestore(GameContent content)

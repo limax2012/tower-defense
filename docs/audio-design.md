@@ -65,7 +65,7 @@ Enemy bodies are gray armored machines with bright reactor cores. Their reaction
 | `WaveClear` | A non-final wave completes. | A small field settles beneath the 520/780 Hz completion chord. |
 | `PlateDeploy` | A Pulse Plate is successfully placed and armed. | A flat disc locks into place and gives its brief armed indication. |
 | `PlateTrigger` | The armed plate actually discharges. | One compact radial pressure release represents the complete area effect. |
-| `ForgePlace` | A Charge Forge is successfully installed. | A powered socket and fluid actuator establish the charge assembly, followed by short readiness energy. |
+| `ForgePlace` | A Plate Forge is successfully installed. | A powered socket and fluid actuator establish the charge assembly, followed by short readiness energy. |
 | `ForgeUpgrade` | A Forge capacity upgrade succeeds. | One brief irregular reconfiguration leads into discrete harmonic ready notes. |
 | `ChargeReady` | A Forge actually produces a charge. | A small capture/settle contact supports the fixed 880/1175 Hz completion pair; full storage creates no repeated completion cue. |
 | `BossPhase` | A boss crosses its phase threshold and powers up. | The reactor rotor tightens into denser, faster nonmetrical load. |

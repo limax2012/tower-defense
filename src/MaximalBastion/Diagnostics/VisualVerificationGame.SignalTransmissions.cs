@@ -90,7 +90,7 @@ public sealed partial class VisualVerificationGame
             var y = 110 + row * 295;
             _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
             _primitives.FillRect(_batch, new Rectangle(18, y, 1244, 280), ColorPalette.Panel);
-            StatusLabel(font, role == EnemySignalRole.Jammer ? "JAMMER / RADIO WAVEFRONTS" : "DISRUPTOR / FRACTURED DIAMONDS",
+            StatusLabel(font, role == EnemySignalRole.Jammer ? "SUPPRESSOR / RADIO WAVEFRONTS" : "DISRUPTOR / FRACTURED DIAMONDS",
                 new Vector2(35, y + 10), .66f);
             _batch.End();
             for (var column = 0; column < 3; column++)

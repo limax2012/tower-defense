@@ -228,7 +228,7 @@ public sealed partial class VisualVerificationGame
             source.SetSandboxPathDistance(400, interference.Map.Path);
             source.ArmSignalAbility(2);
             fixtures.Add(new(role.ToString().ToLowerInvariant(), role == EnemySignalRole.Jammer ?
-                    "JAMMER / FIRING UNDER SUPPRESSION" : "DISRUPTOR / SHUTDOWN AND RECOVERY",
+                    "SUPPRESSOR / FIRING UNDER SUPPRESSION" : "DISRUPTOR / SHUTDOWN AND RECOVERY",
                 "A legal Needle emplacement targets a high-health Standard carrier. The carrier's real signal activates at 2s and preserves authored target choice, immunity windows and duration; the tower's existing artwork is unchanged.",
                 interference, source, null, tower, _ => { }));
         }

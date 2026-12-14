@@ -115,7 +115,12 @@ public sealed partial class VisualVerificationGame
             foreach (var rank in EnemyRoster.RanksFor(AreaReviewFamilies[family]))
             {
                 var id = AreaReviewFamilies[family];
-                var role = id == "t5_regenerator" && rank == EnemyRank.Elite ? EnemySignalRole.Disruptor : EnemySignalRole.None;
+                var role = rank != EnemyRank.Elite ? EnemySignalRole.None : id switch
+                {
+                    "t4_aegis" => EnemySignalRole.Jammer,
+                    "t5_regenerator" => EnemySignalRole.Disruptor,
+                    _ => EnemySignalRole.None
+                };
                 var sample = EnemyRankSample(content, id, rank.ToString(), role);
                 var enemy = sample.Enemy;
                 if (enemy.IsBoss)
@@ -137,6 +142,10 @@ public sealed partial class VisualVerificationGame
                 using var scene = RenderScene(ui, GameState.Playing, sample.Session);
                 if (id == "t5_regenerator" && rank is EnemyRank.Elite or EnemyRank.Boss)
                 {
+                    var intelPixels = new Color[scene.Width * scene.Height];
+                    scene.GetData(intelPixels);
+                    AssertEnemyIntelConditionRows(enemy, font, intelPixels,
+                        rank == EnemyRank.Boss ? "Boss-only" : "Repair-paused Elite", assertions);
                     using var full = DownsampleEnemyLaneScene(scene);
                     scenes.Add(SaveTierScene(full, rank == EnemyRank.Elite ? "enemy-intel-regenerator-disruptor.png" :
                         "enemy-intel-regenerator-overdrive.png"));

@@ -22,7 +22,7 @@ public sealed partial class UIManager
         (_selectedMapIndex, _selectedDifficultyIndex, _selectedChallengeIndex),
         (_settingsCategory, _settingsSelection),
         (_selectedSaveSlot, _saveSlotPage),
-        (_selectedRunHistoryId, _runHistoryPage, _careerCategory, _careerMedalPage, _careerAchievementPage),
+        (SelectedRunHistoryId, _runHistoryPage, _careerCategory, _careerMedalPage, _careerAchievementPage),
         (_runHistoryDetailOpen, _runHistoryCareerOpen, _resultDetails, _targetPickerOpen),
         (_saveSlotDeleteArmed, _runHistoryDeleteArmed, _restartArmed),
         (_coOpMenuSelection, _editingJoinCode),

@@ -41,7 +41,7 @@ public sealed record LayoutBlueprint
             throw new InvalidDataException("Invalid layout blueprint.");
         if (Generator is { } generator && (!float.IsFinite(generator.X) || !float.IsFinite(generator.Y) ||
             generator.LevelIndex < 0 || generator.LevelIndex >= content.Tactics.Generator.Levels.Count || generator.FromWave < 1))
-            throw new InvalidDataException("Invalid Charge Forge goal in layout blueprint.");
+            throw new InvalidDataException("Invalid Plate Forge goal in layout blueprint.");
         var keys = new HashSet<string>(StringComparer.Ordinal);
         var positions = new List<(float X, float Y)>();
         foreach (var goal in Towers)
@@ -116,7 +116,7 @@ public static class LayoutBlueprintSpending
                     Math.Abs(generator.Position.Y - generatorGoal.Y) >= options.PositionTolerance))
                 {
                     blocked = "generator";
-                    rejection = "An existing Charge Forge occupies a different position.";
+                    rejection = "An existing Plate Forge occupies a different position.";
                     break;
                 }
                 if (generator is not null && generator.LevelIndex >= generatorGoal.LevelIndex) break;
@@ -126,7 +126,7 @@ public static class LayoutBlueprintSpending
                 var command = generator is null
                     ? new GameCommand { PlayerId = 1, Type = GameCommandType.PlaceGenerator, X = generatorGoal.X, Y = generatorGoal.Y }
                     : new GameCommand { PlayerId = 1, Type = GameCommandType.UpgradeGenerator };
-                var result = adapter.Apply(command, "ordered layout Charge Forge allocation");
+                var result = adapter.Apply(command, "ordered layout Plate Forge allocation");
                 if (!result.Accepted) { blocked = "generator"; rejection = result.Reason; break; }
                 accepted++;
             }

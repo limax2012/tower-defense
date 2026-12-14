@@ -108,7 +108,7 @@ public static class EnemyStatusArt
         Add(EnemyCondition.Burn);
         Add(EnemyCondition.ArmorBreak);
         Add(EnemyCondition.Exposed);
-        if (enemy.CurrentSpeed > 0) Add(EnemyCondition.Acceleration);
+        if (enemy.FormationSpeedMultiplier > 1.001f && enemy.CurrentSpeed > 0) Add(EnemyCondition.Acceleration);
         if (composition.Has(EnemyCondition.Shield)) mask |= 1u << (int)EnemyCondition.Shield;
         return mask;
 
@@ -160,7 +160,7 @@ public static class EnemyStatusArt
             p.Circle(batch, contact, .75f, Color.Lerp(exposureAccent, ColorPalette.Paper, .36f) * strength);
         }
 
-        if (HasSurfaceCue(cues, EnemyCondition.Acceleration) && enemy.CurrentSpeed > 0)
+        if (HasSurfaceCue(cues, EnemyCondition.Acceleration) && enemy.FormationSpeedMultiplier > 1.001f && enemy.CurrentSpeed > 0)
         {
             var energy = (reduced ? .85f : .78f + MathF.Sin(phase * 3.2f) * .07f) *
                 (HasSurfaceCue(emphasized, EnemyCondition.Acceleration) ? 1 : .62f);

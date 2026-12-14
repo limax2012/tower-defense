@@ -174,7 +174,7 @@ public static partial class EnemyModelArt
         public readonly PrimitiveRenderer P;
         public readonly EnemyInstance Enemy;
         public readonly Vector2 Center, GroundCenter, BodyDisplacement, Forward, Side;
-        public readonly float Heading, Radius, Reactor, TravelDistance, Opening, Time, OverdriveElapsed;
+        public readonly float Heading, Radius, Reactor, TravelDistance, Opening, Time, OverdriveElapsed, Hit;
         public readonly bool Reduced, AtRest;
         public readonly int Rank;
         public readonly Color Armor, Shell, Edge, Energy;
@@ -195,20 +195,23 @@ public static partial class EnemyModelArt
             TravelDistance = travelDistance;
             Time = time;
             OverdriveElapsed = overdriveElapsed;
+            Hit = float.IsFinite(hit) ? Math.Clamp(hit, 0, 1) : 0;
             Reduced = reduced;
             Opening = enemy.BossPhaseActive ? reduced ? 1f : Math.Clamp(overdriveOpening, 0, 1) : 0;
             Rank = VisualRank(enemy);
             Forward = new(MathF.Cos(heading), MathF.Sin(heading));
             Side = new(-Forward.Y, Forward.X);
-            Armor = Color.Lerp(ColorPalette.EnemyArmor, ColorPalette.Paper, Math.Clamp(hit, 0, 1));
-            Shell = Color.Lerp(ColorPalette.EnemyArmor, ColorPalette.EnemyArmorLight, .28f + Rank * .09f + Math.Clamp(hit, 0, 1) * .30f);
-            Edge = ColorPalette.EnemyArmorLight;
+            Armor = ApplyHit(ColorPalette.EnemyArmor, Hit);
+            Shell = ApplyHit(Color.Lerp(ColorPalette.EnemyArmor, ColorPalette.EnemyArmorLight, .28f + Rank * .09f), Hit);
+            Edge = ApplyHit(ColorPalette.EnemyArmorLight, Hit);
             Energy = enemy.BossPhaseActive ? Color.Lerp(ColorPalette.EnemyMagenta, ColorPalette.EnemyHot, .18f) : ColorPalette.EnemyMagenta;
             Reactor = reduced ? .90f : enemy.BossPhaseActive
                 ? .93f + MathF.Sin(time * 4) * .05f
                 : .84f + MathF.Sin(time * 2.8f) * .06f;
+            if (Hit > 0) Reactor *= 1 + Hit * .035f;
         }
 
+        public Color HitMaterial(Color color) => ApplyHit(color, Hit);
         public Vector2 At(float x, float y) => Center + (Forward * x + Side * y) * Radius;
         public void Rail(float x1, float y1, float x2, float y2, Color color, float width) =>
             P.ArmorLine(Batch, At(x1, y1), At(x2, y2), color, width * Radius);

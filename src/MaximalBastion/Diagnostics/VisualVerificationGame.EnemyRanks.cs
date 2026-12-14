@@ -79,7 +79,7 @@ public sealed partial class VisualVerificationGame
         enemy.SetSandboxPathDistance(430, session.Map.Path);
         if (stacked) ApplyEnemyRankConditions(enemy);
         var label = $"{enemy.Definition.DisplayName.ToUpperInvariant()} / {rank.ToUpperInvariant()}";
-        if (stacked) label = $"{rank.ToUpperInvariant()} / {(role == EnemySignalRole.None ? "NO SIGNAL" : role.ToString().ToUpperInvariant())}";
+        if (stacked) label = $"{rank.ToUpperInvariant()} / {(role == EnemySignalRole.None ? "NO SIGNAL" : EnemySignalRoleNames.DisplayName(role).ToUpperInvariant())}";
         return new StatusReviewEnemy(label, session, enemy, Heading: -.48f);
     }
 

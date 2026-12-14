@@ -216,7 +216,7 @@ public sealed partial class VisualVerificationGame
             var y = 108 + index / columns * cellHeight;
             _primitives.FillRect(_batch, new Rectangle(x + 8, y, cellWidth - 16, cellHeight - 8),
                 ColorPalette.Panel);
-            StatusLabel(font, samples[index].Enemy.SignalRole.ToString().ToUpperInvariant(), new Vector2(x + 18, y + 10), .57f);
+            StatusLabel(font, EnemySignalRoleNames.DisplayName(samples[index].Enemy.SignalRole).ToUpperInvariant(), new Vector2(x + 18, y + 10), .57f);
             StatusLabel(font, samples[index].Label, new Vector2(x + 18, y + 36), .47f);
         }
         _batch.End();

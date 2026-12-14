@@ -29,6 +29,11 @@ public sealed record RunHistoryEntry
     public int SaleCreditsRecovered { get; init; }
     public int EarlyCallCredits { get; init; }
     public int ProtocolActivations { get; init; }
+    public bool? AutoProtocolUsed
+    {
+        get => FinalLayout?.AutoProtocolTowerId > 0 ? true : field;
+        init;
+    }
     public int PlateDeployments { get; init; }
     public int PlateDirectPurchases { get; init; }
     public int PlateTriggers { get; init; }
@@ -101,6 +106,7 @@ public sealed record RunHistoryEntry
             SaleCreditsRecovered = session.Economy.SaleCreditsRecovered,
             EarlyCallCredits = session.Economy.EarlyStartCreditsEarned,
             ProtocolActivations = session.Statistics.ProtocolActivations,
+            AutoProtocolUsed = session.Statistics.AutoProtocolUsed,
             PlateDeployments = session.Statistics.EmergencyDeployments,
             PlateDirectPurchases = session.Statistics.EmergencyDirectPurchases,
             PlateTriggers = session.Statistics.EmergencyTriggers,
@@ -199,7 +205,7 @@ public sealed record RunHistoryEntry
             Towers = FinalLayout.Towers.Select(RunHistoryLayoutSnapshot.CloneTower).ToList(),
             PulsePlates = FinalLayout.PulsePlates.Select(RunHistoryLayoutSnapshot.ClonePlate).ToList(),
             Generator = FinalLayout.Generator is null ? null : RunHistoryLayoutSnapshot.CloneGenerator(FinalLayout.Generator),
-            Statistics = new RunStatisticsSaveData { SimulatedSeconds = DefenseSeconds }
+            Statistics = new RunStatisticsSaveData { SimulatedSeconds = DefenseSeconds, AutoProtocolUsed = AutoProtocolUsed }
         };
         var session = GameSession.RestoreSaveGame(content, save);
         session.ConfigureSolo();

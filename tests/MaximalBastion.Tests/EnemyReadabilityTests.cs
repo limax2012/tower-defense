@@ -17,6 +17,7 @@ internal static class EnemyReadabilityTests
     {
         var content = new ContentLoader(Path.Combine(AppContext.BaseDirectory, "ContentData")).Load();
         ConditionComposition(content);
+        AccelerationInspection(content);
         VisualTransitions(content);
         HoverInspection(content);
         SelectedInspection(content);
@@ -38,14 +39,14 @@ internal static class EnemyReadabilityTests
         ApplyBurn(2, 14, 3, 10);
         ApplyBurn(3, 20, 8, 0);
         var checksum = SessionChecksum.Compute(session, 0);
-        Check.Equal($"{24f:0.#} DAMAGE/S / {8f:0.0}s",
+        Check.Equal($"{24f:0.#} DAMAGE/s · {8f:0.0}s",
             EnemyConditionPresentation.Detail(enemy, EnemyCondition.Burn),
             "burn Intel sums only the two contributing sources after armor and retains the full condition lifetime");
         Check.Equal(checksum, SessionChecksum.Compute(session, 0),
             "burn inspection cannot advance active or dormant tick phases");
 
         enemy.GrantShield(100, 100);
-        Check.Equal($"{44f:0.#} DAMAGE/S / {8f:0.0}s",
+        Check.Equal($"{44f:0.#} DAMAGE/s · {8f:0.0}s",
             EnemyConditionPresentation.Detail(enemy, EnemyCondition.Burn),
             "burn Intel includes shield damage from the sources selected by armor alone");
         enemy.ApplyStatus(new StatusApplication
@@ -54,15 +55,15 @@ internal static class EnemyReadabilityTests
         });
         Check.True(enemy.GetActiveBurns().Select(status => status.SourceId).Order().SequenceEqual(new[] { 1, 2 }),
             "shields and Expose cannot change the two sources shown in burn Intel");
-        Check.Equal($"{66f:0.#} DAMAGE/S / {8f:0.0}s",
+        Check.Equal($"{66f:0.#} DAMAGE/s · {8f:0.0}s",
             EnemyConditionPresentation.Detail(enemy, EnemyCondition.Burn),
             "burn Intel includes Expose in the selected sources' shield damage estimate");
         enemy.AbsorbShield(enemy.Shield);
-        Check.Equal($"{46f:0.#} DAMAGE/S / {8f:0.0}s",
+        Check.Equal($"{46f:0.#} DAMAGE/s · {8f:0.0}s",
             EnemyConditionPresentation.Detail(enemy, EnemyCondition.Burn),
             "burn Intel includes Expose before armor when estimating the selected sources' health damage");
         enemy.StatusEffects.Update(2.1f);
-        Check.Equal($"{14f:0.#} DAMAGE/S / {5.9f:0.0}s",
+        Check.Equal($"{14f:0.#} DAMAGE/s · {5.9f:0.0}s",
             EnemyConditionPresentation.Detail(enemy, EnemyCondition.Burn),
             "burn Intel follows surviving sources after an active source expires");
 
@@ -209,6 +210,12 @@ internal static class EnemyReadabilityTests
         Check.Equal(8, composition.ActiveCount, "all debuffs and innate or formation conditions remain inspectable");
         Span<EnemyCondition> details = stackalloc EnemyCondition[8];
         Check.Equal(8, EnemyConditionPresentation.CopyActive(enemy, details), "inspection exposes the complete active set");
+        Check.Equal($"-{.3f:P0} SPEED · {4f:0.0}s", EnemyConditionPresentation.Detail(enemy, EnemyCondition.Slow),
+            "Slow Intel puts the effective reduction before the stat and retains its timer");
+        Check.Equal($"-{.3f:0.#} ARMOR · {4f:0.0}s", EnemyConditionPresentation.Detail(enemy, EnemyCondition.ArmorBreak),
+            "Armor Break Intel puts the reduction before the stat and retains its timer");
+        Check.Equal($"+{.3f:P0} DAMAGE TAKEN · {4f:0.0}s", EnemyConditionPresentation.Detail(enemy, EnemyCondition.Exposed),
+            "Expose Intel puts the damage increase before the stat and retains its timer");
         foreach (var condition in details)
         {
             Check.True(composition.Has(condition), "inspection composition shares the complete active set");
@@ -235,6 +242,58 @@ internal static class EnemyReadabilityTests
         enemy.ApplyStatus(new StatusApplication { Type = StatusType.Burn, Duration = 2, Magnitude = 12 });
         composition = EnemyConditionPresentation.Compose(enemy);
         Check.Equal(2, composition.ActiveCount, "burn does not consume or conceal frost state");
+    }
+
+    private static void AccelerationInspection(GameContent content)
+    {
+        var session = new GameSession(content, "foundry_loop", "normal", "standard");
+        session.SpawnEnemy("t1_crawler", 1, 1);
+        var supported = session.Enemies.Single();
+        Check.True(!EnemyConditionPresentation.IsPresent(supported, EnemyCondition.Acceleration),
+            "an enemy without speed boosts has no acceleration condition");
+        supported.SetFormationSpeedMultiplier(1.2f);
+        Inspect(supported, .2f, "formation-only");
+        supported.ApplyStatus(new StatusApplication { Type = StatusType.Slow, Magnitude = .5f, Duration = 5 });
+        supported.ApplyStatus(new StatusApplication { Type = StatusType.Stun, Magnitude = 1, Duration = 1 });
+        Check.Nearly(0, supported.CurrentSpeed, "Stun still stops the accelerated enemy");
+        Inspect(supported, .2f, "formation boost during Slow and Stun");
+        supported.SetFormationSpeedMultiplier(1);
+        Check.True(!EnemyConditionPresentation.IsPresent(supported, EnemyCondition.Acceleration),
+            "leaving formation removes acceleration from an ordinary enemy");
+
+        session.SpawnEnemy("t4_aegis", 1, 1, "Boss");
+        var boss = session.Enemies[^1];
+        var ordinaryBossSpeed = boss.CurrentSpeed;
+        Check.True(!EnemyConditionPresentation.IsPresent(boss, EnemyCondition.Acceleration),
+            "boss rank alone does not imply acceleration");
+        boss.ApplyHealthDamage(boss.MaxHealth * .6f);
+        Check.True(boss.BossPhaseActive, "the boss health threshold activates its speed boost");
+        Check.Nearly(ordinaryBossSpeed * 1.28f, boss.CurrentSpeed, "boss Overdrive retains its movement multiplier");
+        Inspect(boss, .28f, "boss-only");
+        boss.SetFormationSpeedMultiplier(1.2f);
+        Inspect(boss, .536f, "combined boss and formation");
+        boss.SetFormationSpeedMultiplier(1);
+        Inspect(boss, .28f, "boss after formation ends");
+
+        void Inspect(EnemyInstance enemy, float bonus, string context)
+        {
+            var checksum = SessionChecksum.Compute(session, 0);
+            var speed = enemy.CurrentSpeed;
+            Check.True(EnemyConditionPresentation.Compose(enemy).Has(EnemyCondition.Acceleration),
+                $"{context}: acceleration remains inspectable");
+            Span<EnemyCondition> active = stackalloc EnemyCondition[8];
+            var count = EnemyConditionPresentation.CopyActive(enemy, active);
+            Check.Equal(1, active[..count].ToArray().Count(condition => condition == EnemyCondition.Acceleration),
+                $"{context}: speed boosts share one condition row");
+            Check.Equal("ACCELERATED", EnemyConditionPresentation.Name(EnemyCondition.Acceleration),
+                $"{context}: speed boosts share the acceleration heading");
+            Check.Equal(ColorPalette.AccelerationGem, EnemyConditionPresentation.Accent(EnemyCondition.Acceleration),
+                $"{context}: the acceleration heading uses its grey gem color");
+            Check.Equal($"+{bonus:P0} SPEED", EnemyConditionPresentation.Detail(enemy, EnemyCondition.Acceleration),
+                $"{context}: Intel shows the combined positive boost without a timer");
+            Check.Equal(speed, enemy.CurrentSpeed, $"{context}: inspection preserves movement speed");
+            Check.Equal(checksum, SessionChecksum.Compute(session, 0), $"{context}: inspection preserves synchronized state");
+        }
     }
 
     private static void VisualTransitions(GameContent content)

@@ -9,6 +9,10 @@ namespace MaximalBastion.UI;
 
 public sealed partial class UIManager
 {
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(text))]
+    internal static string? FormatFieldSeparators(string? text) =>
+        text?.Replace(" // ", " · ").Replace(" / ", " · ");
+
     private const int MenuMargin = 24;
     private const float MenuHeadingScale = 1.5f;
     private const float ControlTextScale = .65f;
@@ -76,7 +80,7 @@ public sealed partial class UIManager
 
     private static string ModeSummary(string id) => id switch
     {
-        "standard" => "Full arsenal. Standard rules.",
+        "standard" => "Full arsenal.",
         "core_six" => "Six core tower types only.",
         "no_reserves" => "No Plates, Forge, manual Protocols, or selling.",
         "close_quarters" => "Enemies boost their allies and disrupt your towers.",
@@ -114,7 +118,7 @@ public sealed partial class UIManager
 
     private void DrawMenuStatus(SpriteBatch b, string status, Color color)
     {
-        if (status == "One rolling autosave; manual slots are available between waves." ||
+        if (string.IsNullOrWhiteSpace(status) ||
             status == "Completed campaigns and endless progress are recorded locally.") return;
         DrawFittedCenteredText(b, status, new Vector2(640, 666), color, .45f, 1120);
     }
@@ -128,7 +132,11 @@ public sealed partial class UIManager
         for (var i = 0; i < 3; i++)
             DrawSetupChoice(b, p, CareerCategoryBounds(i), categories[i], ColorPalette.Cyan, i == _careerCategory);
         var career = CareerProgression.Analyze(_runHistory);
-        if (_careerCategory == 2)
+        if (_careerCategory == 2 && career.DeepestRun is null)
+        {
+            DrawText(b, "NO RECORDS YET", new Vector2(640, 350), ColorPalette.Muted, .62f, true);
+        }
+        else if (_careerCategory == 2)
         {
             var labels = new[] { "CAMPAIGNS WON", "FARTHEST WAVE", "FASTEST WIN", "FEWEST TOWERS" };
             var values = new[] { career.CampaignsSecured.ToString(),
