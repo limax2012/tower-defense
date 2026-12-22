@@ -141,6 +141,8 @@ public static class PlanningFingerprint
         snapshot.RunId = "planning-state";
         // History tracks past Auto use. The current Auto receiver determines future activations.
         snapshot.Statistics.AutoProtocolUsed = null;
+        // The campaign record belongs to career history and cannot affect subsequent simulation.
+        snapshot.CampaignClear = null;
         // Dictionary storage slots can differ after a restored sale and replacement.
         // Attribution identity depends on keys and values, not enumeration order.
         if (canonical)
@@ -204,7 +206,7 @@ public static class PlanningReplay
                     throw new InvalidDataException("Replay actions are out of order or have unsupported scheduling.");
                 while (tick < action.Tick)
                 {
-                    session.Update(DeterministicSessionRunner.FixedStepSeconds);
+                    session.StepFixed();
                     tick++;
                 }
                 var before = session.Economy.Credits;
@@ -246,7 +248,7 @@ public static class PlanningReplay
             }
             while (tick < trace.FinalTick)
             {
-                session.Update(DeterministicSessionRunner.FixedStepSeconds);
+                session.StepFixed();
                 tick++;
             }
             var victory = IsCampaignVictory(session, trace.Scenario);

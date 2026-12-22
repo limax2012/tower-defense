@@ -366,6 +366,7 @@ public sealed partial class UIManager
         int autoStartDelaySeconds = 0)
     {
         if (!session.CanStartWave) return "IN WAVE";
+        if (session.AwaitingRetryStart) autoStartWaves = false;
         if (session.IntermissionRemaining <= 0)
             return autoStartWaves && session.CurrentWave > 0 ? "AUTO STARTING" : "START WAVE";
         if (!autoStartWaves || session.CurrentWave <= 0)
@@ -478,14 +479,14 @@ public sealed partial class UIManager
             .Where(entry => entry.MapId.Equals(mapId, StringComparison.OrdinalIgnoreCase) &&
                             entry.DifficultyId.Equals(difficultyId, StringComparison.OrdinalIgnoreCase) &&
                             entry.ChallengeId.Equals(challengeId, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(entry => entry.CurrentWave)
-            .ThenByDescending(entry => entry.IsEndless)
-            .ThenByDescending(entry => entry.Victory)
+            .OrderByDescending(entry => entry.FarthestWave)
+            .ThenByDescending(entry => entry.ReachedEndless)
+            .ThenByDescending(CareerProgression.SecuredCampaign)
             .ThenByDescending(entry => entry.Lives)
             .FirstOrDefault();
         if (best is null) return "";
-        if (best.IsEndless) return $"BEST ENDLESS {best.CurrentWave}";
-        return best.Victory ? "BEST CAMPAIGN CLEAR" : $"BEST WAVE {best.CurrentWave}";
+        if (best.ReachedEndless) return $"BEST ENDLESS {best.FarthestWave}";
+        return CareerProgression.SecuredCampaign(best) ? "BEST CAMPAIGN CLEAR" : $"BEST WAVE {best.FarthestWave}";
     }
 
     public void SetRunHistoryStatus(string status)
@@ -3416,7 +3417,7 @@ public sealed partial class UIManager
         if (deleting) DrawKeyboardFocus(batch, p, _saveSlotBackButton);
     }
 
-    private static string CareerRunLabel(RunHistoryEntry? entry, Func<RunHistoryEntry, string> value) => entry is null
+    private static string CareerRunLabel(CareerRecord? entry, Func<CareerRecord, string> value) => entry is null
         ? "-"
         : $"{value(entry)}  |  {entry.MapName.ToUpperInvariant()}  |  {entry.DifficultyName.ToUpperInvariant()}";
 

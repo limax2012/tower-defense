@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
 
@@ -52,6 +53,45 @@ public sealed record RunHistoryEntry
     public List<RunHistoryTowerEntry> Towers { get; init; } = new();
     public List<RunHistoryEnemyEntry> Enemies { get; init; } = new();
     public RunHistoryLayoutSnapshot? FinalLayout { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CampaignCompletion? CampaignClear { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RunCareerPeaks? CareerPeaks { get; init; }
+
+    internal int FarthestWave => Math.Max(CurrentWave, CareerPeaks?.Wave ?? 0);
+    internal bool ReachedEndless => IsEndless || CareerPeaks?.Endless == true;
+
+    internal IEnumerable<CampaignTower> ArchivedDesigns =>
+        (CampaignClear?.FinalTowers ?? []).Concat(FinalLayout?.Towers.Select(CampaignTower.FromHistory) ?? [])
+            .Concat(CareerPeaks?.Designs ?? [])
+            .Where(t => t.DoctrineId is not null || t.SpecializationId is not null || t.IsApex);
+
+    internal RunHistoryEntry RetainProgress(RunHistoryEntry existing)
+    {
+        // Loading an earlier checkpoint can replace the terminal report. Each run
+        // contributes each cumulative counter once, even across overlapping attempts.
+        var latest = this with { CampaignClear = CampaignCompletion.ForHistory(existing) ?? CampaignClear, CareerPeaks = null };
+        var designs = existing.ReachedEndless || existing.Victory || existing.CampaignClear is not null
+            ? existing.ArchivedDesigns : [];
+        var peaks = new RunCareerPeaks(
+            Math.Max(existing.FarthestWave, FarthestWave),
+            Math.Max(existing.PeakProtocols, PeakProtocols),
+            Math.Max(existing.PeakPlateKills, PeakPlateKills),
+            Math.Max(existing.PeakForgedCharges, PeakForgedCharges),
+            existing.EarnedApexLine || EarnedApexLine,
+            existing.ReachedEndless || ReachedEndless,
+            designs.Concat(CareerPeaks?.Designs ?? []).Except(latest.ArchivedDesigns).ToArray());
+        return peaks.Wave > CurrentWave || peaks.Protocols > ProtocolActivations ||
+            peaks.PlateKills > PlateKills || peaks.ForgedCharges > ForgedCharges ||
+            peaks.ApexLine && !latest.EarnedApexLine || peaks.Endless && !IsEndless || peaks.Designs.Length > 0
+            ? latest with { CareerPeaks = peaks } : latest;
+    }
+
+    internal int PeakProtocols => Math.Max(ProtocolActivations, CareerPeaks?.Protocols ?? 0);
+    internal int PeakPlateKills => Math.Max(PlateKills, CareerPeaks?.PlateKills ?? 0);
+    internal int PeakForgedCharges => Math.Max(ForgedCharges, CareerPeaks?.ForgedCharges ?? 0);
+    internal bool EarnedApexLine => CareerPeaks?.ApexLine == true ||
+        FinalLayout?.Towers.Count(t => t.IsApex) >= 6 || CampaignClear?.FinalTowers?.Count(t => t.IsApex) >= 6;
 
     public static RunHistoryEntry FromSession(GameSession session)
     {
@@ -88,6 +128,7 @@ public sealed record RunHistoryEntry
             IsCoOp = session.IsCoOp,
             Victory = session.IsVictory,
             IsEndless = session.IsEndlessMode,
+            CampaignClear = session.CampaignClear,
             MapId = session.Map.Definition.Id,
             MapName = session.Map.Definition.DisplayName,
             DifficultyId = session.DifficultyId,
@@ -212,6 +253,9 @@ public sealed record RunHistoryEntry
         return session;
     }
 }
+
+public sealed record RunCareerPeaks(
+    int Wave, int Protocols, int PlateKills, int ForgedCharges, bool ApexLine, bool Endless, CampaignTower[] Designs);
 
 public sealed record RunHistoryLayoutSnapshot
 {
@@ -402,7 +446,13 @@ public sealed class RunHistoryRepository
         if (string.IsNullOrWhiteSpace(entry.RunId)) throw new ArgumentException("Run history entries require a run ID.", nameof(entry));
         entry = entry with { CompletedAtUtc = entry.CompletedAtUtc == default ? DateTime.UtcNow : entry.CompletedAtUtc };
         ValidateEntries([entry], nameof(entry));
-        var entries = GetEntries().Where(existing => !existing.RunId.Equals(entry.RunId, StringComparison.OrdinalIgnoreCase)).ToList();
+        var entries = GetEntries().ToList();
+        var previous = entries.FindIndex(existing => existing.RunId.Equals(entry.RunId, StringComparison.OrdinalIgnoreCase));
+        if (previous >= 0)
+        {
+            entry = entry.RetainProgress(entries[previous]);
+            entries.RemoveAt(previous);
+        }
         if (entries.Count >= MaximumHistoryEntries)
             throw new InvalidOperationException($"Run history has reached its {MaximumHistoryEntries:N0}-record safety limit.");
         entries.Add(entry);
@@ -483,7 +533,11 @@ public sealed class RunHistoryRepository
             entry.RemainingEnemies.Count <= 128 && entry.RemainingEnemies.All(enemy => enemy is not null && IsValidRemainingEnemyEntry(enemy)) &&
             entry.Towers is not null && entry.Towers.Count <= 128 && entry.Towers.All(tower => tower is not null && IsValidTowerEntry(tower)) &&
             entry.Enemies is not null && entry.Enemies.Count <= 128 && entry.Enemies.All(enemy => enemy is not null && IsValidEnemyEntry(enemy)) &&
-            (entry.FinalLayout is null || IsValidLayout(entry.FinalLayout));
+            (entry.FinalLayout is null || IsValidLayout(entry.FinalLayout)) &&
+            (entry.CampaignClear is null || entry.CampaignClear.IsValid()) &&
+            (entry.CareerPeaks is null ||
+                entry.CareerPeaks is { Wave: >= 0, Protocols: >= 0, PlateKills: >= 0, ForgedCharges: >= 0, Designs.Length: <= 1024 } peaks &&
+                peaks.Designs.All(CampaignCompletion.ValidTower));
     }
 
     private static bool IsValidTowerEntry(RunHistoryTowerEntry tower) =>

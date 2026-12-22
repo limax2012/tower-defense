@@ -58,6 +58,7 @@ internal static class CoOpSnapshotValidator
             !float.IsFinite(waves.DelayRemaining) || !IsNonnegativeFinite(waves.IntermissionRemaining))
             throw new InvalidDataException("Co-op snapshot wave state is structurally invalid.");
         var waveIsActive = waves.ActiveWaveNumber > 0;
+        snapshot.CampaignClear?.ValidateCheckpoint(waves.IsFinalWaveCleared, snapshot.IsVictory || waves.EndlessModeEnabled);
         if (snapshot.WaveStartQueued != (snapshot.ReadyMask == 0b11) ||
             snapshot.WaveEarlyBonusQueued && !snapshot.WaveStartQueued ||
             waveIsActive && (snapshot.ReadyMask != 0 || snapshot.WaveStartQueued || snapshot.WaveEarlyBonusQueued))

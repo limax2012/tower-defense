@@ -14,6 +14,7 @@ window.maximalBastion = (() => {
     const recentTicks = new Float64Array(120);
     const recentFrames = new Float64Array(120);
     let pendingFrameTime = 0;
+    let clockInterrupted = false;
     let lastError = "";
     let initialTickComplete = false;
     let runtimeStage = "browser startup";
@@ -196,7 +197,8 @@ window.maximalBastion = (() => {
                 runtimeStage = "game initialization";
                 window.maximalBastionLoading?.update("INITIALIZING GRAPHICS AND GAME DATA");
             }
-            instance.invokeMethod("Tick");
+            instance.invokeMethod("Tick", clockInterrupted);
+            clockInterrupted = false;
             if (!initialTickComplete) {
                 initialTickComplete = true;
                 runtimeStage = "main menu";
@@ -405,6 +407,9 @@ window.maximalBastion = (() => {
             window.addEventListener("wheel", event => event.preventDefault(), { passive: false });
             document.getElementById("theCanvas")?.addEventListener("contextmenu", event => event.preventDefault());
             const canvas = document.getElementById("theCanvas");
+            // A hidden tab may receive no animation frames until focus has already returned.
+            document.addEventListener("visibilitychange", () => { clockInterrupted = true; });
+            window.addEventListener("blur", () => { clockInterrupted = true; });
             if (mobileMode) {
                 document.addEventListener("visibilitychange", () => setMobileSuspended(document.hidden));
                 window.addEventListener("message", event => {

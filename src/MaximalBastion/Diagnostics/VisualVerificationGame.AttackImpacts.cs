@@ -106,7 +106,7 @@ public sealed partial class VisualVerificationGame
     private VisualVerificationScene CaptureImpactCadence(GameContent content, TowerDefinition[] weapons,
         SpriteFont font, int speed, ICollection<string> assertions)
     {
-        const float step = 1f / 60;
+        const float step = DeterministicSessionRunner.FixedStepSeconds;
         const int width = 172, height = 128, gap = 6, left = 164, top = 78, frames = 4;
         var beacon = CreateImpactBurstFixture(content, "signal_beacon", 3, assertions, awaitContact: false).Session;
         beacon.SetSpeed(speed);
@@ -229,23 +229,27 @@ public sealed partial class VisualVerificationGame
                 session.Enemies[1].SetSandboxPathDistance(session.Enemies[0].DistanceAlongPath - 84, session.Map.Path);
             }
             session.SetSpeed(speed);
-            // Effects age in the same update that emits them. Sample the first frame a player can see.
+            // Contact can occur on either simulation step of a double-speed frame.
             EffectInstance? hit = null;
-            for (var tick = 0; tick < 120 && hit is null; tick++)
+            var contactTicks = 0;
+            void ObserveContact(GameSession current)
             {
-                session.Update(step);
-                hit = session.Effects.Effects.FirstOrDefault(effect => effect.Appearance.TowerId == id &&
+                hit ??= current.Effects.Effects.FirstOrDefault(effect => effect.Appearance.TowerId == id &&
                     effect.Purpose == EffectPurpose.Combat && effect.Kind is EffectKind.Impact or EffectKind.Splash or EffectKind.Beam);
+                if (hit is not null) contactTicks++;
             }
-            Require(hit?.TargetEnemy is not null && MathF.Abs(hit.Duration - hit.Remaining - speed * step) < .0001f,
+            for (var frame = 0; frame < 120 && hit is null; frame++) session.Update(step, ObserveContact);
+            Require(hit?.TargetEnemy is not null && contactTicks >= 1 && contactTicks <= speed &&
+                    session.Effects.Effects.Contains(hit) && MathF.Abs(hit.Duration - hit.Remaining - contactTicks * step) < .0001f,
                 $"{id} at {speed}x reaches a live recipient on the first displayable contact frame.", assertions);
             return (session, hit!, PresentationFrame.Create(session, 0).EffectTargetPosition(hit!));
         }
 
         void CheckArcStrike(bool reduced)
         {
-            var (session, _, _) = FirstHit("arc_relay", 1, chain: true);
-            for (var tick = speed; tick < 8; tick += speed) session.Update(step);
+            var (session, hit, _) = FirstHit("arc_relay", 1, chain: true);
+            for (var tick = (int)MathF.Round((hit.Duration - hit.Remaining) / step); tick < 8; tick++)
+                session.StepFixed();
             var beams = session.Effects.Effects.Where(e => e.Kind == EffectKind.Beam).ToArray();
             Require(beams.Length == 2 && beams[1].SourceEnemy == beams[0].TargetEnemy,
                 $"Arc Relay at {speed}x retains the strike and its chain through tick eight.", assertions);

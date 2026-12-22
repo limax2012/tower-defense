@@ -435,7 +435,7 @@ internal static class BalanceSimulation
     private static void Simulate(GameSession session, float seconds)
     {
         for (var elapsed = 0f; elapsed < seconds; elapsed += StepSeconds)
-            session.Update(MathF.Min(StepSeconds, seconds - elapsed));
+            session.StepLegacyBenchmark(MathF.Min(StepSeconds, seconds - elapsed));
     }
 
     private static MapDefinition StationaryMap() => new()

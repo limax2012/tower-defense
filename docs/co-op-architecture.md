@@ -26,7 +26,7 @@ Both peers must use wire protocol 13 and the same game build. The build fingerpr
 
 ## Authority and simulation
 
-Both peers run `GameSession` through `DeterministicSessionRunner` at 60 fixed ticks per second. Rendering is variable-rate and may interpolate locally without changing synchronized state.
+Both peers run `DeterministicSessionRunner` at 60 network ticks per second. Each tick consumes its ordered commands once, then runs one 1/60-second gameplay step at 1× or two at 2×. Shared pause keeps the command clock running while gameplay is frozen. Tick numbers, host checkpoint checks and checksum samples use network boundaries. Rendering uses the local remainder without changing synchronized state.
 
 The host:
 
@@ -34,7 +34,7 @@ The host:
 - assigns sequence numbers and simulation ticks
 - broadcasts accepted commands
 - sends periodic state checksums
-- owns autosave/manual save writes and run-history persistence
+- owns autosave/manual save writes and run-history persistence. Saving a checkpoint leaves the live attribution map shared by both peers unchanged
 - supplies authoritative snapshots for reconnect or divergence repair
 
 Commands are normally scheduled about 200 ms ahead. The runner bounds future scheduling, pending commands, duplicate history, and sequence expiry. Commands received for an invalid direction, state, entity, tower path, target mode, position, tick, or directive are rejected.
@@ -64,6 +64,7 @@ Credits, lives, kills, waves, enemies, towers, tactical devices, and results are
 - projectiles
 - Pulse Plates and Plate Forge
 - pause, speed, ready state, IDs, and other deterministic counters
+- the campaign completion record when available, including victory economy, tactics and tower choices
 
 The host sends one checksum per second. A mismatch requests an authoritative repair instead of ending the match. A post-snapshot fence ignores stale checksums and commands that were already in flight before replacement.
 

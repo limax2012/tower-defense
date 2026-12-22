@@ -51,6 +51,32 @@ EngineBridge playing([EngineBridge? bridge]) => (bridge ?? EngineBridge())
   };
 
 void main() {
+  testWidgets('Retry wave is offered only with a matching checkpoint', (
+    tester,
+  ) async {
+    final bridge = _DragBridge();
+    playing(bridge);
+    bridge.state['screen'] = 'defeat';
+    await tester.pumpWidget(
+      BastionApp(
+        bridge: bridge,
+        surface: const ColoredBox(color: navy),
+      ),
+    );
+    expect(find.text('Retry wave'), findsNothing);
+    bridge.state['canRetryWave'] = true;
+    bridge.receive(
+      jsonEncode({'type': 'state', 'protocol': 1, 'state': bridge.state}),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Retry wave'));
+    await tester.pump();
+    expect(
+      bridge.actions.where((action) => action == 'retryWave'),
+      hasLength(1),
+    );
+  });
+
   for (final size in [
     const Size(320, 720),
     const Size(390, 844),

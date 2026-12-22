@@ -1,11 +1,12 @@
+using MaximalBastion.Core;
 using MaximalBastion.Effects;
 
 namespace MaximalBastion.Multiplayer;
 
 public sealed class DeterministicSessionRunner
 {
-    public const int SimulationTicksPerSecond = 60;
-    public const float FixedStepSeconds = 1f / SimulationTicksPerSecond;
+    public const int SimulationTicksPerSecond = SimulationClock.TicksPerSecond;
+    public const float FixedStepSeconds = SimulationClock.StepSeconds;
     public const int MaximumFutureTicks = SimulationTicksPerSecond * 12;
     public const int MaximumPendingCommands = 512;
     public const int AppliedSequenceHistoryLimit = 4096;
@@ -15,10 +16,10 @@ public sealed class DeterministicSessionRunner
     private readonly HashSet<long> _appliedSequences = new();
     private readonly Queue<long> _appliedSequenceOrder = new();
     private long _expiredAppliedSequenceFloor;
-    private float _accumulator;
+    private SimulationClock _clock;
 
     public long Tick { get; private set; }
-    public float PresentationLeadSeconds => Math.Clamp(_accumulator, 0, FixedStepSeconds);
+    public float PresentationLeadSeconds => _clock.RemainderSeconds * _session.Speed;
     public int PendingCommandCount => _pendingSequences.Count;
     public int AppliedSequenceHistoryCount => _appliedSequences.Count;
     public long ExpiredAppliedSequenceFloor => _expiredAppliedSequenceFloor;
@@ -42,16 +43,11 @@ public sealed class DeterministicSessionRunner
         return true;
     }
 
-    public int Advance(float elapsedSeconds)
+    public int Advance(double elapsedSeconds)
     {
-        _accumulator += MathF.Max(0, elapsedSeconds);
-        var steps = 0;
-        while (_accumulator >= FixedStepSeconds)
-        {
-            Step();
-            _accumulator -= FixedStepSeconds;
-            steps++;
-        }
+        if (!double.IsFinite(elapsedSeconds)) return 0;
+        var steps = _clock.Accumulate(Math.Min(elapsedSeconds, CoOpHeartbeatMonitor.TimeoutSeconds));
+        RunTicks(steps);
         return steps;
     }
 
@@ -86,7 +82,9 @@ public sealed class DeterministicSessionRunner
                 GameCommandProcessor.Apply(_session, command);
             }
         }
-        _session.Update(FixedStepSeconds);
+        // Commands, snapshots and checksums use network ticks even at double speed.
+        _session.StepFixed();
+        if (_session.Speed == 2 && !_session.IsCoOpPaused) _session.StepFixed();
         Tick++;
         TickCompleted?.Invoke(Tick);
     }
@@ -288,6 +286,33 @@ public static class SessionChecksum
         Add(ref hash, statistics.GeneratorPurchases);
         Add(ref hash, statistics.GeneratorUpgrades);
         Add(ref hash, statistics.AutoProtocolUsed switch { true => 1, false => 0, null => -1 });
+        if (session.CampaignClear is { } campaign)
+        {
+            Add(ref hash, "campaign-clear");
+            Add(ref hash, campaign.IsCoOp ? 1 : 0);
+            Add(ref hash, campaign.Lives);
+            Add(ref hash, campaign.Leaks);
+            Add(ref hash, campaign.CreditsRemaining);
+            Add(ref hash, campaign.EarlyCallCredits);
+            Add(ref hash, campaign.DefenseSeconds);
+            Add(ref hash, campaign.ProtocolActivations);
+            Add(ref hash, campaign.PlateKills);
+            Add(ref hash, campaign.ForgedCharges);
+            Add(ref hash, campaign.DeployedPlate ? 1 : 0);
+            Add(ref hash, campaign.BoughtForge ? 1 : 0);
+            Add(ref hash, campaign.SoldTower ? 1 : 0);
+            Add(ref hash, campaign.UpgradedTower ? 1 : 0);
+            Add(ref hash, campaign.PurchasedTypes.Length);
+            foreach (var id in campaign.PurchasedTypes) Add(ref hash, id);
+            Add(ref hash, campaign.FinalTowers?.Length ?? -1);
+            foreach (var tower in campaign.FinalTowers ?? [])
+            {
+                Add(ref hash, tower.DefinitionId);
+                Add(ref hash, tower.DoctrineId ?? "");
+                Add(ref hash, tower.SpecializationId ?? "");
+                Add(ref hash, tower.IsApex ? 1 : 0);
+            }
+        }
         foreach (var source in statistics.TowerDefinitionByInstance.OrderBy(value => value.Key))
         {
             Add(ref hash, source.Key);

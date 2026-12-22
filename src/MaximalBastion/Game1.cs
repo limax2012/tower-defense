@@ -56,6 +56,7 @@ public sealed class Game1 : Game
     private bool _uiActionAudioPlayed;
     private GameContent _content = null!;
     private GameSession? _session;
+    private bool _focusInterrupted;
     private GameSession? _historyInspectionSession;
     private GameState _state = GameState.MainMenu;
     private string? _loadError;
@@ -84,7 +85,8 @@ public sealed class Game1 : Game
     private OnlineHostEndpoint? _joinEndpoint;
     private string _joinCode = "";
     private float _reconnectRetryRemaining;
-    private int _lastAutosaveAttemptedWave = -1;
+    private readonly WaveCheckpointFlow _checkpoints;
+    private readonly Action<GameSession> _afterSoloStep;
     private int? _activeSaveSlot;
     private GameState _saveSlotReturnState = GameState.MainMenu;
     private GameState _runHistoryReturnState = GameState.MainMenu;
@@ -108,6 +110,8 @@ public sealed class Game1 : Game
     public Game1()
     {
         _settings = UserSettingsStore.Load();
+        _checkpoints = new WaveCheckpointFlow(WriteAutosave);
+        _afterSoloStep = session => _checkpoints.AfterSoloStep(session, _settings);
 #if BLAZORGL
         // Browsers require a fresh user gesture for each fullscreen session.
         _settings.Fullscreen = false;
@@ -149,6 +153,7 @@ public sealed class Game1 : Game
         };
         Deactivated += (_, _) =>
         {
+            _focusInterrupted = true;
             _input.LoseWindowFocus();
             PersistPendingWindowSize();
         };
@@ -228,13 +233,16 @@ public sealed class Game1 : Game
         SynchronizeBrowserDisplayState();
 #endif
         UpdateViewportTransform();
-        var input = _input.Update(HasWindowInputFocus());
+        var focused = HasWindowInputFocus();
+        var advanceSolo = focused && !_focusInterrupted;
+        _focusInterrupted = !focused;
+        var input = _input.Update(focused);
         if (input.FullscreenPressed) ToggleFullscreenFromHotkey();
         var elapsedSeconds = (float)gameTime.ElapsedGameTime.TotalSeconds;
         AdvanceWindowSizePersistence(elapsedSeconds);
         _ui.AdvanceVisualTime(elapsedSeconds);
         if (_state == GameState.MainMenu) _ui.AdvanceMainMenuBattle(elapsedSeconds);
-        _audio?.Update(elapsedSeconds, _state == GameState.Playing);
+        _audio?.Update(elapsedSeconds, _state == GameState.Playing && (advanceSolo || _networkRunner is not null));
         _coOpCursor.Advance(elapsedSeconds);
         SyncRemoteCoOpCursor();
 
@@ -283,7 +291,8 @@ public sealed class Game1 : Game
                 UpdateCoOpReconnect(input, gameTime);
                 break;
             case GameState.Playing:
-                UpdatePlaying(input, gameTime);
+                // A peer losing focus cannot stop the shared command clock.
+                if (advanceSolo || _networkRunner is not null) UpdatePlaying(input, gameTime);
                 break;
             case GameState.Paused:
                 if (_session is not null)
@@ -299,7 +308,7 @@ public sealed class Game1 : Game
                 HandleResultAction(WithUiAudio(_ui.HandleResultInput(input, resultState == GameState.Victory)));
                 if (_networkRunner is not null && _session is not null && _state == resultState)
                 {
-                    _networkRunner.Advance((float)gameTime.ElapsedGameTime.TotalSeconds);
+                    _networkRunner.Advance(gameTime.ElapsedGameTime.TotalSeconds);
                     if (!_session.IsVictory && !_session.IsDefeat) _state = GameState.Playing;
                 }
                 break;
@@ -336,7 +345,7 @@ public sealed class Game1 : Game
         {
             PollNetwork();
             if (_state != GameState.DefeatField || _session is null) return;
-            _networkRunner.Advance((float)gameTime.ElapsedGameTime.TotalSeconds);
+            _networkRunner.Advance(gameTime.ElapsedGameTime.TotalSeconds);
         }
         if (WithUiAudio(_ui.HandleDefeatFieldInput(input)) == UiAction.ViewResults)
         {
@@ -386,12 +395,11 @@ public sealed class Game1 : Game
         SendLocalCoOpCursor(input);
         if (_networkRunner is null)
         {
-            _session.Update((float)gameTime.ElapsedGameTime.TotalSeconds);
-            _session.TryAutoStartNextWave(_settings.AutoStartWaves, _settings.AutoStartDelaySeconds);
+            _session.Update(gameTime.ElapsedGameTime.TotalSeconds, _afterSoloStep);
         }
         else
         {
-            _networkRunner.Advance((float)gameTime.ElapsedGameTime.TotalSeconds);
+            _networkRunner.Advance(gameTime.ElapsedGameTime.TotalSeconds);
             if (_coOpWaveReady.StartQueued && _session.Waves.IsActive) ResetCoOpWaveReadyState(_isNetworkHost);
         }
         if (_session.IsVictory)
@@ -404,8 +412,6 @@ public sealed class Game1 : Game
             PrepareTerminalResultScreen();
             _state = GameState.Defeat;
         }
-        else if ((_networkRunner is null || _isNetworkHost) && _session.CanSaveCheckpoint && _session.CurrentWave > 0 && _session.CurrentWave != _lastAutosaveAttemptedWave)
-            SaveCheckpoint(true);
     }
 
     private void HandleMenuAction(UiAction action)
@@ -605,7 +611,6 @@ public sealed class Game1 : Game
     private void InitializeDefenseSession(string mapId, string difficultyId, string challengeId)
     {
         AssignSession(new GameSession(_content, mapId, difficultyId, challengeId));
-        _lastAutosaveAttemptedWave = -1;
         _activeSaveSlot = null;
     }
 
@@ -663,9 +668,9 @@ public sealed class Game1 : Game
         CleanupNetwork(preserveMusic);
         try
         {
-            AssignSession(restoredSession, preserveMusic);
+            restoredSession?.ConfigureCoOp(1);
+            AssignSession(restoredSession, preserveMusic, loadedCheckpoint: true);
             _activeSaveSlot = saveSlot is > SaveSlotRepository.AutosaveSlot ? saveSlot : null;
-            _lastAutosaveAttemptedWave = restoredSession?.CurrentWave ?? -1;
             _networkCancellation = new CancellationTokenSource();
             _coOpHost = new LanCoOpHost(OnlineCoOpPort, buildFingerprint: _contentFingerprint);
             _coOpHost.Start();
@@ -1064,6 +1069,9 @@ public sealed class Game1 : Game
 
     private void OnNetworkTickCompleted(long tick)
     {
+        if (_isNetworkHost && _networkStarted && _session is not null)
+            _checkpoints.Capture(_session);
+
         // Checksums are synchronization samples, not part of simulation. Hashing
         // every entity at all 60 local ticks would waste substantial endgame CPU;
         // both peers instead hash the same once-per-second deterministic boundary.
@@ -1286,7 +1294,11 @@ public sealed class Game1 : Game
                 if (_session is null) break;
                 if (_networkRunner is null)
                 {
-                    if (_session.BeginEndlessMode()) _state = GameState.Playing;
+                    if (_session.BeginEndlessMode())
+                    {
+                        _checkpoints.Capture(_session);
+                        _state = GameState.Playing;
+                    }
                 }
                 else
                     SubmitLocalNetworkCommand(new GameCommand { PlayerId = _localPlayerId, Type = GameCommandType.ContinueEndless });
@@ -1314,6 +1326,11 @@ public sealed class Game1 : Game
     {
         checkpoint = null!;
         if (_session is null) return false;
+        if (_checkpoints.ForRetry(_session) is { } current)
+        {
+            checkpoint = current;
+            return true;
+        }
         try
         {
             var candidate = SaveGameStore.LoadData(SaveSlotRepository.AutosaveSlot);
@@ -1337,15 +1354,12 @@ public sealed class Game1 : Game
 
         try
         {
-            var restored = GameSession.RestoreSaveGame(_content, checkpoint);
+            var restored = WaveCheckpointFlow.RestoreRetry(_content, checkpoint);
             var preserveMusic = _session is not null;
             CleanupNetwork(preserveMusic);
-            var resumedFromCoOp = restored.IsCoOp;
-            restored.ConfigureSolo();
-            AssignSession(restored, preserveMusic);
+            AssignSession(restored, preserveMusic, loadedCheckpoint: true);
             _activeSaveSlot = null;
-            _lastAutosaveAttemptedWave = restored.CurrentWave;
-            _ui.SetSaveState(true, resumedFromCoOp
+            _ui.SetSaveState(SaveSlotsExistSafely(), checkpoint.IsCoOp
                 ? "Co-op checkpoint continues solo."
                 : "");
             _state = GameState.Playing;
@@ -1369,7 +1383,6 @@ public sealed class Game1 : Game
         var difficultyId = _session?.DifficultyId ?? _ui.SelectedDifficultyId;
         var challengeId = _session?.ChallengeId ?? _ui.SelectedChallengeId;
         AssignSession(new GameSession(_content, mapId, difficultyId, challengeId));
-        _lastAutosaveAttemptedWave = -1;
         _activeSaveSlot = null;
         _state = GameState.Playing;
     }
@@ -1400,7 +1413,6 @@ public sealed class Game1 : Game
         AssignSession(new GameSession(_content, mapId, difficultyId, challengeId));
         _session.ConfigureCoOp(1);
         _activeSaveSlot = null;
-        _lastAutosaveAttemptedWave = -1;
         _authoritativeCommands = new AuthoritativeCommandHost();
         _networkRunner = new DeterministicSessionRunner(_session);
         AttachNetworkRunner();
@@ -1465,7 +1477,7 @@ public sealed class Game1 : Game
         var slot = _ui.SelectedSaveSlot;
         if (_saveSlotWriteMode)
         {
-            SaveCheckpoint(false, slot);
+            SaveCheckpoint(slot);
             _state = _saveSlotReturnState;
         }
         else if (PlatformCapabilities.StagedRuntimeTransitions)
@@ -1616,30 +1628,27 @@ public sealed class Game1 : Game
         }
     }
 
-    private void SaveCheckpoint(bool automatic, int? requestedSlot = null)
+    private void WriteAutosave(SaveGameData checkpoint)
     {
-        if (_session is null || !_session.CanSaveCheckpoint) return;
-        // One automatic attempt per completed wave prevents a persistent I/O
-        // failure from retrying every render frame. Manual Save remains an
-        // immediate retry and a later wave gets a fresh automatic attempt.
-        if (automatic) _lastAutosaveAttemptedWave = _session.CurrentWave;
         try
         {
-            var slot = automatic
-                ? SaveSlotRepository.AutosaveSlot
-                : requestedSlot ?? _activeSaveSlot ?? SaveGameStore.FindFirstEmptySlot();
-            if (slot is null)
-            {
-                _ui.SetSaveState(true, "Save index capacity is exhausted; delete an old save before continuing.", isError: true);
-                return;
-            }
-            SaveGameStore.Save(_session, slot.Value);
-            if (!automatic) _activeSaveSlot = slot;
-            _lastAutosaveAttemptedWave = _session.CurrentWave;
-            var label = automatic
-                ? ""
-                : $"Saved wave {_session.CurrentWave} to slot {slot}.";
-            _ui.SetSaveState(true, label);
+            SaveGameStore.WriteAutosave(checkpoint);
+            _ui.SetSaveState(true, "");
+        }
+        catch (Exception exception)
+        {
+            _ui.SetSaveState(SaveSlotsExistSafely(), $"Save failed: {exception.GetBaseException().Message}", isError: true);
+        }
+    }
+
+    private void SaveCheckpoint(int slot)
+    {
+        if (_session is null || !_session.CanSaveCheckpoint) return;
+        try
+        {
+            SaveGameStore.Save(_session, slot);
+            _activeSaveSlot = slot;
+            _ui.SetSaveState(true, $"Saved wave {_session.CurrentWave} to slot {slot}.");
         }
         catch (Exception exception)
         {
@@ -1663,9 +1672,8 @@ public sealed class Game1 : Game
             CleanupNetwork(preserveMusic);
             var resumedFromCoOp = restored.IsCoOp;
             restored.ConfigureSolo();
-            AssignSession(restored, preserveMusic);
+            AssignSession(restored, preserveMusic, loadedCheckpoint: true);
             _activeSaveSlot = slot > SaveSlotRepository.AutosaveSlot ? slot : null;
-            _lastAutosaveAttemptedWave = restored.CurrentWave;
             _ui.SetSaveState(true, resumedFromCoOp
                 ? $"Continued co-op {SaveSlotLabel(slot).ToLowerInvariant()} solo after wave {restored.CurrentWave}."
                 : $"Loaded solo {SaveSlotLabel(slot).ToLowerInvariant()} after wave {restored.CurrentWave}.");
@@ -1761,7 +1769,7 @@ public sealed class Game1 : Game
             _gameRenderer.Draw(_spriteBatch, _primitives, presentedSession,
                 showTransientCombat: _state is not (GameState.DefeatField or GameState.RunHistoryField),
                 presentationLeadSeconds: _state == GameState.Playing
-                    ? _networkRunner?.PresentationLeadSeconds ?? 0
+                    ? _networkRunner?.PresentationLeadSeconds ?? presentedSession.PresentationLeadSeconds
                     : 0,
                 foregroundTowerId: _state == GameState.Playing ? _ui.RemoteCoOpSelectedTowerId : 0,
                 pinnedEnemy: _state == GameState.Playing ? _ui.SelectedEnemyIntelTarget(presentedSession) : null);
@@ -2059,9 +2067,10 @@ public sealed class Game1 : Game
     }
 #endif
 
-    private void AssignSession(GameSession? session, bool preserveMusic = false)
+    private void AssignSession(GameSession? session, bool preserveMusic = false, bool loadedCheckpoint = false)
     {
         _session = session;
+        _checkpoints.Reset(loadedCheckpoint ? session : null);
         _lastRecordedResultKey = "";
         if (session is not null)
         {

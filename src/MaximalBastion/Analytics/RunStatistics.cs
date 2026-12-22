@@ -90,14 +90,16 @@ public sealed class RunStatistics
         _attributionCompactionRemaining -= deltaSeconds;
         if (_attributionCompactionRemaining <= 0)
         {
-            CompactAttributionSources();
+            CompactAttributionSources(ActiveAttributionSources());
             _attributionCompactionRemaining = AttributionCompactionInterval;
         }
     }
 
-    public RunStatisticsSaveData CaptureSaveData()
+    public RunStatisticsSaveData CaptureSaveData(bool compactLiveSources = true)
     {
-        CompactAttributionSources();
+        // A host-only checkpoint must not change the attribution map shared with the peer.
+        var activeSources = ActiveAttributionSources();
+        if (compactLiveSources) CompactAttributionSources(activeSources);
         return new RunStatisticsSaveData
         {
             SimulatedSeconds = SimulatedSeconds,
@@ -112,7 +114,8 @@ public sealed class RunStatistics
             GeneratorPurchases = GeneratorPurchases,
             GeneratorUpgrades = GeneratorUpgrades,
             AutoProtocolUsed = AutoProtocolUsed,
-            TowerDefinitionByInstance = new Dictionary<int, string>(_towerDefinitionByInstance),
+            TowerDefinitionByInstance = _towerDefinitionByInstance
+                .Where(source => activeSources.Contains(source.Key)).ToDictionary(),
             Towers = _towers.Values.Select(x => new RunTowerStatisticsSaveData
             {
                 TowerId = x.TowerId,
@@ -256,7 +259,7 @@ public sealed class RunStatistics
         _towerInstances.Remove(tower.Id);
     }
 
-    private void CompactAttributionSources()
+    private HashSet<int> ActiveAttributionSources()
     {
         var activeSources = _session.Towers.Select(tower => tower.Id).ToHashSet();
         foreach (var enemy in _session.Enemies)
@@ -265,7 +268,11 @@ public sealed class RunStatistics
         foreach (var projectile in _session.Projectiles.Projectiles)
             if (!projectile.IsExpired && projectile.Payload.SourceTowerId > 0)
                 activeSources.Add(projectile.Payload.SourceTowerId);
+        return activeSources;
+    }
 
+    private void CompactAttributionSources(HashSet<int> activeSources)
+    {
         foreach (var expired in _towerDefinitionByInstance.Keys.Where(id => !activeSources.Contains(id)).ToArray())
         {
             _towerDefinitionByInstance.Remove(expired);

@@ -57,7 +57,7 @@ public sealed class PlanningTracePlayer
         var destination = Math.Min(FinalTick, targetTick);
         while (Tick < destination)
         {
-            Session.Update(DeterministicSessionRunner.FixedStepSeconds);
+            Session.StepFixed();
             Tick++;
             ApplyBoundaryActions();
         }

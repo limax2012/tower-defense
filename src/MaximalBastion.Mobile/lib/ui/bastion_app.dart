@@ -1825,7 +1825,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         final seconds = number(run['defenseSeconds']).round();
         value = '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
       case 'leanestClear':
-        final count = objects(object(run['finalLayout'])['towers']).length;
+        final count = number(run['towerCount']).toInt();
         value = '$count ${count == 1 ? 'tower' : 'towers'}';
       default:
         value = '${run['creditsRemaining']} credits';
@@ -1838,7 +1838,11 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         run['difficultyName'],
         run['challengeName'],
       ].join(' · '),
-      () => _openRunDetail(run),
+      () => _openRunDetail(
+        objects(
+          _career['runs'],
+        ).firstWhere((row) => row['runId'] == run['runId'], orElse: () => run),
+      ),
     );
   }
 
@@ -2111,6 +2115,8 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
             () => engine.command('ContinueEndless'),
             primary: true,
           ),
+        if (engine.screen == 'defeat' && engine.state['canRetryWave'] == true)
+          _button('Retry wave', () => engine.issue('retryWave'), primary: true),
         _button('View defense report', () => _openRunDetail(result)),
         _button('New defense', () => _open('setup')),
         _button('Main menu', () => engine.issue('menu')),
@@ -2134,6 +2140,8 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
           return !const {
             'id',
             'runId',
+            'campaignClear',
+            'careerPeaks',
             'mapId',
             'difficultyId',
             'challengeId',

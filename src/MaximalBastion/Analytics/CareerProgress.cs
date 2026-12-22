@@ -20,6 +20,20 @@ public sealed record CareerAchievement(
     bool IsUnlocked,
     string Progress);
 
+/// <summary>A record points to one history row, whose terminal result may occur much later.</summary>
+public sealed record CareerRecord(
+    string RunId, string MapName, string DifficultyName, string ChallengeName,
+    int CurrentWave, float DefenseSeconds, int CreditsRemaining, int? TowerCount, int Lives)
+{
+    internal static CareerRecord ForWave(RunHistoryEntry entry) =>
+        new(entry.RunId, entry.MapName, entry.DifficultyName, entry.ChallengeName,
+            entry.FarthestWave, entry.DefenseSeconds, entry.CreditsRemaining, entry.FinalLayout?.Towers.Count, entry.Lives);
+
+    internal static CareerRecord ForClear(RunHistoryEntry entry, CampaignCompletion victory) =>
+        new(entry.RunId, entry.MapName, entry.DifficultyName, entry.ChallengeName,
+            entry.TotalWaves, victory.DefenseSeconds, victory.CreditsRemaining, victory.FinalTowers?.Length, victory.Lives);
+}
+
 public sealed class CareerProgress
 {
     public required IReadOnlyList<RunHistoryEntry> Runs { get; init; }
@@ -30,10 +44,10 @@ public sealed class CareerProgress
     public int MedalTypesUnlocked { get; init; }
     public int AchievementsUnlocked { get; init; }
     public int MapsSecured { get; init; }
-    public RunHistoryEntry? DeepestRun { get; init; }
-    public RunHistoryEntry? FastestClear { get; init; }
-    public RunHistoryEntry? LeanestClear { get; init; }
-    public RunHistoryEntry? HighestReserveClear { get; init; }
+    public CareerRecord? DeepestRun { get; init; }
+    public CareerRecord? FastestClear { get; init; }
+    public CareerRecord? LeanestClear { get; init; }
+    public CareerRecord? HighestReserveClear { get; init; }
 }
 
 public static class CareerProgression
@@ -96,13 +110,20 @@ public static class CareerProgression
 
     public static IReadOnlyList<RunMedalDefinition> AllMedals => MedalCatalog;
 
-    public static IReadOnlyList<RunMedalDefinition> MedalsFor(RunHistoryEntry entry) =>
-        MedalCatalog.Where(medal => EarnsMedal(entry, medal.Id)).ToArray();
+    public static IReadOnlyList<RunMedalDefinition> MedalsFor(RunHistoryEntry entry)
+    {
+        var clear = CampaignCompletion.ForHistory(entry);
+        return MedalCatalog.Where(medal => EarnsMedal(entry, clear, medal.Id)).ToArray();
+    }
 
     public static CareerProgress Analyze(IEnumerable<RunHistoryEntry> entries)
     {
-        var runs = entries.OrderByDescending(entry => entry.CompletedAtUtc).ToArray();
+        var runs = entries.OrderByDescending(entry => entry.CompletedAtUtc)
+            .Select(entry => entry.Victory && entry.CampaignClear is null
+                ? entry with { CampaignClear = CampaignCompletion.ForHistory(entry) } : entry).ToArray();
         var secured = runs.Where(SecuredCampaign).ToArray();
+        var clears = secured.Where(entry => entry.CampaignClear is not null)
+            .Select(entry => CareerRecord.ForClear(entry, entry.CampaignClear!)).ToArray();
         var mapsSecured = DistinctRequiredMaps(secured);
         var bastionSecured = secured.Where(IsBastion).ToArray();
         var bastionMapsSecured = DistinctRequiredMaps(bastionSecured);
@@ -115,8 +136,8 @@ public static class CareerProgression
             RequiredMaps, RequiredDifficulties);
         var mapDirectivePairs = DistinctPairs(secured, entry => entry.MapId, entry => entry.ChallengeId,
             RequiredMaps, RequiredDirectives);
-        var deepestWave = runs.Select(entry => entry.CurrentWave).DefaultIfEmpty(0).Max();
-        var apexRuns = secured.Where(entry => entry.FinalLayout?.Towers.Any(tower => tower.IsApex) == true).ToArray();
+        var deepestWave = runs.Select(entry => entry.FarthestWave).DefaultIfEmpty(0).Max();
+        var apexRuns = secured.Where(entry => entry.CampaignClear?.FinalTowers?.Any(tower => tower.IsApex) == true).ToArray();
         var apexMaps = DistinctRequiredMaps(apexRuns);
         var apexDirectives = RequiredDirectives.Count(directive =>
             apexRuns.Any(entry => entry.ChallengeId.Equals(directive, StringComparison.OrdinalIgnoreCase)));
@@ -126,26 +147,24 @@ public static class CareerProgression
         var bastionApexMaps = DistinctRequiredMaps(bastionApexRuns);
         var bastionApexMapDirectivePairs = DistinctPairs(bastionApexRuns, entry => entry.MapId,
             entry => entry.ChallengeId, RequiredMaps, RequiredDirectives);
-        var wave50Runs = runs.Where(entry => entry.CurrentWave >= 50).ToArray();
+        var wave50Runs = runs.Where(entry => entry.FarthestWave >= 50).ToArray();
         var wave50Maps = DistinctRequiredMaps(wave50Runs);
         var wave50Directives = RequiredDirectives.Count(directive =>
             wave50Runs.Any(entry => entry.ChallengeId.Equals(directive, StringComparison.OrdinalIgnoreCase)));
         var wave50MapDirectivePairs = DistinctPairs(wave50Runs, entry => entry.MapId, entry => entry.ChallengeId,
             RequiredMaps, RequiredDirectives);
-        var wave75Maps = DistinctRequiredMaps(runs.Where(entry => entry.CurrentWave >= 75));
-        var wave100Maps = DistinctRequiredMaps(runs.Where(entry => entry.CurrentWave >= 100));
-        var coOpSecured = secured.Count(entry => entry.IsCoOp);
-        var coOpMaps = DistinctRequiredMaps(secured.Where(entry => entry.IsCoOp));
-        var totalProtocols = runs.Sum(entry => (long)entry.ProtocolActivations);
-        var totalPlateKills = runs.Sum(entry => (long)entry.PlateKills);
-        var totalForgedCharges = runs.Sum(entry => (long)entry.ForgedCharges);
-        var towerTypesUsed = secured.SelectMany(entry => entry.Towers)
-            .Where(tower => tower.Purchases > 0)
-            .Select(tower => tower.TowerId)
+        var wave75Maps = DistinctRequiredMaps(runs.Where(entry => entry.FarthestWave >= 75));
+        var wave100Maps = DistinctRequiredMaps(runs.Where(entry => entry.FarthestWave >= 100));
+        var allied = secured.Where(entry => entry.CampaignClear?.IsCoOp == true).ToArray();
+        var coOpSecured = allied.Length;
+        var coOpMaps = DistinctRequiredMaps(allied);
+        var totalProtocols = runs.Sum(entry => (long)entry.PeakProtocols);
+        var totalPlateKills = runs.Sum(entry => (long)entry.PeakPlateKills);
+        var totalForgedCharges = runs.Sum(entry => (long)entry.PeakForgedCharges);
+        var towerTypesUsed = secured.SelectMany(entry => entry.CampaignClear?.PurchasedTypes ?? [])
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Count();
-        var finalTowers = secured.Where(entry => entry.FinalLayout is not null)
-            .SelectMany(entry => entry.FinalLayout!.Towers)
+        var finalTowers = secured.SelectMany(entry => entry.ArchivedDesigns)
             .ToArray();
         var doctrinesSeen = finalTowers.Where(tower => !string.IsNullOrWhiteSpace(tower.DoctrineId))
             .Select(tower => $"{tower.DefinitionId}:{tower.DoctrineId}")
@@ -166,7 +185,7 @@ public static class CareerProgression
             .Count();
 
         var medals = MedalCatalog.Select(definition => new CareerMedalProgress(definition,
-                runs.Count(entry => EarnsMedal(entry, definition.Id))))
+                runs.Count(entry => EarnsMedal(entry, entry.CampaignClear, definition.Id))))
             .ToArray();
         var medalCounts = medals.ToDictionary(medal => medal.Definition.Id, medal => medal.EarnedCount,
             StringComparer.OrdinalIgnoreCase);
@@ -261,58 +280,54 @@ public static class CareerProgression
             MedalTypesUnlocked = medalTypesUnlocked,
             AchievementsUnlocked = achievements.Count(achievement => achievement.IsUnlocked),
             MapsSecured = mapsSecured,
-            DeepestRun = runs.OrderByDescending(entry => entry.CurrentWave).ThenByDescending(entry => entry.Lives).FirstOrDefault(),
-            FastestClear = secured.Where(entry => entry.DefenseSeconds > 0).OrderBy(entry => entry.DefenseSeconds).FirstOrDefault(),
-            LeanestClear = secured.Where(entry => entry.FinalLayout is not null)
-                .OrderBy(entry => entry.FinalLayout!.Towers.Count).ThenByDescending(entry => entry.Lives).FirstOrDefault(),
-            HighestReserveClear = secured.OrderByDescending(entry => entry.CreditsRemaining).FirstOrDefault()
+            DeepestRun = runs.OrderByDescending(entry => entry.FarthestWave).ThenByDescending(entry => entry.Lives)
+                .Select(CareerRecord.ForWave).FirstOrDefault(),
+            FastestClear = clears.Where(entry => entry.DefenseSeconds > 0).MinBy(entry => entry.DefenseSeconds),
+            LeanestClear = clears.Where(entry => entry.TowerCount is not null)
+                .OrderBy(entry => entry.TowerCount).ThenByDescending(entry => entry.Lives).FirstOrDefault(),
+            HighestReserveClear = clears.MaxBy(entry => entry.CreditsRemaining)
         };
     }
 
     public static bool SecuredCampaign(RunHistoryEntry entry) =>
-        entry.Victory || entry.IsEndless && entry.CurrentWave >= GameConstants.CampaignWaveCount;
+        entry.Victory || entry.CampaignClear is not null ||
+        entry.ReachedEndless && entry.FarthestWave >= (entry.TotalWaves > 0 ? entry.TotalWaves : GameConstants.CampaignWaveCount);
 
-    private static bool EarnsMedal(RunHistoryEntry entry, string medalId)
+    private static bool EarnsMedal(RunHistoryEntry entry, CampaignCompletion? clear, string medalId)
     {
         var secured = SecuredCampaign(entry);
-        var finalTowerCount = entry.FinalLayout?.Towers.Count ?? int.MaxValue;
-        var towerTypes = entry.Towers.Count(tower => tower.Purchases > 0);
-        var towerSales = entry.Towers.Sum(tower => tower.Sales);
-        var towerUpgrades = entry.Towers.Sum(tower => tower.Upgrades);
-        var apexTowers = entry.FinalLayout?.Towers.Count(tower => tower.IsApex) ?? 0;
-        var noTacticalSystems = entry.PlateDeployments == 0 && entry.ForgePurchases == 0 &&
-                                entry.ProtocolActivations == 0;
+        var towerTypes = clear?.PurchasedTypes.Length ?? 0;
 
         return medalId switch
         {
-            "flawless" => secured && entry.Leaks == 0,
-            "last_stand" => secured && entry.Lives is > 0 and <= 3,
-            "lean_grid" => secured && finalTowerCount <= 18,
-            "minimal_grid" => secured && finalTowerCount <= 12,
-            "specialist" => secured && towerTypes is > 0 and <= 4,
-            "full_spectrum" => secured && towerTypes >= 8,
-            "pure_defense" => secured && noTacticalSystems,
-            "no_retreat" => secured && towerSales == 0,
-            "bare_metal" => secured && towerTypes > 0 && towerUpgrades == 0,
-            "early_command" => secured && entry.EarlyCallCredits >= 200,
-            "war_chest" => secured && entry.CreditsRemaining >= 5_000,
-            "protocol_chain" => secured && entry.ProtocolActivations >= 20,
-            "plate_ace" => secured && entry.PlateKills >= 25,
-            "forge_fed" => secured && entry.ForgedCharges >= 10,
+            "flawless" => clear?.Leaks == 0,
+            "last_stand" => clear?.Lives is > 0 and <= 3,
+            "lean_grid" => clear?.FinalTowers?.Length <= 18,
+            "minimal_grid" => clear?.FinalTowers?.Length <= 12,
+            "specialist" => towerTypes is > 0 and <= 4,
+            "full_spectrum" => towerTypes >= 8,
+            "pure_defense" => clear is { DeployedPlate: false, BoughtForge: false, ProtocolActivations: 0 },
+            "no_retreat" => clear?.SoldTower == false,
+            "bare_metal" => towerTypes > 0 && clear?.UpgradedTower == false,
+            "early_command" => clear?.EarlyCallCredits >= 200,
+            "war_chest" => clear?.CreditsRemaining >= 5_000,
+            "protocol_chain" => clear?.ProtocolActivations >= 20,
+            "plate_ace" => clear?.PlateKills >= 25,
+            "forge_fed" => clear?.ForgedCharges >= 10,
             "bastion" => secured && IsBastion(entry),
-            "allied_hold" => secured && entry.IsCoOp,
-            "rapid_response" => secured && entry.DefenseSeconds is > 0 and <= 1_200,
-            "apex_line" => apexTowers >= 6,
-            "mastery" => secured && apexTowers >= 1,
-            "deep_endless" => entry.CurrentWave >= 50,
-            "iron_bastion" => secured && IsBastion(entry) && entry.Leaks == 0,
+            "allied_hold" => clear?.IsCoOp == true,
+            "rapid_response" => clear?.DefenseSeconds is > 0 and <= 1_200,
+            "apex_line" => entry.EarnedApexLine,
+            "mastery" => clear?.FinalTowers?.Any(t => t.IsApex) == true,
+            "deep_endless" => entry.FarthestWave >= 50,
+            "iron_bastion" => IsBastion(entry) && clear?.Leaks == 0,
             "gauntlet_bastion" => secured && IsBastion(entry) && IsDirective(entry, "close_quarters"),
             "core_bastion" => secured && IsBastion(entry) && IsDirective(entry, "core_six"),
             "entrenched_bastion" => secured && IsBastion(entry) && IsDirective(entry, "no_reserves"),
-            "tactical_triad" => secured && entry.ProtocolActivations >= 10 && entry.PlateKills >= 10 && entry.ForgedCharges >= 5,
-            "bastion_mastery" => secured && IsBastion(entry) && apexTowers >= 1,
-            "endless_75" => entry.CurrentWave >= 75,
-            "century_hold" => entry.CurrentWave >= 100,
+            "tactical_triad" => clear is { ProtocolActivations: >= 10, PlateKills: >= 10, ForgedCharges: >= 5 },
+            "bastion_mastery" => IsBastion(entry) && clear?.FinalTowers?.Any(t => t.IsApex) == true,
+            "endless_75" => entry.FarthestWave >= 75,
+            "century_hold" => entry.FarthestWave >= 100,
             _ => false
         };
     }

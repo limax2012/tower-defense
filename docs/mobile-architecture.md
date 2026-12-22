@@ -50,7 +50,9 @@ The initial port supports solo play. The existing direct TCP co-op transport rem
 
 ## Bridge and persistence
 
-Versioned JSON messages carry request IDs and the current run ID. The adapter validates requests, bounds input size, rejects stale run mutations, and retains a bounded receipt cache to prevent duplicate commands. Gameplay updates use the shared deterministic 60 Hz tick. Pauses and interruptions discard accumulated wall time.
+Versioned JSON messages carry request IDs and the current run ID. The adapter validates requests, bounds input size, rejects stale run mutations, and retains a bounded receipt cache to prevent duplicate commands. Each gameplay step advances 1/60 second. Double speed schedules twice as many steps, and a fractional step smooths local rendering. Pauses and interruptions accrue no simulation time.
+
+The shared session captures the eligible wave checkpoint before applying automatic start. On defeat, `canRetryWave` enables `retryWave` for a matching checkpoint. The restored defense stays editable until the player starts the wave. Career records link to the latest report by run ID and retain campaign accomplishments through Endless.
 
 The native asset server binds only to IPv4 loopback, on an ephemeral port and a random path prefix, and serves a manifest of packaged assets. No remote service or internet connection is required to play. Android cleartext access is limited to loopback; WebView navigation is limited to that runtime origin and prefix. The web preview uses same-origin iframe messages. Mobile packages disable Jiterpreter runtime code generation for compatibility with WebViews that limit synchronous WebAssembly compilation; optimized packages use ahead-of-time compilation. See the [.NET runtime feature reference](https://github.com/dotnet/runtime/blob/main/src/mono/wasm/features.md).
 

@@ -142,7 +142,9 @@ The host sequences authoritative commands. Both peers run the deterministic simu
 
 ## Persistence and metagame
 
-The game maintains one rolling autosave and expandable manual slots. Manual slots can be duplicated or deleted. Run History is independent from saves and stores a single evolving record when a completed campaign continues into Endless.
+The game maintains one rolling autosave and expandable manual slots. Manual slots can be duplicated or deleted. A completed wave is saved before the next automatic start at every delay (0, 3, 5 or 10 seconds). Retry Wave restores that checkpoint and leaves the build window open until the player starts the wave. Co-op still requires both players to ready up.
+
+Run History is independent from saves. The first recorded campaign victory fixes the achievements earned with the wave-30 defenses, lives, time and credits after rewards. The same run can earn further Endless milestones. A later breach, sale or retry changes the latest report while the career retains the accomplishment.
 
 Tower Intel exposes complete current statistics and exact upgrade comparisons when selecting or placing a tower. Mode and difficulty descriptions appear in run setup. Medals reward notable single-run constraints and outcomes; achievements combine progression, repeated accomplishments, profile clears, and long-term records so the player retains visible goals after learning the campaign.
 

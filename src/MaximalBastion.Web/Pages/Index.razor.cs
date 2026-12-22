@@ -48,7 +48,7 @@ public partial class Index
     }
 
     [JSInvokable]
-    public void Tick()
+    public void Tick(bool clockInterrupted)
     {
         if (_game is null)
         {
@@ -56,6 +56,7 @@ public partial class Index
             _game.Run();
         }
 
+        if (clockInterrupted) _game.ResetElapsedTime();
         _game.Tick();
     }
 

@@ -64,24 +64,26 @@ Validation rejects missing IDs, duplicate identities, invalid map/campaign attac
 
 ## Fixed update order
 
-`GameSession.Update` clamps a supplied step to 0.1 seconds and applies the selected 1x/2x speed. Solo presentation supplies frame time; co-op advances the same method through fixed 1/60-second ticks.
+`GameSession.StepFixed` advances 1/60 second of game time. Desktop, browser and mobile solo sessions pass elapsed wall time to `GameSession.Update` once per frame. It accepts up to 250 ms per sample, applies the selected speed, and runs every whole step. A fractional step drives local drawing and stays out of saves, replay signatures and network checksums. Paused or unfocused solo play accrues no catch-up time. Input is processed once per frame.
+
+The planner and its replay verifier use one step per tick. Co-op applies commands once per 60 Hz network tick, then runs one step at 1× or two at 2×. The configurable legacy balance simulator uses a separate benchmark entry point.
 
 The active update order is:
 
 1. Exit if the run has reached victory or defeat.
-2. Handle shared co-op pause. Simulation freezes, but an existing intermission deadline continues in real planning time.
+2. Handle shared co-op pause. Combat and intermission timers freeze.
 3. Advance run statistics, announcements, and global Protocol cooldown state.
 4. Update Sandbox wave controls, or intermission and authored/generated wave spawning.
 5. Move/update enemies and their signal abilities.
 6. Update Pulse Plates and Plate Forge.
-7. Evaluate the armed automatic Protocol.
+7. Evaluate the armed automatic Protocol and Apex Protocols.
 8. Recalculate Beacon, node, and other tower buffs.
 9. Update towers and acquire/fire on targets.
 10. Update projectiles and resolve impacts.
 11. Update visual effects.
 12. Remove dead/escaped enemies.
 13. Complete the wave if spawning and active enemies are exhausted.
-14. Evaluate defeat or campaign result state.
+14. Evaluate defeat or victory and capture campaign completion after the final payout.
 
 This order is a gameplay invariant. Changes require deterministic regression coverage and co-op checksum review.
 
@@ -157,7 +159,9 @@ Result/history identity survives campaign continuation so a wave-30 victory and 
 - atomic replacement and one `.bak` recovery copy
 - structural/content validation before reconstruction
 
-`RunHistoryStore` stores terminal summaries, medal state, contribution/economy/tactical data, and serialized read-only final layouts. `UserSettings` stores display, audio, effects, hotkey-badge, and auto-start preferences. Each subsystem fails non-fatally when local persistence is unavailable.
+`WaveCheckpointFlow` checks eligibility after each solo step, captures the cleared wave once, then evaluates automatic progression. The host checks at completed network ticks. A loaded checkpoint or the latest in-memory capture remains available for retry even when the rolling file is unavailable. Retry requires one explicit start and preserves the player's configured delay.
+
+`RunHistoryStore` updates the terminal report and inspectable layout by run ID. `CampaignCompletion` holds immutable victory evidence shared by saves, reconnect snapshots and history. Career uses the first recorded clear and per-run maxima for cumulative counters and Endless milestones, so repeated attempts do not add the same progress twice. `UserSettings` stores display, audio, effects, hotkey-badge, and auto-start preferences. Each subsystem fails non-fatally when local persistence is unavailable.
 
 Co-op saves are written by the host. They can be reopened as a hosted game or converted into a solo continuation without changing the underlying defense state.
 

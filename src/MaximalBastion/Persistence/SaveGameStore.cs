@@ -76,6 +76,19 @@ public sealed class SaveSlotRepository
         WriteAtomically(GetSlotPath(slot), session.CaptureSaveGame());
     }
 
+    internal void WriteAutosave(SaveGameData data) => WriteAtomically(GetSlotPath(AutosaveSlot), data);
+
+    internal static bool SameCheckpoint(SaveGameData previous, SaveGameData candidate)
+    {
+        // Explicit mobile suspend/menu refreshes can occur without any changes.
+        var savedAt = candidate.SavedAtUtc;
+        candidate.SavedAtUtc = previous.SavedAtUtc;
+        var unchanged = JsonSerializer.SerializeToUtf8Bytes(previous, JsonOptions).AsSpan()
+            .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(candidate, JsonOptions));
+        candidate.SavedAtUtc = savedAt;
+        return unchanged;
+    }
+
     public GameSession Load(GameContent content, int slot = 1)
     {
         ArgumentNullException.ThrowIfNull(content);
@@ -326,6 +339,7 @@ public sealed class SaveSlotRepository
             !IsNonnegativeFinite(generator.ProductionRemaining)))
             throw new InvalidDataException("Save Plate Forge data is structurally invalid.");
 
+        data.CampaignClear?.ValidateCheckpoint(data.Waves.IsFinalWaveCleared, data.Waves.EndlessModeEnabled);
         ValidateStatistics(data.Statistics);
     }
 
@@ -396,6 +410,11 @@ public static class SaveGameStore
     public static void Save(GameSession session, int slot = 1)
     {
         DefaultRepository.Save(session, slot);
+        PlatformServices.FlushPersistentFiles();
+    }
+    internal static void WriteAutosave(SaveGameData data)
+    {
+        DefaultRepository.WriteAutosave(data);
         PlatformServices.FlushPersistentFiles();
     }
     public static GameSession Load(GameContent content, int slot = 1) => DefaultRepository.Load(content, slot);

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MaximalBastion.Core;
 using MaximalBastion.Effects;
 using MaximalBastion.Enemies;
@@ -41,6 +42,8 @@ public sealed class CoOpStateSnapshot
     public List<PulsePlateSaveData> PulsePlates { get; set; } = new();
     public GeneratorSaveData? Generator { get; set; }
     public RunStatisticsSaveData Statistics { get; set; } = new();
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CampaignCompletion? CampaignClear { get; set; }
     public List<ScheduledCommandState> PendingCommands { get; set; } = new();
 }
 

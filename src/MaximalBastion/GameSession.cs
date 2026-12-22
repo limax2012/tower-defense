@@ -113,6 +113,7 @@ public sealed class GameSession
     public float OverdriveCooldownRemaining { get; private set; }
     public int AutoOverdriveTowerId { get; private set; }
     public bool IsVictory { get; private set; }
+    public CampaignCompletion? CampaignClear { get; private set; }
     public bool IsDefeat { get; private set; }
     public bool IsCoOp { get; private set; }
     public bool IsCoOpPaused { get; private set; }
@@ -137,6 +138,7 @@ public sealed class GameSession
         CurrentWave + (Waves.IsActive ? 0 : 1) >= GameConstants.ApexUnlockWave &&
         CurrentWave <= TotalWaves;
     public bool CanStartWave => IsSandbox ? _sandboxActiveWave is null : Waves.CanStartNextWave;
+    internal bool AwaitingRetryStart { get; set; }
     public float IntermissionRemaining => Waves.IntermissionRemaining;
     public int EnemiesRemaining => IsSandbox
         ? _sandboxQueuedEnemies + Enemies.Count(x => !x.IsDead && !x.HasEscaped)
@@ -187,7 +189,39 @@ public sealed class GameSession
         EmergencyInventory = TacticalSystemsEnabled ? Math.Max(0, content.Tactics.EmergencyDefense.StartingInventory) : 0;
     }
 
-    public void Update(float unscaledDeltaSeconds)
+    private SimulationClock _soloClock;
+    public float PresentationLeadSeconds => _soloClock.RemainderSeconds;
+
+    /// <summary>Consume local elapsed time. Input is sampled once per frame, wave transitions once per step.</summary>
+    public void Update(double unscaledDeltaSeconds, Action<GameSession>? afterStep = null)
+    {
+        if (IsVictory || IsDefeat || !double.IsFinite(unscaledDeltaSeconds) || unscaledDeltaSeconds < 0) return;
+        if (IsCoOpPaused || unscaledDeltaSeconds == 0)
+        {
+            _buffSystem.Update(Towers);
+            return;
+        }
+
+        // Bound catch-up after a stall. Speed changes never rescale time already accumulated.
+        var steps = _soloClock.Accumulate(Math.Min(unscaledDeltaSeconds, .25) * Speed);
+        for (var i = 0; i < steps; i++)
+        {
+            StepFixed();
+            afterStep?.Invoke(this);
+            if (IsVictory || IsDefeat)
+            {
+                _soloClock = default;
+                break;
+            }
+        }
+    }
+
+    internal void StepFixed() => Simulate(SimulationClock.StepSeconds);
+
+    // The historical balance agent measures configurable intervals, including saved speed.
+    internal void StepLegacyBenchmark(float interval) => Simulate(interval * Speed);
+
+    private void Simulate(float deltaSeconds)
     {
         if (IsVictory || IsDefeat) return;
         if (IsCoOpPaused)
@@ -195,7 +229,6 @@ public sealed class GameSession
             _buffSystem.Update(Towers);
             return;
         }
-        var deltaSeconds = MathF.Min(0.1f, MathF.Max(0, unscaledDeltaSeconds)) * Speed;
         Statistics.Advance(deltaSeconds);
         AnnouncementRemaining = MathF.Max(0, AnnouncementRemaining - deltaSeconds);
         OverdriveCooldownRemaining = MathF.Max(0, OverdriveCooldownRemaining - deltaSeconds);
@@ -217,7 +250,11 @@ public sealed class GameSession
         if (!IsSandbox) Waves.TryComplete(Enemies.Count == 0, this);
 
         if (!IsSandbox && Economy.Lives <= 0) IsDefeat = true;
-        else if (Waves.IsFinalWaveCleared && !Waves.EndlessModeEnabled && Enemies.Count == 0) IsVictory = true;
+        else if (Waves.IsFinalWaveCleared && !Waves.EndlessModeEnabled && Enemies.Count == 0)
+        {
+            IsVictory = true;
+            CampaignClear = CampaignCompletion.Capture(this);
+        }
     }
 
     public void HandleWorldInput(InputSnapshot input, Action<GameCommand>? commandSink = null, int playerId = 1)
@@ -1058,7 +1095,7 @@ public sealed class GameSession
         // Co-op readiness is a shared player decision and must never be
         // bypassed by one peer's local preference. Wave one also remains
         // manual so enabling this option cannot erase opening build time.
-        if (!enabled || IsSandbox || IsCoOp || CurrentWave <= 0 || !CanStartWave)
+        if (!enabled || AwaitingRetryStart || IsCoOp || CurrentWave <= 0 || !CanSaveCheckpoint || !CanStartWave)
             return false;
         var boundedDelay = Math.Clamp(delaySeconds, 0, (int)GameConstants.IntermissionSeconds);
         var elapsedIntermission = GameConstants.IntermissionSeconds - IntermissionRemaining;
@@ -1410,6 +1447,7 @@ public sealed class GameSession
 
     public void OnWaveStarted(WaveDefinition wave, int earlyCallBonus = 0)
     {
+        AwaitingRetryStart = false;
         EmergencyDirectPurchasesThisWave = 0;
         AnnouncementTitle = null;
         AnnouncementSubtitle = null;
@@ -1625,7 +1663,8 @@ public sealed class GameSession
             Towers = Towers.Select(x => x.CaptureSaveData()).ToList(),
             PulsePlates = EmergencyDefenses.Select(x => x.CaptureSaveData()).ToList(),
             Generator = Generator?.CaptureSaveData(),
-            Statistics = Statistics.CaptureSaveData()
+            Statistics = Statistics.CaptureSaveData(compactLiveSources: false),
+            CampaignClear = CampaignClear
         };
     }
 
@@ -1662,7 +1701,8 @@ public sealed class GameSession
         Projectiles = Projectiles.CaptureCoOpState(),
         PulsePlates = EmergencyDefenses.Select(defense => defense.CaptureSaveData()).ToList(),
         Generator = Generator?.CaptureSaveData(),
-        Statistics = Statistics.CaptureSaveData()
+        Statistics = Statistics.CaptureSaveData(),
+        CampaignClear = CampaignClear
     };
 
     public static GameSession RestoreCoOpState(GameContent content, CoOpStateSnapshot data, int localPlayerId)
@@ -1738,6 +1778,7 @@ public sealed class GameSession
         session.HoveredGenerator = null;
         session.CancelPlacement();
         session.IsVictory = data.IsVictory;
+        session.CampaignClear = data.CampaignClear;
         session.IsDefeat = data.IsDefeat;
         session.AnnouncementTitle = data.AnnouncementTitle;
         session.AnnouncementSubtitle = data.AnnouncementSubtitle;
@@ -1758,6 +1799,8 @@ public sealed class GameSession
         if (data.IsCoOp) session.ConfigureCoOp(1);
         session.Economy.RestoreSaveData(data.Economy);
         session.Waves.RestoreSaveData(NormalizeCampaignWaveState(data.Waves, session.TotalWaves));
+        data.CampaignClear?.ValidateCheckpoint(session.Waves.IsFinalWaveCleared, session.Waves.EndlessModeEnabled);
+        session.CampaignClear = data.CampaignClear;
         session.Speed = data.Speed >= 1.5f ? 2f : 1f;
         session.OverdriveCooldownRemaining = session.ProtocolsEnabled ? MathF.Max(0, data.OverdriveCooldownRemaining) : 0;
         session.AutoOverdriveTowerId = session.ProtocolsEnabled && data.Towers.Any(tower =>

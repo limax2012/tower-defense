@@ -27,6 +27,8 @@ public sealed class SaveGameData
     public List<PulsePlateSaveData> PulsePlates { get; set; } = new();
     public GeneratorSaveData? Generator { get; set; }
     public RunStatisticsSaveData Statistics { get; set; } = new();
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CampaignCompletion? CampaignClear { get; set; }
 }
 
 public sealed class EconomySaveData

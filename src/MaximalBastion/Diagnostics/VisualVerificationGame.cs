@@ -403,6 +403,17 @@ public sealed partial class VisualVerificationGame : Game
         Require(CountChangedPixels(beforeFraction, afterFraction, UIManager.MainMenuLeftDefenseBounds) > 20 &&
                 CountChangedPixels(beforeFraction, afterFraction, UIManager.MainMenuRightDefenseBounds) > 20,
             "Both menu lanes advance visually during a fraction of a fixed simulation tick.", assertions);
+        var solo = new GameSession(content, "foundry_loop");
+        solo.StartNextWave();
+        for (var tick = 0; tick < 60; tick++) solo.StepFixed();
+        var runner = solo.Enemies.First();
+        var lane = new Rectangle((int)runner.Position.X - 12, (int)runner.Position.Y - 12, 24, 24);
+        var beforeMotion = RenderPixels(smoothMenu, GameState.Playing, solo);
+        var beforeState = SessionChecksum.Compute(solo, 60);
+        solo.Update(1d / 120);
+        var afterMotion = RenderPixels(smoothMenu, GameState.Playing, solo);
+        Require(CountChangedPixels(beforeMotion, afterMotion, lane) > 20 && SessionChecksum.Compute(solo, 60) == beforeState,
+            "A 120 Hz solo frame advances the visible enemy between ticks without advancing gameplay.", assertions);
         ui.AdvanceVisualTime(0.45f);
         ui.AdvanceMainMenuBattle(0.45f);
         var mainMenuInMotion = RenderPixels(ui, GameState.MainMenu, null);
@@ -3414,6 +3425,8 @@ public sealed partial class VisualVerificationGame : Game
     private RenderTarget2D RenderScene(UIManager ui, GameState state, GameSession? session)
     {
         HideAndDisableActivation();
+        // Offscreen captures run during LoadContent. Present drains DesktopGL's deferred resource disposal.
+        GraphicsDevice.Present();
         var target = new RenderTarget2D(GraphicsDevice, GameConstants.RenderWidth, GameConstants.RenderHeight,
             false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
         GraphicsDevice.SetRenderTarget(target);
@@ -3421,6 +3434,7 @@ public sealed partial class VisualVerificationGame : Game
         _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
             null, null, null, Matrix.CreateScale(GameConstants.RenderScale));
         if (session is not null) _renderer.Draw(_batch, _primitives, session,
+            presentationLeadSeconds: state == GameState.Playing ? session.PresentationLeadSeconds : 0,
             foregroundTowerId: state == GameState.Playing ? ui.RemoteCoOpSelectedTowerId : 0,
             pinnedEnemy: state == GameState.Playing ? ui.SelectedEnemyIntelTarget(session) : null);
         ui.Draw(_batch, _primitives, state, session, Matrix.CreateScale(GameConstants.RenderScale));

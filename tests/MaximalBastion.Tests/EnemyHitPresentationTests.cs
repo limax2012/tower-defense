@@ -129,30 +129,31 @@ internal static class EnemyHitPresentationTests
         Check.True(session.SpawnSandboxTargets("t3_brute", 1, 1, "Standard", true),
             "the hit-feedback fixture creates an immortal Sandbox target");
         var enemy = session.Enemies.Single();
+        float FrameTime() => PresentationFrame.Create(session, session.PresentationLeadSeconds).TimeSeconds;
         var timeline = new EnemyVisualTimeline();
         timeline.Observe(session, 0);
         Hit(session, enemy, 10);
         timeline.Observe(session, 0);
         session.Update(.025f);
-        timeline.Observe(session, session.Statistics.SimulatedSeconds);
+        timeline.Observe(session, FrameTime());
         Check.Nearly(enemy.MaxHealth, enemy.Health, "an immortal target retains full health after damage");
-        Check.Nearly(1, timeline.Feedback(enemy, session.Statistics.SimulatedSeconds).HealthHit,
+        Check.Nearly(1, timeline.Feedback(enemy, FrameTime()).HealthHit,
             "an immortal target still shows a real health-directed impact");
 
         for (var step = 0; step < 8; step++)
         {
             session.Update(.025f);
-            var time = session.Statistics.SimulatedSeconds;
+            var time = FrameTime();
             timeline.Observe(session, time);
             if (time >= .12f)
                 Check.Equal(0f, timeline.Feedback(enemy, time).HealthHit,
                     "normal simulation-driven damage-timer decay cannot create another body response");
         }
         Hit(session, enemy, 10);
-        timeline.Observe(session, session.Statistics.SimulatedSeconds);
+        timeline.Observe(session, FrameTime());
         session.Update(.0125f);
-        timeline.Observe(session, session.Statistics.SimulatedSeconds);
-        Check.Nearly(.5f, timeline.Feedback(enemy, session.Statistics.SimulatedSeconds).HealthHit,
+        timeline.Observe(session, FrameTime());
+        Check.Nearly(.5f, timeline.Feedback(enemy, FrameTime()).HealthHit,
             "a refreshed damage timer starts a later response on an immortal target");
     }
 

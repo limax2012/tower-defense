@@ -8,14 +8,13 @@ namespace MaximalBastion.Rendering;
 
 internal sealed class MainMenuBattleScene
 {
-    private const float FixedStepSeconds = 1f / 60f;
     private readonly GameContent _content;
     private readonly GameRenderer _leftRenderer = new();
     private readonly GameRenderer _rightRenderer = new();
     private readonly Random _random;
     private LaneBattle _left;
     private LaneBattle _right;
-    private float _accumulator;
+    private SimulationClock _clock;
     private int _leftHealthBarCount;
     private int _rightHealthBarCount;
     private static readonly Rectangle LeftFeedBounds = new(21, 60, 278, 608);
@@ -44,12 +43,11 @@ internal sealed class MainMenuBattleScene
     public void Update(float elapsedSeconds)
     {
         if (!float.IsFinite(elapsedSeconds) || elapsedSeconds <= 0) return;
-        _accumulator += Math.Min(elapsedSeconds, 0.25f);
-        while (_accumulator >= FixedStepSeconds)
+        var steps = _clock.Accumulate(Math.Min(elapsedSeconds, 0.25f));
+        for (var i = 0; i < steps; i++)
         {
             UpdateLane(ref _left, leftLane: true);
             UpdateLane(ref _right, leftLane: false);
-            _accumulator -= FixedStepSeconds;
         }
     }
 
@@ -58,13 +56,13 @@ internal sealed class MainMenuBattleScene
         _leftRenderer.ReducedEffects = _rightRenderer.ReducedEffects = reducedEffects;
         primitives.DrawClipped(batch, LeftFeedBounds, transform, () =>
         {
-            _leftRenderer.DrawCombatShowcase(batch, primitives, _left.Session, _accumulator,
+            _leftRenderer.DrawCombatShowcase(batch, primitives, _left.Session, _clock.RemainderSeconds,
                 enemyHudBounds: LeftFeedBounds);
             _leftHealthBarCount = _leftRenderer.LastEnemyHealthBarCount;
         });
         primitives.DrawClipped(batch, RightFeedBounds, transform, () =>
         {
-            _rightRenderer.DrawCombatShowcase(batch, primitives, _right.Session, _accumulator,
+            _rightRenderer.DrawCombatShowcase(batch, primitives, _right.Session, _clock.RemainderSeconds,
                 enemyHudBounds: RightFeedBounds);
             _rightHealthBarCount = _rightRenderer.LastEnemyHealthBarCount;
         });
@@ -72,7 +70,7 @@ internal sealed class MainMenuBattleScene
 
     private void UpdateLane(ref LaneBattle lane, bool leftLane)
     {
-        lane.Session.Update(FixedStepSeconds);
+        lane.Session.StepFixed();
         if (!lane.Session.IsVictory && !lane.Session.IsDefeat) return;
 
         var completedKills = lane.EnemiesKilled;
@@ -82,9 +80,8 @@ internal sealed class MainMenuBattleScene
 
     private static void WarmUp(LaneBattle lane, float seconds)
     {
-        const float warmUpStepSeconds = 1f / 15f;
-        var ticks = (int)MathF.Round(seconds / warmUpStepSeconds);
-        for (var index = 0; index < ticks; index++) lane.Session.Update(warmUpStepSeconds);
+        var ticks = (int)MathF.Round(seconds * SimulationClock.TicksPerSecond);
+        for (var index = 0; index < ticks; index++) lane.Session.StepFixed();
     }
 
     private LaneBattle CreateLane(bool leftLane, int previousKills = 0, int previousEscapes = 0)

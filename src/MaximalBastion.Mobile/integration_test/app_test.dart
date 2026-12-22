@@ -44,9 +44,8 @@ void main() {
     final needle = objects(bridge.catalog['towers'])
         .firstWhere((tower) => tower['id'] == 'needle_turret');
     await tester.tap(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Tooltip && widget.message!.startsWith('Needle Turret ·'),
+      find.byTooltip(
+        '${needle['displayName']}\n${needle['purchaseCost']} credits · ${needle['role']}',
       ),
     );
     await until(tester, () => bridge.placement['active'] == true);

@@ -113,7 +113,7 @@ public static class HeadlessSimulation
             wasWaveActive = session.Waves.IsActive;
             telemetry.SampleUtility(session, step * session.Speed);
             telemetry.BeginUpdate(elapsed + step);
-            session.Update(step);
+            session.StepLegacyBenchmark(step);
             elapsed += step;
             telemetry.SetElapsed(elapsed);
             telemetry.CompleteUpdate(session);

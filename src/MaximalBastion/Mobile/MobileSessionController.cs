@@ -29,9 +29,9 @@ public sealed class MobileSessionController
     private readonly Dictionary<long, string> _receipts = new();
     private readonly Queue<long> _receiptOrder = new();
     private long _requestFloor;
-    private int _autosavedWave = -1;
+    private readonly WaveCheckpointFlow _checkpoints;
+    private readonly Action<GameSession> _afterSoloStep;
     private string? _recordedResult;
-    private float _accumulator;
     private AuthoritativeCommandHost _commands = new();
 
     public MobileSessionController(GameContent content, string persistenceRoot)
@@ -41,6 +41,8 @@ public sealed class MobileSessionController
         _history = new RunHistoryRepository(persistenceRoot);
         _settingsStore = new UserSettingsRepository(persistenceRoot);
         Settings = _settingsStore.Load();
+        _checkpoints = new WaveCheckpointFlow(WriteAutosave, saveOpening: true);
+        _afterSoloStep = session => _checkpoints.AfterSoloStep(session, Settings);
     }
 
     public GameSession? Session { get; private set; }
@@ -51,26 +53,17 @@ public sealed class MobileSessionController
     public string? Notice { get; private set; }
     public event Action<GameSession?>? SessionChanged;
 
-    public void Update(float elapsedSeconds)
+    public void Update(double elapsedSeconds)
     {
-        if (Session is not { } session || Suspended || InspectingHistory) return;
-        if (!float.IsFinite(elapsedSeconds) || elapsedSeconds < 0) return;
-        if (Paused) return;
-        const float step = 1f / DeterministicSessionRunner.SimulationTicksPerSecond;
-        _accumulator = Math.Min(_accumulator + elapsedSeconds, 6 * step);
-        while (_accumulator >= step)
-        {
-            session.TryAutoStartNextWave(Settings.AutoStartWaves, Settings.AutoStartDelaySeconds);
-            session.Update(step);
-            _accumulator -= step;
-        }
-        PersistProgress();
+        if (Session is not { } session || Suspended || InspectingHistory || Paused || session.IsVictory || session.IsDefeat) return;
+        session.Update(elapsedSeconds, _afterSoloStep);
+        if (session.IsVictory || session.IsDefeat) PersistProgress();
     }
 
     public void SetSuspended(bool suspended)
     {
+        if (Suspended == suspended) return;
         Suspended = suspended;
-        _accumulator = 0;
         if (suspended)
         {
             Paused = Session is not null;
@@ -111,6 +104,7 @@ public sealed class MobileSessionController
                 "catalog" => Catalog(),
                 "newRun" => NewRun(data),
                 "load" => Load(Integer(data, "slot")),
+                "retryWave" => RetryWave(),
                 "saves" => _saves.GetSlots(),
                 "save" => Save(Integer(data, "slot", -1)),
                 "duplicateSave" => Duplicate(Integer(data, "slot")),
@@ -251,6 +245,7 @@ public sealed class MobileSessionController
             session.CurrentWave, session.TotalWaves, credits = session.Economy.Credits, lives = session.Economy.Lives,
             session.Economy.StartingLives, session.EnemiesRemaining, session.CanStartWave,
             session.CanSaveCheckpoint, session.IntermissionRemaining, session.Speed,
+            canRetryWave = !InspectingHistory && _checkpoints.ForRetry(session) is not null,
             waveButtonLabel = UIManager.SoloWaveButtonLabel(session, Settings.AutoStartWaves, Settings.AutoStartDelaySeconds),
             waveActive = session.Waves.IsActive, paused = Paused, suspended = Suspended,
             mutable = CanMutate, notice = Notice, settings = Settings,
@@ -399,18 +394,25 @@ public sealed class MobileSessionController
     {
         var session = _saves.Load(_content, slot);
         session.ConfigureSolo();
-        Assign(session);
+        Assign(session, loadedCheckpoint: true);
         Paused = true;
         return true;
     }
 
-    private void Assign(GameSession session)
+    private bool RetryWave()
+    {
+        if (Suspended || InspectingHistory || _checkpoints.ForRetry(Session) is not { } checkpoint)
+            throw new InvalidOperationException("No checkpoint is available for this wave.");
+        Assign(WaveCheckpointFlow.RestoreRetry(_content, checkpoint), loadedCheckpoint: true);
+        return true;
+    }
+
+    private void Assign(GameSession session, bool loadedCheckpoint = false)
     {
         Session = session;
         Paused = false;
         InspectingHistory = false;
-        _accumulator = 0;
-        _autosavedWave = -1;
+        _checkpoints.Reset(loadedCheckpoint ? session : null);
         _recordedResult = null;
         _commands = new AuthoritativeCommandHost();
         Notice = null;
@@ -433,7 +435,7 @@ public sealed class MobileSessionController
         Session = null;
         InspectingHistory = false;
         Paused = false;
-        _accumulator = 0;
+        _checkpoints.Reset();
         SessionChanged?.Invoke(null);
         return true;
     }
@@ -441,7 +443,6 @@ public sealed class MobileSessionController
     private bool Pause(bool paused)
     {
         Paused = paused;
-        _accumulator = 0;
         return true;
     }
 
@@ -519,6 +520,7 @@ public sealed class MobileSessionController
         command = command with { PlayerId = 1, ClientRequestId = requestId, Sequence = 0 };
         var result = _commands.Submit(session, command);
         if (!result.Accepted) throw new InvalidOperationException(result.Reason);
+        if (command.Type == GameCommandType.ContinueEndless) _checkpoints.Capture(session);
         return true;
     }
 
@@ -567,17 +569,25 @@ public sealed class MobileSessionController
         bool Clear() { session.ClearSandboxTowers(); return true; }
     }
 
+    private void WriteAutosave(SaveGameData data)
+    {
+        try
+        {
+            _saves.WriteAutosave(data);
+            Flush();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
+        {
+            Notice = $"Progress could not be saved: {exception.Message}";
+        }
+    }
+
     private void PersistProgress(bool refreshCheckpoint = false)
     {
         if (Session is not { } session || InspectingHistory) return;
         try
         {
-            if (session.CanSaveCheckpoint && (refreshCheckpoint || _autosavedWave != session.CurrentWave))
-            {
-                _saves.Save(session, SaveSlotRepository.AutosaveSlot);
-                _autosavedWave = session.CurrentWave;
-                Flush();
-            }
+            if (refreshCheckpoint) _checkpoints.Capture(session, refresh: true);
             if (!session.IsSandbox && (session.IsVictory || session.IsDefeat))
             {
                 var key = $"{session.RunId}:{session.CurrentWave}:{session.IsVictory}";
@@ -587,7 +597,7 @@ public sealed class MobileSessionController
                 Flush();
             }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
         {
             Notice = $"Progress could not be saved: {exception.Message}";
         }

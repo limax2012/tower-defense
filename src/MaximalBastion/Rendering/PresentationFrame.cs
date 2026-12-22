@@ -25,11 +25,11 @@ public readonly struct PresentationFrame
         LeadSeconds = leadSeconds;
     }
 
-    public static PresentationFrame Create(GameSession session, float unscaledLeadSeconds)
+    public static PresentationFrame Create(GameSession session, float gameLeadSeconds)
     {
         var lead = session.IsCoOpPaused || session.IsVictory || session.IsDefeat
             ? 0
-            : Math.Clamp(unscaledLeadSeconds, 0, DeterministicSessionRunner.FixedStepSeconds) * session.Speed;
+            : Math.Clamp(gameLeadSeconds, 0, DeterministicSessionRunner.FixedStepSeconds * (session.IsCoOp ? session.Speed : 1));
         return new PresentationFrame(session, lead);
     }
 
@@ -78,7 +78,7 @@ public readonly struct PresentationFrame
         if (projectile.Kind != ProjectileKind.ImpactPoint || projectile.SplashRadius <= 0) return aim;
         // Enemies move before projectiles. Estimate the closest eligible body at the
         // landing tick, including turns. An empty blast still lands on the ground.
-        var tick = DeterministicSessionRunner.FixedStepSeconds * _session.Speed;
+        const float tick = DeterministicSessionRunner.FixedStepSeconds;
         var arrival = MathF.Ceiling(distance / (projectile.Speed * tick)) * tick;
         var best = projectile.SplashRadius * projectile.SplashRadius;
         var path = _session.Map.Path;

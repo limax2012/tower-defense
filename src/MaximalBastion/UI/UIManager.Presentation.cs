@@ -289,7 +289,7 @@ public sealed partial class UIManager
             var values = new[] { career.CampaignsSecured.ToString(),
                 CareerRunLabel(career.DeepestRun, r => r.CurrentWave.ToString()),
                 CareerRunLabel(career.FastestClear, r => FormatRunDuration(r.DefenseSeconds)),
-                CareerRunLabel(career.LeanestClear, r => (r.FinalLayout?.Towers.Count ?? 0).ToString()) };
+                CareerRunLabel(career.LeanestClear, r => (r.TowerCount ?? 0).ToString()) };
             for (var i = 0; i < 4; i++)
             {
                 var y = 195 + i * 80;

@@ -162,6 +162,8 @@ The Plate Forge costs 300 credits and creates stored Plates only while a wave is
 
 ## Controls
 
+Combat advances in 1/60-second steps on desktop, browser and mobile. At 2× the game runs twice as many steps per second. The renderer can draw between steps without changing combat outcomes.
+
 - Left click selects, places, or activates a control. Right-click or press `Escape` to cancel placement.
 - Click an enemy to keep its family, rank, signal, live defenses, and active conditions open in Intel as it moves. Click again to cycle through overlapping enemies. Gold brackets and a linked meter identify the pinned enemy. Right-click, press `Escape`, or click empty ground to clear the pin. Hover inspection is available when no enemy is selected. Placement previews retain priority.
 - `1`-`0` prepares the corresponding tower.
@@ -198,9 +200,13 @@ Persistent data lives under `%LocalAppData%\MaximalBastion`:
 
 Save and settings writes are atomic and retain one bounded `.bak` recovery generation. Saves can be duplicated into a manual slot, including the autosave, and deleted with confirmation.
 
+Each eligible wave clear creates a checkpoint before the next solo wave can start, even with a zero-second delay. After a defeat, **Retry Wave** restores the preceding checkpoint and waits for you to start the wave. You can adjust the defense first. Your automatic start preference applies again after the retry.
+
 In the desktop Load menu, click a save to select it or double-click to load it. Double-clicking a co-op save continues it solo. Choose **Host Co-op** to reopen it for two players. The game records who placed each tower, and both players can control it.
 
-Run History records campaign, Endless, victory, and defeat outcomes under one persistent run identity. Continuing beyond wave 30 updates that run instead of creating a second campaign record. Records include tower contributions, economy, tactical-system use, the complete enemy field remaining at defeat, medals, achievements, and a path-cleared final layout whose towers can be inspected. The current career contains 28 run medals and 56 broader achievements, plus best-result records by profile.
+Run History keeps one record per defense. Wave 30 locks in campaign medals, clear time, remaining credits and the winning tower choices. Continuing into Endless updates the latest result and inspectable field while preserving those accomplishments and the deepest wave reached. A saved or recorded victory provides evidence of the clear. Older Endless results alone cannot establish the exact wave-30 build or balance.
+
+Records include tower contributions, economy, tactical-system use, the complete enemy field remaining at defeat and an inspectable final layout. Career tracks 28 run medals, 56 achievements and best results by profile.
 
 ## Online co-op
 

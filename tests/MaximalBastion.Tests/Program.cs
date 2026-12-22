@@ -84,6 +84,9 @@ internal static class Program
 
         var tests = new (string Name, Action Test)[]
         {
+            ("fixed gameplay cadence and frame pacing", SimulationCadenceTests.Run),
+            ("wave checkpoints and retry", WaveCheckpointTests.Run),
+            ("campaign and Endless accomplishments", CampaignProgressionTests.Run),
             ("planner checkpoint and replay", PlannerAdapterTests.Run),
             ("authenticated visual trace playback", PlanningTracePlayerTests.Run),
             ("strategy replay export options", StrategyReplayOptionsTests.Run),
@@ -1175,7 +1178,7 @@ internal static class Program
         Check.True(!ready.IsOverdriven && ready.ApexProtocolCooldownRemaining == 0,
             "manual testing does not activate an unrelated ready Apex tower");
 
-        const float step = .01f;
+        const float step = DeterministicSessionRunner.FixedStepSeconds;
         session.Update(step);
         Check.True(ready.IsOverdriven && activations.SequenceEqual(new[] { selected.Id, ready.Id }),
             "the next live-wave tick preserves natural activation of a ready Apex without retriggering its neighbors");
@@ -2248,7 +2251,7 @@ internal static class Program
         var idleTower = session.Towers[1];
         Check.True(session.TryPlaceTower("beacon", new Vector2(110, 200)), "stats beacon placement");
         var beacon = session.Towers[2];
-        session.Update(0.01f);
+        session.StepFixed();
         var buff = session.GetSupportBuff(tower);
         Check.Equal(beacon.Id, buff.AttackSpeedSourceTowerId, "support buff identifies its attack-rate source");
         Check.Equal(beacon.Id, buff.RangeSourceTowerId, "support buff identifies its range source");
@@ -2566,7 +2569,7 @@ internal static class Program
         var checkpoint = defeated.CaptureSaveGame();
         Check.True(defeated.StartNextWave(), "retry policy test starts its first wave");
         defeated.Economy.LoseLives(defeated.Economy.Lives);
-        defeated.Update(0);
+        defeated.StepFixed();
         Check.True(defeated.IsDefeat && defeated.CurrentWave == 1, "retry policy test reaches a first-wave defeat");
         Check.True(SaveGameStore.IsRetryCheckpointFor(checkpoint, defeated),
             "the exact checkpoint immediately before the failed wave is eligible");
@@ -6079,10 +6082,9 @@ internal static class Program
     {
         var session = SessionWithWave();
         Check.True(session.StartNextWave(), "start test wave");
-        session.Update(0.01f);
+        session.StepFixed();
         Check.Equal(1, session.Enemies.Count, "final group spawned");
-        // This update used to throw after the manager advanced past its final group.
-        session.Update(0.01f);
+        session.StepFixed();
         Check.Equal(1, session.Enemies.Count, "final group remains active");
     }
 
@@ -6325,16 +6327,16 @@ internal static class Program
         Check.Equal(GameConstants.EarlyStartBonus, queuedDuringPause.Economy.EarlyStartCreditsEarned,
             "the committed wave retains its locked early bonus");
         Check.True(queuedDuringPause.SetCoOpPaused(false), "resume the committed wave");
-        queuedDuringPause.Update(.01f);
+        queuedDuringPause.StepFixed();
         Check.Equal(1, queuedDuringPause.Enemies.Count, "the committed wave starts spawning only after resume");
     }
 
     private static void ResolveSingleEnemyWave(GameSession session)
     {
-        session.Update(0.01f);
+        session.StepFixed();
         Check.Equal(1, session.Enemies.Count, "single enemy spawned");
         session.DamageResolver.Apply(session.Enemies[0], new DamagePayload { Damage = 10_000 });
-        session.Update(0.01f);
+        session.StepFixed();
     }
 
     private static void MixedWaveComposition()

@@ -84,7 +84,7 @@ public sealed class MobileGame : Game
             _audio.Update(Math.Min(elapsed, 0.1f),
                 !Controller.Suspended && !Controller.Paused && !Controller.InspectingHistory);
         }
-        Controller.Update(elapsed);
+        Controller.Update(gameTime.ElapsedGameTime.TotalSeconds);
         _renderer.ReducedEffects = Controller.Settings.ReducedEffects;
         base.Update(gameTime);
     }
@@ -104,7 +104,9 @@ public sealed class MobileGame : Game
         _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, _scissor, null,
             Matrix.CreateScale(scale) * Matrix.CreateTranslation(left, top, 0));
         if (Controller.Session is { } session)
-            _renderer.Draw(_batch, _primitives, session, showTransientCombat: !Controller.InspectingHistory);
+            _renderer.Draw(_batch, _primitives, session, showTransientCombat: !Controller.InspectingHistory,
+                presentationLeadSeconds: Controller.Paused || Controller.Suspended || Controller.InspectingHistory
+                    ? 0 : session.PresentationLeadSeconds);
         _batch.End();
         base.Draw(gameTime);
     }

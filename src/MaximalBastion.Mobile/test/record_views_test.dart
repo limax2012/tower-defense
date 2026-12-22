@@ -129,7 +129,13 @@ void main() {
     final bridge = _RecordBridge({
       'career': {
         'runs': [run],
-        'deepestRun': run,
+        'deepestRun': {
+          'runId': run['runId'],
+          'mapName': run['mapName'],
+          'difficultyName': run['difficultyName'],
+          'challengeName': run['challengeName'],
+          'currentWave': 75,
+        },
         'medals': [
           {'earnedCount': 2, 'isUnlocked': true},
         ],
@@ -143,7 +149,7 @@ void main() {
     await _tap(tester, 'Career');
     expect(find.text('runs · 1'), findsNothing);
     expect(
-      find.text('Wave 12 · Cinderworks · Medium · Standard'),
+      find.text('Wave 75 · Cinderworks · Medium · Standard'),
       findsOneWidget,
     );
     await _tap(tester, 'medals · 1');
