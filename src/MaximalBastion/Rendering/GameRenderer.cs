@@ -30,11 +30,14 @@ public sealed class GameRenderer
     private readonly Dictionary<int, SupportFeedback> _supportFeedback = new();
     private readonly record struct SupportFeedback(float Repair, float Shield, float Emitter);
     private readonly Dictionary<int, EnemyContact> _enemyContacts = new();
+    private readonly Dictionary<(int Target, float Remaining), (EffectInstance First, int Count)> _shardHits = new();
     private readonly record struct EnemyContact(EffectInstance Effect, AttackAppearance Appearance,
         float Progress, float Radius, float Strength);
     private readonly Dictionary<int, (int First, int Last)> _enemyAttackRanges = new();
     private readonly List<EnemyAttack> _enemyAttacks = new();
-    private readonly record struct EnemyAttack(ProjectileInstance? Projectile, EffectInstance? Effect, int Next);
+    private readonly List<IncomingShot> _groundShots = new();
+    private readonly record struct IncomingShot(ProjectileInstance Projectile, Vector2 Position, Vector2 Forward);
+    private readonly record struct EnemyAttack(IncomingShot? Projectile, EffectInstance? Effect, int Next);
     internal int LastEnemyContactCount => _enemyContacts.Count;
     internal int LastEnemyAttackCount => _enemyAttacks.Count;
 
@@ -296,7 +299,9 @@ public sealed class GameRenderer
         }
         var target = tower.IsSupport ? null : session.TargetSelector.Select(tower.Position,
             session.GetEffectiveRange(tower), tower.TargetMode, session.Enemies);
-        return target is null ? -MathHelper.PiOver2 : MathF.Atan2(target.Position.Y - tower.Position.Y, target.Position.X - tower.Position.X);
+        if (target is null) return -MathHelper.PiOver2;
+        var aim = presentation.EnemyPosition(target) - tower.Position;
+        return MathF.Atan2(aim.Y, aim.X);
     }
 
     internal static Vector2 PrismBeamOrigin(GameSession session, EffectInstance effect, PresentationFrame presentation)
@@ -394,20 +399,28 @@ public sealed class GameRenderer
         PresentationFrame presentation)
     {
         foreach (var enemy in session.Enemies)
-            EnemySignalArt.DrawSupportRange(batch, p, session, enemy, enemy.Position, ReducedEffects,
-                presentation.TimeSeconds);
+            if (EnemySignalArt.SupportRangeRadius(session, enemy) > 0)
+                EnemySignalArt.DrawSupportRange(batch, p, session, enemy, presentation.EnemyPosition(enemy),
+                    ReducedEffects, presentation.TimeSeconds);
     }
 
     private void PrepareEnemyFeedback(GameSession session, PresentationFrame presentation, bool enabled)
     {
         _supportFeedback.Clear();
         _enemyContacts.Clear();
+        _shardHits.Clear();
         _enemyAttackRanges.Clear();
         _enemyAttacks.Clear();
+        _groundShots.Clear();
         if (!enabled) return;
         foreach (var projectile in session.Projectiles.Projectiles)
-            if (!projectile.IsExpired && IsLiveTarget(projectile.Target))
-                AddEnemyAttack(projectile.Target!.Id, projectile, null);
+        {
+            if (projectile.IsExpired) continue;
+            var position = presentation.ProjectilePosition(projectile, out var forward, out var recipient);
+            var shot = new IncomingShot(projectile, position, forward);
+            if (recipient is null) _groundShots.Add(shot);
+            else AddEnemyAttack(recipient.Id, shot, null);
+        }
         foreach (var effect in session.Effects.Effects)
         {
             var signal = effect.Signal;
@@ -430,9 +443,17 @@ public sealed class GameRenderer
                 }
             }
 
-            if (signal.IsKnown || effect.Purpose != EffectPurpose.Combat || !IsLiveTarget(effect.TargetEnemy)) continue;
+            if (signal.IsKnown || effect.Purpose != EffectPurpose.Combat || effect.TargetEnemy is not { } target) continue;
             var appearance = effect.Appearance.Resolve(session, effect.SourceTowerId);
             if (!appearance.IsKnown) continue;
+            // Pellets that land on the same tick share a lifetime, even after their target dies.
+            if (effect.Kind == EffectKind.Impact && appearance.TowerId == "shard_fan")
+            {
+                var key = (target.Id, effect.Remaining);
+                _shardHits[key] = _shardHits.TryGetValue(key, out var hits)
+                    ? (hits.First, hits.Count + 1) : (effect, 1);
+            }
+            if (!IsLiveTarget(target)) continue;
             var radius = effect.Radius;
             switch (effect.Kind)
             {
@@ -440,7 +461,7 @@ public sealed class GameRenderer
                     break;
                 case EffectKind.Splash:
                     // The area outlives its compact contact but keeps the recipient's draw order.
-                    AddEnemyAttack(effect.TargetEnemy!.Id, null, effect);
+                    AddEnemyAttack(target.Id, null, effect);
                     var contactDuration = MathF.Min(.12f, effect.Duration);
                     progress = MathHelper.Clamp(1 - MathF.Max(0, effect.Duration - remaining) /
                         MathF.Max(.001f, contactDuration), 0, 1);
@@ -450,13 +471,13 @@ public sealed class GameRenderer
                 case EffectKind.Beam:
                     if (effect.BeamStyle == BeamStyle.Prism && effect.SourceTowerId != 0 &&
                         ActivePrismBeam(session, effect.SourceTowerId, presentation) != effect) continue;
-                    AddEnemyAttack(effect.TargetEnemy!.Id, null, effect);
+                    AddEnemyAttack(target.Id, null, effect);
                     radius = effect.BeamStyle == BeamStyle.Prism ? 7 : appearance.TowerId == "arc_relay" ? 9 : radius;
                     break;
                 case EffectKind.Ricochet:
                     if (MathF.Max(0, effect.Duration - remaining) < effect.TravelDuration)
                     {
-                        AddEnemyAttack(effect.TargetEnemy!.Id, null, effect);
+                        AddEnemyAttack(target.Id, null, effect);
                         continue;
                     }
                     progress = MathHelper.Clamp(remaining / MathF.Max(.001f, effect.Duration - effect.TravelDuration), 0, 1);
@@ -469,15 +490,14 @@ public sealed class GameRenderer
             var stage = TowerTierVisuals.Stage(appearance.Level, appearance.IsApex);
             var core = TowerAttackArt.ContactRadius(radius, appearance.Level, appearance.IsApex);
             var strength = (core + ImpactBurstArt.ContactReach(appearance.TowerId!, stage) * .5f) * progress;
-            var targetId = effect.TargetEnemy!.Id;
-            if (!_enemyContacts.TryGetValue(targetId, out var contact) || strength >= contact.Strength)
-                _enemyContacts[targetId] = new EnemyContact(effect, appearance, progress, radius, strength);
+            if (!_enemyContacts.TryGetValue(target.Id, out var contact) || strength >= contact.Strength)
+                _enemyContacts[target.Id] = new EnemyContact(effect, appearance, progress, radius, strength);
         }
     }
 
     private static bool IsLiveTarget(EnemyInstance? enemy) => enemy is { IsDead: false, HasEscaped: false };
 
-    private void AddEnemyAttack(int enemyId, ProjectileInstance? projectile, EffectInstance? effect)
+    private void AddEnemyAttack(int enemyId, IncomingShot? projectile, EffectInstance? effect)
     {
         // Reused linked ranges preserve attack order without scanning every shot for each enemy.
         var index = _enemyAttacks.Count;
@@ -505,14 +525,14 @@ public sealed class GameRenderer
                     if (effect.Kind == EffectKind.Splash)
                     {
                         var appearance = effect.Appearance.Resolve(session, effect.SourceTowerId);
-                        TowerAttackArt.DrawSplash(batch, p, appearance.TowerId!, effect.Start,
+                        TowerAttackArt.DrawSplash(batch, p, appearance.TowerId!, position,
                             effect.Color, effect.Radius,
                             MathHelper.Clamp(remaining / MathF.Max(.001f, effect.Duration), 0, 1),
-                            ReducedEffects, appearance.Level, appearance.IsApex);
+                            ReducedEffects, appearance.Level, appearance.IsApex, effect.Start);
                     }
                     else if (effect.Kind == EffectKind.Ricochet)
                         RicochetArt.Draw(batch, p, effect, remaining, presentation.TimeSeconds, ReducedEffects,
-                            presentation.RicochetDestination(effect));
+                            presentation.RicochetDestination(effect), presentation.EffectSourcePosition(effect));
                     else
                         DrawAttackBeam(batch, p, session, presentation, effect,
                             effect.Appearance.Resolve(session, effect.SourceTowerId),
@@ -527,9 +547,11 @@ public sealed class GameRenderer
             EffectKind.Splash => Vector2.Zero,
             _ => position - presentation.EffectSourcePosition(contact.Effect)
         };
+        var pellets = contact.Appearance.TowerId == "shard_fan" &&
+            _shardHits.TryGetValue((enemy.Id, contact.Effect.Remaining), out var hits) ? hits.Count : 1;
         TowerAttackArt.DrawImpact(batch, p, contact.Appearance.TowerId!, position, direction,
-            contact.Effect.Color, contact.Radius, contact.Progress, presentation.TimeSeconds, ReducedEffects,
-            contact.Appearance.Level, contact.Appearance.IsApex);
+            contact.Effect.Color, contact.Radius, contact.Progress, AttackTime(presentation, contact.Effect), ReducedEffects,
+            contact.Appearance.Level, contact.Appearance.IsApex, pellets);
     }
 
     private void DrawEnemySupportWaves(SpriteBatch batch, PrimitiveRenderer p, GameSession session,
@@ -544,7 +566,7 @@ public sealed class GameRenderer
             if (remaining <= 0) continue;
             var source = session.Enemies.FirstOrDefault(enemy => enemy.Id == effect.Signal.SourceEnemyId);
             if (source is null) continue;
-            EnemySignalArt.DrawSupportWave(batch, p, source, source.Position,
+            EnemySignalArt.DrawSupportWave(batch, p, source, presentation.EnemyPosition(source),
                 EnemySignalArt.SupportRangeRadius(session, source), remaining / MathF.Max(.001f, effect.Duration), ReducedEffects);
         }
     }
@@ -711,22 +733,14 @@ public sealed class GameRenderer
     private void DrawProjectiles(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session,
         PresentationFrame presentation)
     {
-        foreach (var projectile in session.Projectiles.Projectiles)
-        {
-            if (projectile.IsExpired || IsLiveTarget(projectile.Target)) continue;
-            DrawProjectile(batch, p, session, presentation, projectile);
-        }
+        foreach (var shot in _groundShots)
+            DrawProjectile(batch, p, session, presentation, shot);
     }
 
     private void DrawProjectile(SpriteBatch batch, PrimitiveRenderer p, GameSession session,
-        PresentationFrame presentation, ProjectileInstance projectile)
+        PresentationFrame presentation, IncomingShot shot)
     {
-        var position = presentation.ProjectilePosition(projectile);
-        var destination = projectile.Kind == ProjectileKind.Homing && IsLiveTarget(projectile.Target)
-            ? presentation.EnemyPosition(projectile.Target!)
-            : projectile.AimPoint;
-        var forward = destination - position;
-        if (forward.LengthSquared() < .0001f) forward = destination - projectile.Position;
+        var (projectile, position, forward) = shot;
         var appearance = projectile.Appearance.Resolve(session, projectile.Payload.SourceTowerId);
         ProjectileArt.Draw(batch, p, appearance.TowerId, position, forward, projectile.Radius, projectile.Color,
             presentation.TimeSeconds, ReducedEffects, appearance.Level, appearance.IsApex);
@@ -779,7 +793,7 @@ public sealed class GameRenderer
             {
                 if (bodyBound) continue;
                 RicochetArt.Draw(batch, p, effect, remaining, presentation.TimeSeconds, ReducedEffects,
-                    presentation.RicochetDestination(effect));
+                    presentation.RicochetDestination(effect), presentation.EffectSourcePosition(effect));
                 continue;
             }
             if (effect.Purpose == EffectPurpose.ProtocolActivation)
@@ -799,17 +813,24 @@ public sealed class GameRenderer
             if (appearance.IsKnown && effect.Kind == EffectKind.Splash)
             {
                 if (bodyBound) continue;
-                TowerAttackArt.DrawSplash(batch, p, appearance.TowerId!, effect.Start,
+                TowerAttackArt.DrawSplash(batch, p, appearance.TowerId!, presentation.EffectTargetPosition(effect),
                     effect.Color, effect.Radius, progress, ReducedEffects,
-                    appearance.Level, appearance.IsApex);
+                    appearance.Level, appearance.IsApex, effect.Start);
                 continue;
             }
             if (appearance.IsKnown && effect.Kind is EffectKind.Impact or EffectKind.Flash or EffectKind.Shatter)
             {
                 if (bodyBound && effect.Kind == EffectKind.Impact) continue;
+                var pellets = 1;
+                if (effect.Kind == EffectKind.Impact && appearance.TowerId == "shard_fan" &&
+                    effect.TargetEnemy is { } target && _shardHits.TryGetValue((target.Id, effect.Remaining), out var hits))
+                {
+                    if (hits.First != effect) continue;
+                    pellets = hits.Count;
+                }
                 TowerAttackArt.DrawImpact(batch, p, appearance.TowerId!, presentation.EffectTargetPosition(effect), effect.Direction,
                     effect.Color, effect.Radius, progress, presentation.TimeSeconds, ReducedEffects,
-                    appearance.Level, appearance.IsApex);
+                    appearance.Level, appearance.IsApex, pellets);
                 continue;
             }
             if (effect.Kind == EffectKind.Ping)
@@ -829,6 +850,11 @@ public sealed class GameRenderer
                 TransientBurstArt.DrawGeneric(batch, p, effect, progress, ReducedEffects);
         }
     }
+
+    // Give every link its own phase so neighboring branches do not repeat in lockstep.
+    private static float AttackTime(PresentationFrame presentation, EffectInstance effect) =>
+        presentation.TimeSeconds + (effect.Appearance.TowerId == "arc_relay" && effect.TargetEnemy is { } target
+            ? (target.Id % 251) * .137f : 0);
 
     private void DrawAttackBeam(SpriteBatch batch, PrimitiveRenderer p, GameSession session,
         PresentationFrame presentation, EffectInstance effect, AttackAppearance appearance, float progress,
@@ -853,7 +879,7 @@ public sealed class GameRenderer
         }
         else if (appearance.TowerId == "arc_relay")
             TowerAttackArt.DrawArc(batch, p, source, contact, effect.Color, progress,
-                presentation.TimeSeconds, ReducedEffects, appearance.Level, appearance.IsApex, drawContact);
+                AttackTime(presentation, effect), ReducedEffects, appearance.Level, appearance.IsApex, drawContact);
         else
         {
             if (!ReducedEffects)

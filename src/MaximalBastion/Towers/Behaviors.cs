@@ -152,7 +152,7 @@ public sealed class ChainBehavior : ITowerBehavior
         var primaryStatus = BehaviorHelpers.Status(context, StatusType.Stun, level.StunDuration, 1f);
         context.Session.DamageResolver.Apply(context.Target, BehaviorHelpers.Payload(context, level,
             level.Damage, primaryStatus));
-        context.Session.Effects.AddBeam(context.Tower.Position, context.Target.Position, context.Tower.Definition.Visual.PrimaryColor, 0.14f,
+        context.Session.Effects.AddBeam(context.Tower.Position, context.Target.Position, context.Tower.Definition.Visual.PrimaryColor, 0.18f,
             sourceTowerId: context.Tower.Id, appearance: AttackAppearance.FromTower(context.Tower), targetEnemy: context.Target);
 
         var excluded = new HashSet<int> { context.Target.Id };
@@ -163,7 +163,7 @@ public sealed class ChainBehavior : ITowerBehavior
             excluded.Add(enemy.Id);
             context.Session.DamageResolver.Apply(enemy, BehaviorHelpers.Payload(context, level,
                 level.ChainDamage));
-            context.Session.Effects.AddBeam(previous, enemy.Position, context.Tower.Definition.Visual.AccentColor, 0.12f,
+            context.Session.Effects.AddBeam(previous, enemy.Position, context.Tower.Definition.Visual.AccentColor, 0.165f,
                 appearance: AttackAppearance.FromTower(context.Tower), targetEnemy: enemy, sourceEnemy: previousEnemy);
             previous = enemy.Position;
             previousEnemy = enemy;

@@ -74,7 +74,7 @@ public sealed partial class VisualVerificationGame
         _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
             null, null, null, Matrix.CreateTranslation(64 - destination.X, 64 - destination.Y, 0));
         RicochetArt.Draw(_batch, _primitives, effect, presentation.EffectRemaining(effect),
-            presentation.TimeSeconds, reduced, destination);
+            presentation.TimeSeconds, reduced, destination, presentation.EffectSourcePosition(effect));
         _batch.End();
         GraphicsDevice.SetRenderTarget(null);
         var pixels = new Color[target.Width * target.Height];

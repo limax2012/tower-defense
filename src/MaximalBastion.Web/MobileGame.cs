@@ -76,14 +76,16 @@ public sealed class MobileGame : Game
             }
         }
         var elapsed = (float)gameTime.ElapsedGameTime.TotalSeconds;
-        Controller.Update(elapsed);
-        _renderer.ReducedEffects = Controller.Settings.ReducedEffects;
+        // Advance existing voices before the simulation emits this frame's contacts.
         if (_audio is not null)
         {
             _audio.SfxVolume = Controller.Suspended ? 0 : Controller.Settings.SfxVolume;
             _audio.MusicVolume = Controller.Suspended ? 0 : Controller.Settings.MusicVolume;
-            _audio.Update(Math.Min(elapsed, 0.1f));
+            _audio.Update(Math.Min(elapsed, 0.1f),
+                !Controller.Suspended && !Controller.Paused && !Controller.InspectingHistory);
         }
+        Controller.Update(elapsed);
+        _renderer.ReducedEffects = Controller.Settings.ReducedEffects;
         base.Update(gameTime);
     }
 

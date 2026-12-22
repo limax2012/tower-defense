@@ -89,6 +89,8 @@ powershell -ExecutionPolicy Bypass -File scripts\publish-releases.ps1
 
 The combined release script also creates matching release notes and SHA-256 checksums under `.build\releases`.
 
+[Releases.json](src/MaximalBastion/ContentData/Releases.json) supplies the in-game What's New screen and [changelog](CHANGELOG.md). Keep one short player-facing sentence per version, newest first. A `null` date marks an upcoming version at the top. The latest dated version must match the build and supplies the standalone release notes. Run `powershell -ExecutionPolicy Bypass -File scripts\export-release-notes.ps1` to regenerate the changelog.
+
 The browser build contains the complete solo campaign, Endless, Sandbox, persistence, Tower Intel, records, audio, settings, and fullscreen flow. Online co-op remains a Windows feature.
 
 ### Flutter mobile application

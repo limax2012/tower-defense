@@ -82,9 +82,9 @@ internal sealed class AudioDirector
         var key = new SoundKey(family, WeaponSoundLayer.Shot, LevelIndex: tower.LevelIndex, Apex: tower.IsApex);
         var gain = family switch
         {
-            "needle_turret" => 0.15f, "watchtower" => 0.30f,
-            "breaker_cannon" => 0.32f, "siege_mortar" => 0.29f,
-            "ember_coil" => 0.24f, "prism_beam" => 0.22f, _ => 0.25f
+            "needle_turret" => 0.14f, "watchtower" => 0.28f,
+            "breaker_cannon" => 0.29f, "siege_mortar" => 0.26f,
+            "ember_coil" => 0.23f, "prism_beam" => 0.21f, _ => 0.25f
         };
         Request(new SoundRequest(key, gain, Pan: Pan(tower.Position),
             Cooldown: AudioManager.CombatCueCooldown(family)));
@@ -108,8 +108,9 @@ internal sealed class AudioDirector
             LevelIndex: impact.Appearance.Level - 1, Apex: impact.Appearance.IsApex);
         var gain = family switch
         {
-            "needle_turret" => 0.065f, "siege_mortar" => 0.34f, "breaker_cannon" => 0.27f,
-            "watchtower" => 0.22f, "arc_relay" => chain ? 0.20f : 0.12f, _ => 0.17f
+            "needle_turret" => 0.10f, "siege_mortar" => 0.32f, "breaker_cannon" => 0.27f,
+            "watchtower" => 0.26f, "arc_relay" => chain ? 0.21f : 0.15f,
+            "ember_coil" => 0.22f, "shard_fan" => 0.20f, _ => 0.17f
         };
         Request(new SoundRequest(key, gain, Pan: Pan(impact.Position),
             Cooldown: MathF.Max(0.075f, AudioManager.CombatCueCooldown(family))));

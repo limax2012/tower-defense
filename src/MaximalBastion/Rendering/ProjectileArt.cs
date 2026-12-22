@@ -29,8 +29,8 @@ public static class ProjectileArt
         void Halo(float spread, Color color, float strength)
         {
             if (reducedEffects) return;
-            p.Glow(batch, position, spread * size * growth, color, strength);
-            p.Glow(batch, At(-5, 0), spread * .65f * size, color, strength * .45f);
+            p.Glow(batch, position, spread * size * growth, color, strength * (.60f + .03f * stage));
+            p.Glow(batch, At(-6 * growth, 0), spread * .65f * size * growth, color, strength * .30f);
         }
         void Wake(float length, float width, Color color)
         {
@@ -42,7 +42,7 @@ public static class ProjectileArt
                 var to = (segment + 1) / (float)segments;
                 var intensity = (from + to) * .5f;
                 Line(-length * (1 - from), -length * (1 - to),
-                    color * (.42f * MathF.Pow(intensity, 1.5f)), width * (.12f + .88f * intensity));
+                    color * (.54f * MathF.Pow(intensity, 1.5f)), width * (.12f + .88f * intensity));
             }
         }
         void Lens(float rear, float front, float width, Color color, float shoulder = .5f)
@@ -62,7 +62,7 @@ public static class ProjectileArt
         {
             case "needle_turret":
             {
-                Halo(11, accent, .84f);
+                Halo(17, accent, .95f);
                 Wake(13 + stage * 2, 1.5f + stage * .35f, accent);
                 if (stage == 1)
                 {
@@ -86,8 +86,8 @@ public static class ProjectileArt
 
             case "watchtower":
             {
-                Halo(17, accent, .9f);
-                Wake(27 + stage * 3, 1.5f + stage * .5f, accent);
+                Halo(21, accent, .82f);
+                Wake(28 + stage * 3, 2.5f + stage * .5f, accent);
                 var halfLength = 10 * growth;
                 Lens(-halfLength, halfLength, (stage == 1 ? 2.8f : 3.7f) * growth, accent, .35f);
                 Lens(-halfLength * .85f, halfLength * .96f, 1.6f + stage * .4f, ColorPalette.Paper, .35f);
@@ -105,7 +105,7 @@ public static class ProjectileArt
 
             case "shard_fan":
             {
-                Halo(12, accent, .9f);
+                Halo(14, accent, .86f - .04f * stage);
                 Wake(9 + stage * 1.8f, 3 * growth, accent);
                 if (stage == 1)
                     p.Circle(batch, position, 2.8f * size, accent);
@@ -126,36 +126,34 @@ public static class ProjectileArt
 
             case "frost_spire":
             {
-                var iceHot = Color.Lerp(accent, ColorPalette.FrostHighlight, .62f);
-                Halo(17, ColorPalette.FrostAura, .8f);
-                Wake(11 + stage * 2, 2.5f * growth, accent);
-                if (stage == 1)
-                    p.DrawDiamond(batch, position, 4.4f * size, accent, angle);
-                else
+                var pulse = 1 + .07f * MathF.Sin(phase * 24);
+                var charge = ColorPalette.FrostCharge;
+                var ice = (4.45f + .54f * stage) * size;
+                Halo(23, charge, .82f * pulse);
+                Wake(14 + stage * 2, 4.4f * growth, accent);
+                if (!reducedEffects)
                 {
-                    Lens(-6.1f * growth, 6.1f * growth, 7 * growth, accent);
-                    if (stage >= 3)
+                    for (var sign = -1; sign <= 1; sign += 2)
                     {
-                        if (stage == 4)
-                            p.DrawPolygon(batch, position, 6 * size * growth, 6, true, accent, angle);
-                        else
-                            p.DrawDiamond(batch, position, 5.4f * size * growth, accent, angle);
-                        for (var sign = -1; sign <= 1; sign += 2)
-                            p.Line(batch, position, At(-2.5f, sign * (stage == 4 ? 5 : 4.2f) * growth), iceHot, 1 * size);
+                        var ripple = MathF.Sin(phase * 21 + sign) * .85f;
+                        p.LightShard(batch, At(-6 * growth, sign * (3.3f + ripple) * growth),
+                            ice * 2.7f, ice * .32f, angle + sign * .17f, charge * .76f);
                     }
-                    if (stage == 4)
-                        p.DrawPolygon(batch, position, 4.7f * size, 6, false, iceHot, angle);
                 }
-                p.DrawDiamond(batch, position, (2.5f + stage * .25f) * size, ColorPalette.FrostHighlight, angle);
-                if (stage >= 2)
-                    p.Line(batch, At(-4.4f * growth, 0), At(4.4f * growth, 0), ColorPalette.FrostHighlight, .8f * size);
+                p.ArmorPolygon(batch, position, ice, 6, accent, angle + phase * 3);
+                p.Circle(batch, position, ice * .72f * pulse, charge);
+                p.LightShard(batch, position, ice * (1.73f + stage * .17f), ice * 1.01f,
+                    angle, ColorPalette.FrostHighlight);
+                if (stage >= 3)
+                    p.LightShard(batch, position, ice * 1.63f, ice * .43f,
+                        angle + MathHelper.PiOver2, ColorPalette.FrostHighlight * .76f);
                 break;
             }
 
             case "ember_coil":
             {
                 var pulse = 1 + MathF.Sin(phase * 12) * .055f;
-                Halo(20, ColorPalette.EmberShot, .95f);
+                Halo(28, ColorPalette.EmberShot, pulse);
                 Wake(16 + stage * 3, 5.2f * growth, ColorPalette.EmberShot);
                 Lens(-10 * growth, 3.6f * growth, 7.5f * growth, ColorPalette.EmberShot, .76f);
                 if (stage >= 2)
@@ -186,7 +184,7 @@ public static class ProjectileArt
 
             case "breaker_cannon":
             {
-                Halo(18, accent, .95f);
+                Halo(23 / growth, accent, .88f);
                 Wake(12 + stage * 2, 5.5f * growth, accent);
                 var rear = -4.3f * growth;
                 var front = 5.3f * growth;

@@ -16,14 +16,15 @@ public static class MortarShellArt
         var size = Math.Clamp(radius / 7f, .7f, 1.25f);
         var growth = 1 + (stage - 1) * .12f;
         var phase = reducedEffects ? .4f : time;
-        var pulse = 1 + MathF.Sin(phase * 6.8f) * .04f;
+        var cycle = MathF.Sin(phase * 6.8f);
+        var pulse = 1 + cycle * .04f;
         var light = Color.Lerp(accent, ColorPalette.Paper, .55f);
         Vector2 At(float x, float y) => position + (forward * x + side * y) * size;
 
         if (!reducedEffects)
         {
-            p.Glow(batch, position, 23 * size * growth * pulse, accent, .88f);
-            p.Glow(batch, At(-10, 0), 11 * size, accent, .35f);
+            p.Glow(batch, position, 29 * size * growth * (1 + cycle * .09f), accent, .54f + cycle * .05f);
+            p.Glow(batch, At(-10, 0), 15 * size * growth, accent, .30f);
             for (var packet = 0; packet < stage; packet++)
             {
                 var age = (phase * 1.4f + packet / (float)stage) % 1;
@@ -62,8 +63,9 @@ public static class MortarShellArt
         p.Circle(batch, At(1, 0), (1.6f + stage * .18f) * size, ColorPalette.Paper);
         if (!reducedEffects)
         {
-            p.Glow(batch, position, 12 * size * growth, light, .6f);
-            p.Glow(batch, At(.8f, 0), 7 * size, ColorPalette.Paper, .78f);
+            // One orbiting highlight gives the charge a moving hot spot inside its casing.
+            var glint = At(.8f + MathF.Cos(phase * 5.2f), MathF.Sin(phase * 5.2f));
+            p.Glow(batch, glint, 8 * size * growth * pulse, light, .44f);
         }
     }
 }

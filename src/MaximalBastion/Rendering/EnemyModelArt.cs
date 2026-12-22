@@ -202,9 +202,9 @@ public static partial class EnemyModelArt
             Rank = VisualRank(enemy);
             Forward = new(MathF.Cos(heading), MathF.Sin(heading));
             Side = new(-Forward.Y, Forward.X);
-            Armor = ApplyHit(ColorPalette.EnemyArmor, Hit);
-            Shell = ApplyHit(Color.Lerp(ColorPalette.EnemyArmor, ColorPalette.EnemyArmorLight, .28f + Rank * .09f), Hit);
-            Edge = ApplyHit(ColorPalette.EnemyArmorLight, Hit);
+            Armor = HitMaterial(ColorPalette.EnemyArmor);
+            Shell = HitMaterial(Color.Lerp(ColorPalette.EnemyArmor, ColorPalette.EnemyArmorLight, .28f + Rank * .09f));
+            Edge = HitMaterial(ColorPalette.EnemyArmorLight);
             Energy = enemy.BossPhaseActive ? Color.Lerp(ColorPalette.EnemyMagenta, ColorPalette.EnemyHot, .18f) : ColorPalette.EnemyMagenta;
             Reactor = reduced ? .90f : enemy.BossPhaseActive
                 ? .93f + MathF.Sin(time * 4) * .05f
@@ -212,7 +212,7 @@ public static partial class EnemyModelArt
             if (Hit > 0) Reactor *= 1 + Hit * .035f;
         }
 
-        public Color HitMaterial(Color color) => ApplyHit(color, Hit);
+        public Color HitMaterial(Color color) => ApplyHit(color, Hit, Reduced);
         public Vector2 At(float x, float y) => Center + (Forward * x + Side * y) * Radius;
         public void Rail(float x1, float y1, float x2, float y2, Color color, float width) =>
             P.ArmorLine(Batch, At(x1, y1), At(x2, y2), color, width * Radius);

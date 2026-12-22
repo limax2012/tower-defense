@@ -81,6 +81,7 @@ public static class ColorPalette
     public static readonly Color ExposeFog = new(200, 136, 255);
     public static readonly Color ShardShot = new(255, 142, 55);
     public static readonly Color FrostShot = new(109, 200, 255);
+    public static readonly Color FrostCharge = new(91, 236, 246);
     public static readonly Color FrostHighlight = new(224, 251, 255);
     public static readonly Color FrostAura = Slow;
     public static readonly Color EmberShot = Burn;
@@ -204,6 +205,7 @@ public static class ColorPalette
         ratio = MathHelper.Clamp(ratio, 0, 1);
         if (ratio < 0.34f) return HealthLow;
         if (ratio < 0.67f) return Gold;
-        return HealthHigh;
+        // Keep rows of fresh enemies quieter than the damaged units among them.
+        return Color.Lerp(HealthHigh, HealthTrack, .18f * MathHelper.Clamp((ratio - .80f) / .20f, 0, 1));
     }
 }

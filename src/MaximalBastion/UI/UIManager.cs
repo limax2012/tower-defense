@@ -3088,35 +3088,28 @@ public sealed partial class UIManager
         DrawMenuFrame(batch, p);
         DrawHeading(batch, "What's new", PageHeadingBand());
 
-        var release = _releaseNotes.Latest;
-        var panel = new Rectangle(300, 205, 680, 220);
-        p.FillRect(batch, panel, ColorPalette.PanelAlt);
-        p.DrawRect(batch, panel, ColorPalette.CardOutline, 1);
-        p.FillRect(batch, new Rectangle(panel.X, panel.Y, panel.Width, 5), ColorPalette.Cobalt);
-
-        var version = release?.Version ?? BuildInfo.Version;
-        DrawText(batch, $"VERSION {version}", new Vector2(panel.X + 28, panel.Y + 30),
-            ColorPalette.Cobalt, 0.76f);
-        p.Line(batch, new Vector2(panel.X + 28, panel.Y + 72),
-            new Vector2(panel.Right - 28, panel.Y + 72), ColorPalette.Divider, 1);
-
-        var changes = release?.Changes ?? [];
-        if (changes.Count == 1)
+        ReadOnlySpan<string> towers = ["prism_beam", "needle_turret", "siege_mortar"];
+        const int rowHeight = 112;
+        var count = Math.Min(towers.Length, _releaseNotes.Releases.Count);
+        var panel = new Rectangle(232, 322 - count * rowHeight / 2, 816, count * rowHeight);
+        DrawMenuPanel(batch, p, panel, ColorPalette.Cyan);
+        for (var i = 0; i < count; i++)
         {
-            var lineup = new[] { "needle_turret", "prism_beam", "siege_mortar" };
-            for (var i = 0; i < lineup.Length; i++)
-            {
-                var center = new Vector2(panel.Right - 202 + 73 * i, panel.Y + 144);
-                NightGridArt.Tower(batch, p, center, 29, lineup[i], level: 3,
-                    angle: -MathHelper.PiOver2 + (i - 1) * .32f);
-            }
-        }
-        for (var index = 0; index < changes.Count; index++)
-        {
-            var y = panel.Y + (changes.Count == 1 ? 132 : 96 + index * 38);
-            p.FillRect(batch, new Rectangle(panel.X + 30, y + 8, 7, 7), ColorPalette.Gold);
-            DrawFittedText(batch, changes[index], new Vector2(panel.X + 52, y),
-                ColorPalette.Paper, .78f, changes.Count == 1 ? 354 : panel.Width - 82);
+            var entry = _releaseNotes.Releases[i];
+            var y = panel.Top + i * rowHeight;
+            var x = panel.Left + 114;
+            if (i > 0)
+                p.Line(batch, new Vector2(panel.Left + 24, y), new Vector2(panel.Right - 24, y),
+                    ColorPalette.Divider, 1);
+            NightGridArt.Tower(batch, p, new Vector2(panel.Left + 58, y + rowHeight / 2), 30,
+                towers[i], level: 3, angle: -MathHelper.PiOver2 + i * .32f);
+
+            var date = entry.Date?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            DrawDisplayText(batch, $"v{entry.Version}", new Vector2(x, y + 20), ColorPalette.Cyan, 1f);
+            DrawTextRight(batch, date ?? "UNRELEASED", new Vector2(panel.Right - 30, y + 26),
+                date is null ? ColorPalette.Gold : ColorPalette.Muted, .68f);
+            DrawWrappedText(batch, string.Join(" ", entry.Changes),
+                new Rectangle(x, y + 56, panel.Right - 30 - x, 48), ColorPalette.Paper, .8f, 2);
         }
 
         DrawButton(batch, p, _releaseNotesBackButton, "BACK", true, ColorPalette.Violet);

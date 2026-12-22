@@ -174,18 +174,20 @@ public static class DataValidator
 {
     public static void ValidateReleaseNotes(ReleaseNotesCatalog releaseNotes)
     {
-        if (releaseNotes.Releases.Count == 0 ||
-            releaseNotes.Releases.Any(release =>
-                !System.Version.TryParse(release.Version, out _) ||
-                release.Changes.Count == 0 ||
-                release.Changes.Any(string.IsNullOrWhiteSpace)) ||
-            releaseNotes.Releases.Select(release => release.Version)
-                .Distinct(StringComparer.OrdinalIgnoreCase).Count() != releaseNotes.Releases.Count)
-            throw new InvalidDataException("Release notes are invalid.");
+        Version? previous = null;
+        foreach (var release in releaseNotes.Releases)
+        {
+            if (!Version.TryParse(release.Version, out var version) ||
+                previous is not null && (release.Date is null || version >= previous) ||
+                release.Changes.Count == 0 || release.Changes.Any(string.IsNullOrWhiteSpace))
+                throw new InvalidDataException("Release notes must be newest first with only the first entry allowed to be unreleased.");
+            previous = version;
+        }
 
-        if (!releaseNotes.Releases[0].Version.Equals(BuildInfo.Version, StringComparison.OrdinalIgnoreCase))
+        var latest = releaseNotes.Latest ?? throw new InvalidDataException("Release notes require a published version.");
+        if (!latest.Version.Equals(BuildInfo.Version, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException(
-                $"Latest release notes are {releaseNotes.Releases[0].Version}, but this build is {BuildInfo.Version}.");
+                $"Latest release notes are {latest.Version}, but this build is {BuildInfo.Version}.");
     }
 
     public static void ValidateChallenges(IReadOnlyList<ChallengeDefinition> challenges, IReadOnlyList<TowerDefinition> towers)

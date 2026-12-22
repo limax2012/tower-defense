@@ -128,7 +128,10 @@ public sealed partial class VisualVerificationGame
                 { Session = session, Tower = session.Towers[0], Target = struck });
             var projectile = session.Projectiles.Projectiles.Single();
             var distance = Vector2.Distance(projectile.Position, projectile.AimPoint);
-            Require(!projectile.Update((distance - 10) / projectile.Speed),
+            var flight = (distance - 10) / projectile.Speed;
+            // Advance the intended recipient along the path used to lead the mortar.
+            if (projectile.Kind == ProjectileKind.ImpactPoint) struck.UpdateMovement(flight, session.Map.Path);
+            Require(!projectile.Update(flight),
                 $"{weapon} / {family}: the actual projectile remains in flight as it reaches the target's visible hull.", assertions);
             var presentation = PresentationFrame.Create(session, 0);
             var focus = presentation.EnemyPosition(struck);
@@ -145,6 +148,8 @@ public sealed partial class VisualVerificationGame
             Require(checksum == SessionChecksum.Compute(session, 0),
                 $"{weapon} / {family}: presenting the incoming projectile does not advance its simulation position.", assertions);
             AddAttackOccluder(session, family, role, struck, assertions);
+            presentation.ProjectilePosition(projectile, out _, out var recipient);
+            Require(recipient == struck, $"{weapon} / {family}: the incoming shot still belongs to the rear body.", assertions);
             var coveredBaseline = RenderAttackOcclusionCell(cell, session, focus, false);
             var coveredIncoming = RenderAttackOcclusionCell(cell, session, focus, true);
             Require(NativeAttackChanges(coveredBaseline, coveredIncoming, cell.Width, bodyPatch) == 0,

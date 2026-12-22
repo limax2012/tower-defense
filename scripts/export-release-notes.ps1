@@ -12,7 +12,7 @@ $repository = Split-Path -Parent $PSScriptRoot
 $version = Get-MaximalBastionVersion -Repository $repository
 $sourcePath = Join-Path $repository "src\MaximalBastion\ContentData\Releases.json"
 $catalog = Get-Content -LiteralPath $sourcePath -Raw | ConvertFrom-Json
-$release = @($catalog.releases) | Where-Object { $_.version -eq $version } | Select-Object -First 1
+$release = @($catalog.releases) | Where-Object { $_.date -and $_.version -eq $version } | Select-Object -First 1
 if ($null -eq $release) {
     throw "Release notes do not contain version $version."
 }
@@ -31,8 +31,9 @@ $lines = if ($Format -eq "Release") {
 } else {
     $changelog = @("# Changelog", "")
     foreach ($entry in @($catalog.releases)) {
-        $changelog += @("## $($entry.version)", "")
-        $changelog += @($entry.changes | ForEach-Object { "- $_" })
+        $date = if ($entry.date) { $entry.date } else { "Unreleased" }
+        $changelog += @("## $($entry.version) $([char]0x00B7) $date", "")
+        $changelog += @($entry.changes) -join " "
         $changelog += ""
     }
     $changelog

@@ -81,7 +81,7 @@ public sealed class ProjectileSystem
         var appearance = projectile.Appearance.Resolve(session, projectile.Payload.SourceTowerId);
         session.Effects.AddRicochet(primary.Position, secondary.Position, projectile.Color,
             projectile.Speed, projectile.Radius,
-            MathF.Max(5, MathF.Min(9, secondary.Radius * 0.5f)), appearance, secondary);
+            MathF.Max(5, MathF.Min(9, secondary.Radius * 0.5f)), appearance, secondary, primary);
     }
 
     private static DamagePayload ScaleDamage(DamagePayload payload, float multiplier) => new()
@@ -121,7 +121,7 @@ public sealed class ProjectileSystem
         foreach (var enemy in targets)
         {
             session.DamageResolver.Apply(enemy, projectile.Payload);
-            if (enemy.IsDead || enemy.HasEscaped) continue;
+            // Keep the nearest struck center for presentation, including a lethal hit.
             var distanceSquared = Vector2.DistanceSquared(enemy.Position, projectile.Position);
             if (distanceSquared < nearestDistanceSquared ||
                 distanceSquared == nearestDistanceSquared && (recipient is null || enemy.Id < recipient.Id))

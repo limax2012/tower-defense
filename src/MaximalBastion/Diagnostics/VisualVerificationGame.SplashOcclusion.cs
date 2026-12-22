@@ -27,6 +27,7 @@ public sealed partial class VisualVerificationGame
         {
             foreach (var reduced in new[] { false, true })
             {
+                AssertMovingArmorShatter(content, cell, reduced, assertions);
                 using var board = new RenderTarget2D(GraphicsDevice, 1280, 1130, false,
                     SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
                 GraphicsDevice.SetRenderTarget(board);
@@ -83,7 +84,7 @@ public sealed partial class VisualVerificationGame
                             $"{label}: the full splash draws above its recipient {(remaining < .5f ? "after the compact hit has ended" : "during the initial hit")}.", assertions);
                         Require(checksum == SessionChecksum.Compute(session, 921) && splash.Start == impact &&
                                 splash.Radius == radius && splash.Duration == duration,
-                            $"{label}: splash depth preserves the fixed blast center, radius, lifetime, and simulation.", assertions);
+                            $"{label}: splash depth preserves the damage origin, radius, lifetime, and simulation.", assertions);
                     }
 
                     var front = Occluder(role == EnemySignalRole.None ? EnemySignalRole.None : EnemySignalRole.Jammer);
@@ -127,7 +128,7 @@ public sealed partial class VisualVerificationGame
                     var uncoveredBaseline = RenderAttackOcclusionCell(cell, session, focus, false);
                     var uncovered = RenderAttackOcclusionCell(cell, session, focus, true);
                     Require(NativeAttackChanges(uncoveredBaseline, uncovered, width, body) > 3,
-                        $"{label}: removing the occluding body reveals the surviving ground splash at its original impact point.", assertions);
+                        $"{label}: removing the occluding body reveals the splash at its recipient's last center.", assertions);
 
                     GraphicsDevice.SetRenderTarget(board);
                     _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
@@ -158,5 +159,71 @@ public sealed partial class VisualVerificationGame
             }
         }
         finally { _renderer = originalRenderer; }
+    }
+
+    private void AssertMovingArmorShatter(GameContent content, RenderTarget2D cell, bool reduced,
+        ICollection<string> assertions)
+    {
+        const float tick = DeterministicSessionRunner.FixedStepSeconds;
+        foreach (var miss in new[] { false, true })
+        {
+            var label = $"Armor Shatter / {(miss ? "miss" : "hit")} / {(reduced ? "Reduced" : "Full")}";
+            _renderer = new GameRenderer { ReducedEffects = reduced, HideEnemyHud = true };
+            var session = CreateBurstSession(content, "breaker_cannon", 3, assertions, 1);
+            var tower = session.Towers[0];
+            var path = session.Map.Path;
+            var enemy = new EnemyInstance(50, content.Enemies["t5_regenerator"], path, 20, miss ? 8 : 4);
+            enemy.SetSandboxPathDistance(path.Project(new Vector2(250, 110)).DistanceAlongPath, path);
+            session.Enemies.Add(enemy);
+            TowerBehaviorRegistry.Create(tower.Definition.Behavior).Attack(new TowerInstanceContext
+                { Session = session, Tower = tower, Target = enemy });
+            var shot = session.Projectiles.Projectiles.Single();
+            var flight = Vector2.Distance(shot.Position, shot.AimPoint) / shot.Speed - tick * .99f;
+            enemy.UpdateMovement(flight, path);
+            Require(shot.Kind == ProjectileKind.ImpactPoint && !shot.Update(flight),
+                $"{label}: a fixed-point shell is one tick from impact.", assertions);
+            var frame = PresentationFrame.Create(session, tick);
+            var checksum = SessionChecksum.Compute(session, 923);
+            var destination = miss ? shot.AimPoint : frame.EnemyPosition(enemy);
+            Require(Vector2.DistanceSquared(frame.ProjectilePosition(shot), destination) < 1 &&
+                    checksum == SessionChecksum.Compute(session, 923),
+                $"{label}: the shell reaches the predicted recipient or empty ground without advancing combat.", assertions);
+
+            enemy.UpdateMovement(tick, path);
+            session.Projectiles.Update(tick, session);
+            var splash = session.Effects.Effects.Single(effect => effect.Kind == EffectKind.Splash);
+            Require(splash.Start == shot.AimPoint && splash.TargetEnemy == (miss ? null : enemy) &&
+                    (enemy.Health == enemy.MaxHealth) == miss,
+                $"{label}: only a target inside the original damage area is hit.", assertions);
+            CheckCenter(.06f, "initial flash");
+            CheckCenter(.10f, "late wave");
+            if (!miss)
+            {
+                enemy.ApplyHealthDamage(enemy.Health + 1);
+                CheckCenter(0, "after death");
+            }
+
+            void CheckCenter(float elapsed, string phase)
+            {
+                enemy.UpdateMovement(elapsed, path);
+                session.Effects.Update(elapsed);
+                var focus = miss ? shot.AimPoint : enemy.Position;
+                var before = SessionChecksum.Compute(session, 924);
+                var baseline = RenderAttackOcclusionCell(cell, session, focus, false);
+                var drawn = RenderAttackOcclusionCell(cell, session, focus, true);
+                // The target crosses a straight horizontal lane. Measure the entire wave, including its outer edges.
+                var left = cell.Width;
+                var right = -1;
+                for (var i = 0; i < drawn.Length; i++)
+                {
+                    if (drawn[i] == baseline[i]) continue;
+                    left = Math.Min(left, i % cell.Width);
+                    right = Math.Max(right, i % cell.Width);
+                }
+                Require(right - left > splash.Radius && Math.Abs(left + right + 1 - cell.Width) <= 8 &&
+                        splash.Start == shot.AimPoint && before == SessionChecksum.Compute(session, 924),
+                    $"{label}: {phase} stays centered without changing combat (bounds {left}–{right}).", assertions);
+            }
+        }
     }
 }

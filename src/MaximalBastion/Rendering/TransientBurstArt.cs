@@ -116,7 +116,13 @@ public static class TransientBurstArt
         var reach = effect.Radius * (escaping ? .8f : 1.2f);
         var center = effect.Start;
         if (escaping) center.X = Math.Min(center.X, GameConstants.MapWidth - reach - 5);
-        p.Glow(b, center, effect.Radius * 1.3f, color, fade * fade * .7f);
+        if (!reduced && effect.Kind == EffectKind.Shatter)
+        {
+            // Wreckage briefly lights the ground beneath the killing shot.
+            p.Glow(b, center, effect.Radius * (1.4f + .55f * age), color, fade * fade * .21f);
+        }
+        else
+            p.Glow(b, center, effect.Radius * 1.3f, color, fade * fade * .7f);
         var count = reduced ? 5 : 9;
         for (var i = 0; i < count; i++)
         {

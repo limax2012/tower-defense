@@ -1,10 +1,14 @@
 ﻿# Changelog
 
-## 0.2.0
+## 0.3.0 · Unreleased
 
-- Overhauled graphics.
+Added live Enemy Intel and improved the interface, combat visuals, and sound effects.
 
-## 0.1.0
+## 0.2.0 · 2026-09-26
 
-- Rebalanced campaigns and added music.
+Minimal Bastion became Maximal Bastion with a new cyberpunk look.
+
+## 0.1.0 · 2026-08-31
+
+Minimal Bastion featured four campaigns, Endless mode, and two-player co-op.
 

@@ -13,40 +13,65 @@ public static class TowerAttackArt
         var stage = TowerTierVisuals.Stage(level, apex);
         var fade = MathHelper.Clamp(progress, 0, 1);
         var delta = end - start;
-        if (delta.LengthSquared() < .01f || fade <= 0) return;
-        var forward = Vector2.Normalize(delta);
+        var length = delta.Length();
+        if (length < .1f || fade <= 0) return;
+        var forward = delta / length;
         var side = new Vector2(-forward.Y, forward.X);
-        var count = 5 + stage * 2;
-        var flicker = reducedEffects ? .7f : MathF.Floor(time * 22) * .71f;
-        var amplitude = 2.3f + stage * .65f;
+        // Closely spaced recipients leave little room between their two discharges.
+        var count = Math.Clamp((int)(length / 7), 3, 8 + stage * 2);
+        var shortLink = length < 64;
+        // The main channel holds for two jolts. Kinks and side branches move
+        // independently between the fixed endpoints.
+        var jolt = ArcJolt(time, reducedEffects);
+        var amplitude = MathF.Min(3.7f + stage * .61f, length * .105f);
+        var release = MathHelper.SmoothStep(0, 1, fade / .22f);
+        var charge = (reducedEffects ? .84f : .92f + .055f * ArcNoise(jolt, 0)) * release;
+        var filament = Color.Lerp(ColorPalette.ArcHot, ColorPalette.Paper, .44f) * charge;
+        var width = ArcWidth(stage);
         var previous = start;
         for (var index = 1; index <= count; index++)
         {
-            var fraction = index / (float)count;
-            var displacement = index == count ? 0 : MathF.Sin(index * 5.3f + flicker) * amplitude;
-            var next = Vector2.Lerp(start, end, fraction) + side * displacement;
+            var next = end;
+            if (index < count)
+            {
+                var fraction = (index + .26f * ArcNoise(jolt, index + 21)) / count;
+                var coarse = ArcNoise(jolt / 2, index / 3 + 49);
+                var spike = ArcNoise(jolt, index);
+                var bend = .39f * coarse + .65f * spike + MathF.CopySign(.32f, spike);
+                next = Vector2.Lerp(start, end, fraction) + side * (amplitude * bend);
+            }
             if (!reducedEffects)
-                p.Line(batch, previous, next, accent * (fade * .22f), 5 + stage);
-            p.Line(batch, previous, next, accent * fade, 1.3f + stage * .35f);
-            p.Line(batch, previous, next, ColorPalette.Paper * (fade * .98f), .74f + stage * .17f);
-            if (stage >= 3 && index > 1 && index < count && index % 3 == 0)
+                p.Line(batch, previous, next, accent * (.15f * charge), width + 2);
+            p.Line(batch, previous, next, accent * charge, width);
+            p.Line(batch, previous, next, filament, width * .55f);
+            if (stage >= 3 && !shortLink && index > 1 && index < count && (index + jolt / 2) % 4 == 0)
             {
                 var branch = Vector2.Lerp(previous, next, .6f);
-                var sign = index % 2 == 0 ? 1 : -1;
-                var tip = branch - forward * 4 + side * (sign * (3 + stage));
-                p.Line(batch, branch, tip, accent * (fade * .7f), 1);
-                p.Line(batch, branch, Vector2.Lerp(branch, tip, .72f), ColorPalette.Paper * (fade * .85f), .45f);
+                var sign = MathF.CopySign(1, ArcNoise(jolt / 2, index));
+                var tip = branch - forward * (4 + 2 * ArcNoise(jolt, index)) + side * (sign * (3 + stage));
+                p.Line(batch, branch, tip, accent * (charge * .7f), 1);
+                p.Line(batch, branch, Vector2.Lerp(branch, tip, .72f), filament * .85f, .45f);
                 if (stage == 4)
-                    p.Line(batch, tip, tip + forward * 5 - side * sign * 2, accent * (fade * .5f), .8f);
+                    p.Line(batch, tip, tip + forward * 5 - side * sign * 2, accent * (charge * .5f), .8f);
             }
             previous = next;
         }
         if (!reducedEffects)
-        {
-            p.Glow(batch, start, 9 + stage * 2, accent, fade * .7f);
-        }
+            p.Glow(batch, start, 9 + stage * 2, accent, charge * .49f);
         if (drawContact)
             DrawImpact(batch, p, "arc_relay", end, delta, accent, 9, progress, time, reducedEffects, level, apex);
+    }
+
+    internal static float ArcWidth(int stage) => 1.5f + stage * .15f;
+
+    internal static int ArcJolt(float time, bool reduced) => reduced ? 0 : (int)(time * 54);
+
+    // Repeated draws of the same presentation frame produce identical knots.
+    internal static float ArcNoise(int jolt, int knot)
+    {
+        var bits = unchecked((uint)jolt * 0x9E3779B9u + (uint)knot * 0x85EBCA6Bu);
+        bits = unchecked((bits ^ (bits >> 16)) * 0x7FEB352Du);
+        return (bits >> 8) / 8388608f - 1f;
     }
 
     internal static float ContactRadius(float radius, int level, bool apex)
@@ -57,19 +82,19 @@ public static class TowerAttackArt
 
     public static void DrawImpact(SpriteBatch batch, PrimitiveRenderer p, string towerId, Vector2 position,
         Vector2 direction, Color accent, float radius, float progress, float time, bool reducedEffects,
-        int level = 1, bool apex = false)
+        int level = 1, bool apex = false, int pelletCount = 1)
     {
         var stage = TowerTierVisuals.Stage(level, apex);
         var extent = ContactRadius(radius, level, apex) * (towerId == "shard_fan" ? .82f : 1);
         ImpactBurstArt.DrawContact(batch, p, towerId, position, direction, accent, extent,
-            progress, time, reducedEffects, stage);
+            progress, time, reducedEffects, stage, pelletCount);
     }
 
     public static void DrawSplash(SpriteBatch batch, PrimitiveRenderer p, string towerId, Vector2 position,
         Color accent, float radius, float progress, bool reducedEffects,
-        int level = 1, bool apex = false) =>
+        int level = 1, bool apex = false, Vector2? patternOrigin = null) =>
         ImpactBurstArt.DrawArea(batch, p, towerId, position, accent, radius, progress,
-            reducedEffects, TowerTierVisuals.Stage(level, apex));
+            reducedEffects, TowerTierVisuals.Stage(level, apex), patternOrigin);
 
     public static void DrawBeaconBroadcast(SpriteBatch batch, PrimitiveRenderer p, Vector2 position,
         Color accent, float radius, float time, bool reducedEffects, int level = 1, bool apex = false)

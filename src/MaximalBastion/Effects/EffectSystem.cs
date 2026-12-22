@@ -99,7 +99,8 @@ public sealed class EffectSystem
     }
 
     public void AddRicochet(Vector2 start, Vector2 end, Color color, float speed, float radius,
-        float impactRadius, AttackAppearance appearance = default, EnemyInstance? targetEnemy = null)
+        float impactRadius, AttackAppearance appearance = default, EnemyInstance? targetEnemy = null,
+        EnemyInstance? sourceEnemy = null)
     {
         if (!ReserveTransientSlot(EffectKind.Ricochet)) return;
         var travelDuration = Vector2.Distance(start, end) / MathF.Max(1, speed);
@@ -116,6 +117,7 @@ public sealed class EffectSystem
             Radius = radius,
             ImpactRadius = impactRadius,
             Appearance = appearance,
+            SourceEnemy = sourceEnemy,
             TargetEnemy = targetEnemy,
             Direction = end - start
         });

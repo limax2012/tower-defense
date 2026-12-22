@@ -201,6 +201,13 @@ public sealed partial class VisualVerificationGame
         timeline.Observe(sample.Session, 0, false);
         sample.Session.DamageResolver.Apply(sample.Enemy, new DamagePayload { Damage = 5, IgnoreShield = true, ArmorPierce = 100 });
         timeline.Observe(sample.Session, .1f, false);
+        var peak = timeline.Feedback(sample.Enemy, .125f).HealthHit;
+        var full = EnemyModelArt.ApplyHit(ColorPalette.EnemyArmor, peak, reduced: false);
+        var quiet = EnemyModelArt.ApplyHit(ColorPalette.EnemyArmor, 1, reduced: true);
+        Require(timeline.Feedback(sample.Enemy, .1f).HealthHit == 0 &&
+                timeline.Feedback(sample.Enemy, .1125f).HealthHit is > .45f and < .55f &&
+                full.G - ColorPalette.EnemyArmor.G is >= 50 and <= 65 && quiet.G < full.G,
+            "Armor brightens gradually to a bounded highlight with a lower peak in Reduced Effects.", assertions);
         Require(timeline.Feedback(sample.Enemy, .126f).HealthHit > .95f && timeline.Feedback(sample.Enemy, .23f).HealthHit == 0,
             "Actual health damage produces a brief surface pulse that reaches its peak and expires within 120 ms.", assertions);
         var shielded = EnemyRankSample(content, "t4_aegis", "Standard");
@@ -210,7 +217,8 @@ public sealed partial class VisualVerificationGame
         shielded.Session.DamageResolver.Apply(shielded.Enemy, new DamagePayload { Damage = 1 });
         shieldTimeline.Observe(shielded.Session, .1f, false);
         var shieldFeedback = shieldTimeline.Feedback(shielded.Enemy, .126f);
-        Require(shielded.Enemy.Health == health && shieldFeedback.HealthHit == 0 && shieldFeedback.ShieldImpact > 0,
+        Require(shielded.Enemy.Health == health && shieldFeedback.HealthHit == 0 && shieldFeedback.ShieldImpact > 0 &&
+                shieldTimeline.Feedback(shielded.Enemy, .1f).HealthHit == 0,
             "Shield-only damage retains shield impact feedback without triggering a health surface flash.", assertions);
     }
 

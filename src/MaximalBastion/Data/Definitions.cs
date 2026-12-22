@@ -21,12 +21,13 @@ public sealed class GameContent
 public sealed class ReleaseNotesCatalog
 {
     public List<ReleaseNoteDefinition> Releases { get; set; } = new();
-    public ReleaseNoteDefinition? Latest => Releases.FirstOrDefault();
+    public ReleaseNoteDefinition? Latest => Releases.FirstOrDefault(release => release.Date.HasValue);
 }
 
 public sealed class ReleaseNoteDefinition
 {
     public string Version { get; set; } = "";
+    public required DateOnly? Date { get; init; }
     public List<string> Changes { get; set; } = new();
 }
 

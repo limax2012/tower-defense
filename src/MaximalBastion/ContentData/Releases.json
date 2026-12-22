@@ -1,15 +1,24 @@
 {
   "releases": [
     {
-      "version": "0.2.0",
+      "version": "0.3.0",
+      "date": null,
       "changes": [
-        "Overhauled graphics."
+        "Added live Enemy Intel and improved the interface, combat visuals, and sound effects."
+      ]
+    },
+    {
+      "version": "0.2.0",
+      "date": "2026-09-26",
+      "changes": [
+        "Minimal Bastion became Maximal Bastion with a new cyberpunk look."
       ]
     },
     {
       "version": "0.1.0",
+      "date": "2026-08-31",
       "changes": [
-        "Rebalanced campaigns and added music."
+        "Minimal Bastion featured four campaigns, Endless mode, and two-player co-op."
       ]
     }
   ]

@@ -8,16 +8,17 @@ namespace MaximalBastion.Rendering;
 public static class RicochetArt
 {
     public static void Draw(SpriteBatch batch, PrimitiveRenderer p, EffectInstance effect,
-        float remaining, float time, bool reducedEffects, Vector2? destination = null)
+        float remaining, float time, bool reducedEffects, Vector2? destination = null, Vector2? source = null)
     {
         if (remaining <= 0) return;
         var age = MathF.Max(0, effect.Duration - remaining);
         var appearance = effect.Appearance;
+        var start = source ?? effect.Start;
         var end = destination ?? effect.End;
-        var direction = end - effect.Start;
+        var direction = end - start;
         if (age < effect.TravelDuration)
         {
-            var position = Vector2.Lerp(effect.Start, end, age / effect.TravelDuration);
+            var position = Vector2.Lerp(start, end, age / effect.TravelDuration);
             ProjectileArt.Draw(batch, p, appearance.TowerId, position, direction,
                 effect.Radius, effect.Color, time, reducedEffects, appearance.Level, appearance.IsApex);
             return;

@@ -29,8 +29,8 @@ public static class PrismBeamArt
         var forward = delta / length;
         if (!reducedEffects)
         {
-            Sheath(width + 6 + stage * 1.2f, accent * (.06f * fade));
-            Sheath(width + 3 + stage * .8f, accent * (.18f * fade));
+            Sheath(width + 12 + stage * 1.2f, accent * (.06f * fade));
+            Sheath(width + 6 + stage * .8f, accent * (.14f * fade));
         }
         p.Line(batch, start, end, accent * fade, width);
         p.Line(batch, start, end, Color.Lerp(accent, ColorPalette.Paper, .24f + stage * .025f) * fade,
@@ -50,8 +50,8 @@ public static class PrismBeamArt
         }
         if (!reducedEffects)
         {
-            p.Glow(batch, start, emitter ? 12 + stage * 1.5f : 9, accent, fade * .65f);
-            p.Glow(batch, end, 9 + stage * 1.3f, hot, fade * .7f);
+            p.Glow(batch, start, emitter ? 15 + stage * 2 : 9, accent, fade * .54f);
+            p.Glow(batch, end, 9 + stage * 1.3f, accent, fade * .42f);
         }
 
         void Sheath(float thickness, Color color)

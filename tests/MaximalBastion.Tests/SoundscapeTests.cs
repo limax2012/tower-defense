@@ -18,6 +18,9 @@ internal static class SoundscapeTests
                 var key = new SoundKey(id, layer, LevelIndex: Math.Min(2, tier), Apex: tier == 3);
                 var sample = mixer.GetSample(key, variant);
                 CheckSample(sample, $"{id}/{layer}/{tier}/{variant}", false);
+                if (layer == WeaponSoundLayer.Impact && id is not ("signal_beacon" or "prism_beam") ||
+                    layer == WeaponSoundLayer.Shot && id == "prism_beam")
+                    CheckContactTiming(sample, $"{id}/{layer}/{tier}/{variant}", id == "needle_turret");
                 if (previous is not null)
                     Check.True(!previous.SequenceEqual(sample.Samples), "Weapon variants and capabilities retain distinct waveforms");
                 previous = sample.Samples;
@@ -27,7 +30,9 @@ internal static class SoundscapeTests
         for (var variant = 0; variant < ProceduralSoundBank.VariantCount; variant++)
         {
             var key = new SoundKey("arc_relay", WeaponSoundLayer.Chain, LevelIndex: Math.Min(2, tier), Apex: tier == 3);
-            CheckSample(mixer.GetSample(key, variant), $"arc_relay/Chain/{tier}/{variant}", false);
+            var sample = mixer.GetSample(key, variant);
+            CheckSample(sample, $"arc_relay/Chain/{tier}/{variant}", false);
+            CheckContactTiming(sample, $"arc_relay/Chain/{tier}/{variant}");
         }
         foreach (var cue in Enum.GetValues<SoundCue>())
         for (var variant = 0; variant < ProceduralSoundBank.VariantCount; variant++)
@@ -36,6 +41,25 @@ internal static class SoundscapeTests
             CheckSample(mixer.GetSample(new SoundKey(id, WeaponSoundLayer.Sustain)), id + " loop", true);
 
         AdmissionAndRelease();
+    }
+
+    private static void CheckContactTiming(SoundSample sample, string name, bool dart = false)
+    {
+        // The leading click registers contact, then the body overlaps the armor highlight.
+        // The dart has the shortest firing interval and a deliberately smaller response.
+        const int rate = ProceduralSoundBank.SampleRate;
+        double onset = 0, body = 0, tail = 0, total = 0;
+        for (var i = 0; i < sample.Samples.Length; i++)
+        {
+            var energy = (double)sample.Samples[i] * sample.Samples[i];
+            total += energy;
+            if (i < rate * .015) onset += energy;
+            else if (i < rate * .055) body += energy;
+            else if (i >= rate * .12) tail += energy;
+        }
+        Check.True(onset > total * .03, name + " has an immediate attack");
+        Check.True(body > total * (dart ? .18 : .35), name + " carries through the contact flash");
+        Check.True(tail < total * .08, name + " leaves room for following impacts");
     }
 
     private static void FinishedResourceNames()

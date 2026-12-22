@@ -47,8 +47,11 @@ public sealed partial class VisualVerificationGame
             for (var branch = 0; branch < (stage >= 3 ? 2 : 1); branch++)
                 AssertAuthoredSplashRecipients(content, id, stage, branch, assertions);
             AssertChainImpactEndpoints(content, assertions);
+            AssertImpactLightFalloff(assertions);
             AssertSplashRasterCoverage(content, assertions);
             AssertCarrierImpactVisibility(content, assertions, scenes);
+            foreach (var speed in new[] { 1, 2 })
+                scenes.Add(CaptureImpactCadence(content, damaging, font, speed, assertions));
 
             foreach (var radius in new[] { 6f, 12f })
             {
@@ -63,6 +66,273 @@ public sealed partial class VisualVerificationGame
             }
         }
         finally { _renderer.ReducedEffects = previousReduced; }
+    }
+
+    private void AssertImpactLightFalloff(ICollection<string> assertions)
+    {
+        const int size = 192;
+        var center = new Vector2(size / 2f);
+        var pixels = new Color[size * size];
+        using var target = new RenderTarget2D(GraphicsDevice, size, size, false,
+            SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+        foreach (var radius in new[] { 14.4f, 28f, 58.5f, 83.1f })
+        foreach (var age in new[] { .10f, .25f, .45f, .70f })
+        {
+            GraphicsDevice.SetRenderTarget(target);
+            GraphicsDevice.Clear(Color.Transparent);
+            _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
+            ImpactBurstArt.DrawBlastLight(_batch, _primitives, "frost_spire", center, Color.White, radius, 1 - age);
+            _batch.End();
+            GraphicsDevice.SetRenderTarget(null);
+            target.GetData(pixels);
+            var peak = pixels[size / 2 * size + size / 2].A;
+            var quarter = pixels[size / 2 * size + size / 2 + (int)(radius * .25f)].A;
+            var half = pixels[size / 2 * size + size / 2 + (int)(radius * .5f)].A;
+            var outside = 0;
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var point = new Vector2(i % size + .5f, i / size + .5f);
+                if (Vector2.DistanceSquared(point, center) >= radius * radius)
+                    outside = Math.Max(outside, Math.Max(pixels[i].A, pixels[i].R));
+            }
+            if (age <= .45f)
+                Require(peak >= 75 && quarter >= peak * .36f && half >= peak * .12f,
+                    $"Splash light at radius {radius} and age {age} remains visible beyond the core (peak {peak}, quarter {quarter}, halfway {half}).", assertions);
+            Require(peak is > 3 and < 180 && quarter <= peak * .68f && half <= peak * .30f && outside == 0,
+                $"Splash light at radius {radius} and age {age} thins rapidly within its area (peak {peak}, quarter {quarter}, halfway {half}, outside {outside}).", assertions);
+        }
+    }
+
+    private VisualVerificationScene CaptureImpactCadence(GameContent content, TowerDefinition[] weapons,
+        SpriteFont font, int speed, ICollection<string> assertions)
+    {
+        const float step = 1f / 60;
+        const int width = 172, height = 128, gap = 6, left = 164, top = 78, frames = 4;
+        var beacon = CreateImpactBurstFixture(content, "signal_beacon", 3, assertions, awaitContact: false).Session;
+        beacon.SetSpeed(speed);
+        var emittedAttack = false;
+        for (var tick = 0; tick < 30; tick++)
+        {
+            beacon.Update(step);
+            emittedAttack |= beacon.Projectiles.Projectiles.Count > 0 ||
+                             beacon.Effects.Effects.Any(effect => effect.Purpose == EffectPurpose.Combat);
+        }
+        Require(!emittedAttack, $"Signal Beacon at {speed}x stays support-only with a live enemy nearby.", assertions);
+
+        var previousRenderer = _renderer;
+        var contactRegion = new Rectangle(width / 2 - 20, height / 2 - 20, 40, 40);
+        using var cell = new RenderTarget2D(GraphicsDevice, width, height, false,
+            SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+        using var board = new RenderTarget2D(GraphicsDevice, left + frames * 2 * (width + gap), top + weapons.Length * (height + gap),
+            false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+        try
+        {
+            GraphicsDevice.SetRenderTarget(board);
+            GraphicsDevice.Clear(ColorPalette.Canvas);
+            _batch.Begin();
+            MechanicalReviewLabel(font, $"TIER 3 / {speed}X SPEED / CONSECUTIVE FRAMES AT 60 FPS", new Vector2(18, 12), .86f);
+            for (var column = 0; column < frames * 2; column++)
+                MechanicalReviewLabel(font, $"{(column < frames ? "FULL" : "REDUCED")} / +{column % frames}F",
+                    new Vector2(left + column * (width + gap), 50), .58f);
+            for (var row = 0; row < weapons.Length; row++)
+                MechanicalReviewLabel(font, weapons[row].DisplayName, new Vector2(18, top + row * (height + gap) + 54), .62f);
+            _batch.End();
+            GraphicsDevice.SetRenderTarget(null);
+
+            foreach (var reduced in new[] { false, true })
+            {
+                var needle = DirectLight("needle_turret", reduced);
+                var ember = DirectLight("ember_coil", reduced);
+                Require(ember >= needle * .55f && ember >= (reduced ? 4 : 18),
+                    $"Tier 1 Ember remains visible through Burn at {speed}x with {(reduced ? "reduced" : "full")} effects (Ember {ember:F1}, Needle {needle:F1}).", assertions);
+                CheckShardVolley(reduced);
+                CheckArcStrike(reduced);
+            }
+            for (var row = 0; row < weapons.Length; row++)
+            {
+                var id = weapons[row].Id;
+                var (session, hit, focus) = FirstHit(id, 3);
+                var renderers = new[] { new GameRenderer(), new GameRenderer { ReducedEffects = true } };
+                for (var frame = 0; frame < frames; frame++)
+                {
+                    if (frame > 0) session.Update(step);
+                    var checksum = SessionChecksum.Compute(session, frame);
+                    for (var mode = 0; mode < renderers.Length; mode++)
+                    {
+                        _renderer = renderers[mode];
+                        var baseline = frame < 2 ? RenderAttackOcclusionCell(cell, session, focus, false) : null;
+                        var impact = RenderAttackOcclusionCell(cell, session, focus, true);
+                        if (baseline is not null)
+                        {
+                            var changed = NativeAttackChanges(baseline, impact, width, contactRegion);
+                            Require(_renderer.LastEnemyContactCount == 1 && changed > 3,
+                                $"{id} at {speed}x has a visible hit on frame {frame} with {(mode == 0 ? "full" : "reduced")} effects.", assertions);
+                            var white = NewWhiteCoverage(baseline, impact, contactRegion);
+                            Require(white < (id == "watchtower" ? .05f : .02f),
+                                $"{id} at {speed}x limits near-white highlights on frame {frame} (mode {mode}, {white:P1} of the target).", assertions);
+                            if (mode == 0 && hit.Kind != EffectKind.Splash)
+                            {
+                                var reflected = Math.Min(LaneLight(baseline, impact, -15), LaneLight(baseline, impact, 15));
+                                Require(reflected >= 8,
+                                    $"{id} at {speed}x lights both sides of the hull on frame {frame} (lift {reflected:F1}).", assertions);
+                            }
+                            if (frame == 0)
+                            {
+                                // Sample both sides off the firing axis, clear of the Brute's armor and meters.
+                                var offset = hit.Kind == EffectKind.Splash ? Math.Max(24, (int)hit.Radius) : 30;
+                                var spill = Math.Min(LaneLight(baseline, impact, -offset), LaneLight(baseline, impact, offset));
+                                Require(spill < (mode == 0 && hit.Kind != EffectKind.Splash ? 12 : 4),
+                                    $"{id} at {speed}x avoids a broad wash around the hit (mode {mode}, lift {spill:F1}).", assertions);
+                                var edge = offset + 20;
+                                var outside = Math.Max(LaneLight(baseline, impact, -edge), LaneLight(baseline, impact, edge));
+                                Require(outside < 2, $"{id} at {speed}x leaves the lane clear at {edge} pixels (mode {mode}, lift {outside:F1}).", assertions);
+                                var lift = BodyLight(baseline, impact);
+                                Require(lift >= (mode == 0 ? 20 : 8) && lift < 100,
+                                    $"{id} at {speed}x brightens the target at contact (mode {mode}, lift {lift:F1}).", assertions);
+                            }
+                            if (id == "watchtower" && speed == 2 && frame == 1 && mode == 0)
+                            {
+                                var reflection = BodyLight(baseline, impact);
+                                Require(reflection >= 10,
+                                    $"Watchtower retains a readable reflection on the second 2x frame (lift {reflection:F1}).", assertions);
+                            }
+                            if (id == "breaker_cannon" && speed == 2 && frame == 1 && mode == 0)
+                            {
+                                var core = contactRegion;
+                                var inset = 20 - (int)(hit.Radius * .35f);
+                                core.Inflate(-inset, -inset);
+                                Require(changed - NativeAttackChanges(baseline, impact, width, core) > 3,
+                                    "Breaker pressure spreads beyond the puncture after the first 2x flash.", assertions);
+                            }
+                        }
+                        GraphicsDevice.SetRenderTarget(board);
+                        _batch.Begin();
+                        _batch.Draw(cell, new Vector2(left + (mode * frames + frame) * (width + gap), top + row * (height + gap)), Color.White);
+                        _batch.End();
+                        GraphicsDevice.SetRenderTarget(null);
+                    }
+                    Require(SessionChecksum.Compute(session, frame) == checksum,
+                        $"{id} at {speed}x preserves the combat checksum across both renders of frame {frame}.", assertions);
+                }
+            }
+            return SaveTierScene(board, $"attack-impact-cadence-{speed}x.png");
+        }
+        finally { _renderer = previousRenderer; }
+
+        (GameSession Session, EffectInstance Hit, Vector2 Focus) FirstHit(string id, int stage, bool chain = false)
+        {
+            var session = CreateImpactBurstFixture(content, id, stage, assertions, awaitContact: false).Session;
+            if (chain)
+            {
+                Require(session.SpawnSandboxTargets("t3_brute", 1, 20, "Standard", true),
+                    $"{id} has a second recipient within chaining range.", assertions);
+                session.Enemies[1].SetSandboxPathDistance(session.Enemies[0].DistanceAlongPath - 84, session.Map.Path);
+            }
+            session.SetSpeed(speed);
+            // Effects age in the same update that emits them. Sample the first frame a player can see.
+            EffectInstance? hit = null;
+            for (var tick = 0; tick < 120 && hit is null; tick++)
+            {
+                session.Update(step);
+                hit = session.Effects.Effects.FirstOrDefault(effect => effect.Appearance.TowerId == id &&
+                    effect.Purpose == EffectPurpose.Combat && effect.Kind is EffectKind.Impact or EffectKind.Splash or EffectKind.Beam);
+            }
+            Require(hit?.TargetEnemy is not null && MathF.Abs(hit.Duration - hit.Remaining - speed * step) < .0001f,
+                $"{id} at {speed}x reaches a live recipient on the first displayable contact frame.", assertions);
+            return (session, hit!, PresentationFrame.Create(session, 0).EffectTargetPosition(hit!));
+        }
+
+        void CheckArcStrike(bool reduced)
+        {
+            var (session, _, _) = FirstHit("arc_relay", 1, chain: true);
+            for (var tick = speed; tick < 8; tick += speed) session.Update(step);
+            var beams = session.Effects.Effects.Where(e => e.Kind == EffectKind.Beam).ToArray();
+            Require(beams.Length == 2 && beams[1].SourceEnemy == beams[0].TargetEnemy,
+                $"Arc Relay at {speed}x retains the strike and its chain through tick eight.", assertions);
+            _renderer = new GameRenderer { ReducedEffects = reduced };
+            var frame = PresentationFrame.Create(session, 0);
+            foreach (var beam in beams)
+            {
+                // Measure the channel halfway between recipients, clear of both contact flashes.
+                var middle = Vector2.Lerp(frame.EffectSourcePosition(beam), frame.EffectTargetPosition(beam), .5f);
+                var baseline = RenderAttackOcclusionCell(cell, session, middle, false);
+                var lift = BodyLight(baseline, RenderAttackOcclusionCell(cell, session, middle, true));
+                Require(lift >= 8,
+                    $"Arc Relay at {speed}x keeps its {(beam.SourceEnemy is null ? "strike" : "chain")} bright at 133 ms with {(reduced ? "reduced" : "full")} effects (lift {lift:F1}).", assertions);
+            }
+        }
+
+        void CheckShardVolley(bool reduced)
+        {
+            var (session, hit, focus) = FirstHit("shard_fan", 4);
+            var pellets = session.Effects.Effects.Where(e => e.Kind == EffectKind.Impact &&
+                e.Appearance.TowerId == "shard_fan" && e.TargetEnemy == hit.TargetEnemy &&
+                e.Remaining == hit.Remaining).ToArray();
+            Require(pellets.Length > 1, "A single enemy receives several Shard Fan pellets together.", assertions);
+            _renderer = new GameRenderer { ReducedEffects = reduced };
+            var baseline = RenderAttackOcclusionCell(cell, session, focus, false);
+            var volley = RenderAttackOcclusionCell(cell, session, focus, true);
+            Require(_renderer.LastEnemyContactCount == 1, "The volley makes one contact on the hull.", assertions);
+            // Isolate one pellet without changing the damage or hit reaction on the enemy.
+            foreach (var pellet in pellets.Skip(1)) pellet.Remaining = 0;
+            var single = RenderAttackOcclusionCell(cell, session, focus, true);
+            var singleLift = BodyLight(baseline, single);
+            var volleyLift = BodyLight(baseline, volley);
+            Require(singleLift > 1 && volleyLift > singleLift * 1.2f,
+                $"Shard Fan at {speed}x concentrates heat on one target with {(reduced ? "reduced" : "full")} effects (one pellet {singleLift:F1}, volley {volleyLift:F1}).", assertions);
+        }
+
+        float DirectLight(string id, bool reduced)
+        {
+            var (session, _, focus) = FirstHit(id, 1);
+            _renderer = new GameRenderer { ReducedEffects = reduced };
+            var baseline = RenderAttackOcclusionCell(cell, session, focus, false);
+            if (id == "ember_coil")
+                Require(session.Enemies[0].StatusEffects.IsBurning && _renderer.LastEnemyAuraRegionCount == 1,
+                    $"Tier 1 Ember's baseline includes its Burn cloud at {speed}x.", assertions);
+            return BodyLight(baseline, RenderAttackOcclusionCell(cell, session, focus, true));
+        }
+
+        static float NewWhiteCoverage(Color[] before, Color[] after, Rectangle region)
+        {
+            static bool IsWhite(Color pixel) => pixel.R >= 210 && pixel.G >= 210 && pixel.B >= 210;
+            var count = 0;
+            for (var y = region.Top; y < region.Bottom; y++)
+            for (var x = region.Left; x < region.Right; x++)
+            {
+                var index = y * width + x;
+                if (IsWhite(after[index]) && !IsWhite(before[index])) count++;
+            }
+            return count / (float)(region.Width * region.Height);
+        }
+
+        static float BodyLight(Color[] before, Color[] after)
+        {
+            var total = 0f;
+            for (var y = -10; y < 10; y++)
+            for (var x = -10; x < 10; x++)
+            {
+                var index = (height / 2 + y) * width + width / 2 + x;
+                var a = before[index];
+                var b = after[index];
+                total += MathF.Max(0, .2126f * (b.R - a.R) + .7152f * (b.G - a.G) + .0722f * (b.B - a.B));
+            }
+            return total / 400;
+        }
+
+        static float LaneLight(Color[] before, Color[] after, int offset)
+        {
+            var total = 0;
+            for (var y = 6; y < 12; y++)
+            for (var x = -3; x < 3; x++)
+            {
+                var index = (height / 2 + y) * width + width / 2 + offset + x;
+                var a = before[index];
+                var b = after[index];
+                total += Math.Max(b.R - a.R, Math.Max(b.G - a.G, b.B - a.B));
+            }
+            return total / 36f;
+        }
     }
 
     private static void AssertLiveImpact(BurstFixture fixture, ICollection<string> assertions)
@@ -147,9 +417,9 @@ public sealed partial class VisualVerificationGame
                 !actual.Contains(session.Enemies[^1].Id),
             $"{id} stage {stage} branch {branch}: actual damage reaches only eligible nearby recipients within the authored cap.", assertions);
         var splash = session.Effects.Effects.Single(effect => effect.Kind == EffectKind.Splash);
-        var expectedTarget = eligible.FirstOrDefault(enemy => !enemy.IsDead && !enemy.HasEscaped);
+        var expectedTarget = eligible.FirstOrDefault();
         Require(splash.TargetEnemy == expectedTarget && session.Effects.Effects.Count == 1,
-            $"{id} stage {stage} branch {branch}: the single splash owns only the nearest surviving damaged recipient, respecting range and target caps.", assertions);
+            $"{id} stage {stage} branch {branch}: the splash follows the nearest damaged recipient within the cap.", assertions);
         Require(MathF.Abs(splash.Radius - projectile.SplashRadius) < .001f &&
                 splash.Start == projectile.Position &&
                 MathF.Abs(projectile.SplashRadius - tower.Level.SplashRadius) < .001f &&
@@ -252,7 +522,7 @@ public sealed partial class VisualVerificationGame
                     var radius = TowerAttackArt.ContactRadius(hit.Radius, hit.Appearance.Level, hit.Appearance.IsApex);
                     var outerPixels = VisibleBeyondContact(without, with, radius);
                     Require(outerPixels >= 3,
-                        $"{id}: direct hits send visible fragments beyond the compact contact at native size ({outerPixels} pixels).", assertions);
+                        $"{id}: direct hits remain visible around the compact contact at native size ({outerPixels} pixels).", assertions);
                 }
                 Require(checksum == SessionChecksum.Compute(session, 0),
                     $"{id} / {role}: contact visibility sampling preserves synchronized state.", assertions);
@@ -350,43 +620,66 @@ public sealed partial class VisualVerificationGame
             foreach (var reduced in new[] { false, true })
             {
                 var checksum = SessionChecksum.Compute(session, 0);
-                var coverage = Measure(radius);
-                var compact = Measure(radius * .65f);
                 var mode = reduced ? "Reduced" : "Full";
+                var onset = Measure(radius, .90f);
+                var crest = Measure(radius, .78f);
+                var coverage = Measure(radius);
+                var trailing = Measure(radius, .28f);
+                var compact = Measure(radius * .65f);
+                Require(onset.Exterior == 0 && trailing.Exterior == 0 && coverage.Spread > onset.Spread,
+                    $"{id} stage {stage} ({mode}): the burst travels outward within the splash (spread {onset.Spread:F1} to {coverage.Spread:F1}, exterior {onset.Exterior}/{trailing.Exterior}).", assertions);
                 Require(coverage.Exterior == 0 && coverage.Reach >= radius * .55f && coverage.Directions >= 3,
-                    $"{id} stage {stage} ({mode}): splash spray spreads broadly around the impact and stays near the damage area.", assertions);
+                    $"{id} stage {stage} ({mode}): the splash spreads around the impact and stays near the damage area.", assertions);
+                Require(crest.Exterior == 0 && crest.OuterMean < 50 && crest.OuterBrightFraction < .08f,
+                    $"{id} stage {stage} ({mode}): the initial flash stays translucent around its center (outer mean {crest.OuterMean:F1}, bright {crest.OuterBrightFraction:P1}, exterior {crest.Exterior}).", assertions);
+                if (id == "frost_spire")
+                    Require(crest.OuterBrightFraction == 0 && coverage.OuterBrightFraction == 0 && coverage.OuterMean > 4,
+                        $"{id} stage {stage} ({mode}): mist spreads without bright outer fragments.", assertions);
+                if (id == "breaker_cannon")
+                    Require(coverage.BrightReach > .80f * radius && coverage.FrontSectors >= 9,
+                        $"{id} stage {stage} ({mode}): the pressure front spans the outer splash ({coverage.BrightReach:F1} of {radius:F1}, {coverage.FrontSectors}/12 sectors).", assertions);
                 Require(coverage.OuterMean < 50 && coverage.OuterBrightFraction < .08f,
                     $"{id} stage {stage} ({mode}): the outer plume remains low-intensity and sparse instead of covering the area with a bright plate.", assertions);
                 Require(coverage.Spread > compact.Spread * 1.15f,
-                    $"{id} stage {stage} ({mode}): increasing splash radius increases visible spray spread without relying on an outlined perimeter.", assertions);
+                    $"{id} stage {stage} ({mode}): increasing the splash radius increases the visible spread.", assertions);
                 Require(checksum == SessionChecksum.Compute(session, 0),
                     $"{id} stage {stage}: measuring splash coverage preserves synchronized state.", assertions);
 
-                (float Reach, float Spread, int Directions, int Exterior, float OuterMean, float OuterBrightFraction)
-                    Measure(float drawRadius)
+                (float Reach, float Spread, int Directions, int Exterior, float OuterMean, float OuterBrightFraction, float BrightReach, int FrontSectors)
+                    Measure(float drawRadius, float progress = .5f)
                 {
                     GraphicsDevice.SetRenderTarget(target);
                     GraphicsDevice.Clear(Color.Black);
                     _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
                     TowerAttackArt.DrawSplash(_batch, _primitives, id, center, tower.Definition.Visual.PrimaryColor,
-                        drawRadius, .5f, reduced, tower.LevelIndex + 1, tower.IsApex);
+                        drawRadius, progress, reduced, tower.LevelIndex + 1, tower.IsApex);
                     _batch.End();
                     GraphicsDevice.SetRenderTarget(null);
                     target.GetData(pixels);
                     var directions = new bool[4];
+                    var front = new bool[12];
                     var exterior = 0;
-                    var visible = 0;
+                    var totalBrightness = 0;
                     var outerSamples = 0;
                     var brightOuterSamples = 0;
                     var outerEnergy = 0f;
                     var squaredSpread = 0f;
                     var reach = 0f;
+                    var brightReach = 0f;
+                    var frost = id == "frost_spire" && progress == .5f && drawRadius == radius;
+                    var bands = new (int Energy, int Count)[3];
                     for (var index = 0; index < pixels.Length; index++)
                     {
                         var pixel = pixels[index];
                         var brightness = Math.Max(pixel.R, Math.Max(pixel.G, pixel.B));
                         var offset = new Vector2(index % size + .5f, index / size + .5f) - center;
                         var distance = offset.Length();
+                        if (frost && distance < .9f * drawRadius)
+                        {
+                            ref var band = ref bands[(int)(distance / (.30f * drawRadius))];
+                            band.Energy += brightness;
+                            band.Count++;
+                        }
                         if (distance >= drawRadius * .3f && distance <= drawRadius)
                         {
                             outerSamples++;
@@ -394,17 +687,30 @@ public sealed partial class VisualVerificationGame
                             if (brightness >= 180) brightOuterSamples++;
                         }
                         if (brightness < 4) continue;
-                        visible++;
-                        squaredSpread += distance * distance;
+                        // Weight moving effects more heavily than faint reflected light.
+                        totalBrightness += brightness;
+                        squaredSpread += brightness * distance * distance;
                         reach = MathF.Max(reach, distance);
+                        if (brightness >= 128) brightReach = MathF.Max(brightReach, distance);
+                        if (id == "breaker_cannon" && brightness >= 96 && distance >= drawRadius * .75f)
+                        {
+                            var angle = MathF.Atan2(offset.Y, offset.X) + MathHelper.Pi;
+                            front[(int)(angle * front.Length / MathHelper.TwoPi) % front.Length] = true;
+                        }
                         if (distance > drawRadius + 2) exterior++;
                         if (distance < drawRadius * .45f) continue;
                         var quadrant = (offset.X >= 0 ? 1 : 0) + (offset.Y >= 0 ? 2 : 0);
                         directions[quadrant] = true;
                     }
-                    return (reach, MathF.Sqrt(squaredSpread / Math.Max(1, visible)), directions.Count(value => value),
+                    if (frost)
+                    {
+                        var light = bands.Select(band => band.Energy / (float)band.Count).ToArray();
+                        Require(light[0] > light[1] * 1.4f && light[1] > light[2] * 1.4f && light[2] > 1,
+                            $"Frost stage {stage} ({mode}): mist thins with distance from the hit ({light[0]:F1}, {light[1]:F1}, {light[2]:F1}).", assertions);
+                    }
+                    return (reach, MathF.Sqrt(squaredSpread / Math.Max(1, totalBrightness)), directions.Count(value => value),
                         exterior, outerEnergy / Math.Max(1, outerSamples),
-                        brightOuterSamples / (float)Math.Max(1, outerSamples));
+                        brightOuterSamples / (float)Math.Max(1, outerSamples), brightReach, front.Count(value => value));
                 }
             }
         }

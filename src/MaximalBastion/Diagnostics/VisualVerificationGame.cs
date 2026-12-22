@@ -2941,9 +2941,12 @@ public sealed partial class VisualVerificationGame : Game
             "The visible Prism ray begins at the scaled barrel tip without changing its stored shot.", assertions);
         scenes.Add(Capture("31a-prism-retargeting.png", beamUi, GameState.Playing, session));
         beam.Remaining = 0;
-        var nextAngle = MathF.Atan2(target.Position.Y - emitter.Position.Y, target.Position.X - emitter.Position.X);
-        Require(MathF.Abs(MathHelper.WrapAngle(GameRenderer.TowerAim(session, emitter, presentation) - nextAngle)) < .0001f,
-            "Prism aiming resumes when the visible beam expires.", assertions);
+        var nextFrame = PresentationFrame.Create(session, .01f);
+        var nextDirection = nextFrame.EnemyPosition(target) - emitter.Position;
+        var nextAngle = MathF.Atan2(nextDirection.Y, nextDirection.X);
+        Require(GameRenderer.ActivePrismBeam(session, emitter.Id, nextFrame) is null &&
+                MathF.Abs(MathHelper.WrapAngle(GameRenderer.TowerAim(session, emitter, nextFrame) - nextAngle)) < .0001f,
+            "Prism resumes tracking the displayed target center when the beam expires.", assertions);
         scenes.Add(Capture("31b-prism-retargeted-after-beam.png", beamUi, GameState.Playing, session));
         beam.Remaining = .07f;
         target.ApplyHealthDamage(target.MaxHealth);

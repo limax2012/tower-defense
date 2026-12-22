@@ -27,17 +27,19 @@ Effects complement that close, restrained language through short resonant bodies
 
 The base voice remains recognizable through tier and Apex changes. Added layers increase energy density and complexity within the same family; tiers do not apply an extra runtime volume multiplier. Small local variations avoid identical repeated transients without changing synchronized gameplay.
 
+Each contact has a short leading edge and a material response that carries through the armor flash. Most hits concentrate their body between 15 and 55 ms. Needle leaves a smaller trace so repeated darts stay separate. The same recordings play at both game speeds. A higher simulation speed changes the spacing between requests while voice admission and playback use real time.
+
 | Family | Visible mechanism and role | Live sound layers |
 | --- | --- | --- |
-| Needle | Exposed precision rails and a tiny, fast turquoise dart; frequent focused fire. | A simple 26 ms rising 1080–1420 Hz core with a microscopic ion-filament edge. Its separate contact uses a shorter, quieter fragment. Cadence supplies most of the texture. |
-| Watchtower | Long precision barrel and optic; narrow white lance with an extended wake. | Concentrated rail force with a fine midrange ion seam and short tensile detail. A separate confined puncture closes inward at contact. |
-| Shard Fan | Orange aperture and focusing petals launch a spreading group of plasma beads. | One rounded granular plasma body divides into petal-like details. Contact uses a shorter fragment of the same plasma material, preserving the family while changing the action. |
-| Frost Spire | Central blue crystal and coolant banks project a crystalline slowing charge. | The simple 55 ms sine body carries rapidly damped ice modes and fine glass-pin texture. Contact selects a different small crystalline fragment. |
-| Ember Coil | Energized red coil projects a hot core with trailing licks and embers. | A contained ignition body, warm irregular thermal motion, and a tiny bright catch. A separate local heat contact establishes burning; damage ticks remain silent. |
-| Breaker Cannon | Braced breech and dense gold discharge deliver direct armor-breaking force. | A dense flux-like launch with a short seating contact; actual impact carries the harder composite fracture and small secondary fragment. |
-| Siege Mortar | Recessed bore ejects a slow luminous charge that bursts over an area. | Hollow charge ejection at launch; delayed pressure diffusion and unequal energy pockets on arrival. One detonation represents the complete area hit. |
-| Arc Relay | Triangular electrodes and branching blue-white filaments deliver chained current. | A crisp dielectric snap, compact direct contact, and an aggregate chain with irregular smaller attachments. The gaps make branching recognizable. |
-| Prism Beam | Concentric violet optical emitter directs a straight focused luminous core. | One short, clearly bending zap per attack, a finite D5/A5 harmonic afterglow, and a tiny aperture contact. The whole gesture ends; no continuous carrier is requested. |
+| Needle | Exposed precision rails and a fast turquoise dart. | A 26 ms rising 1080–1420 Hz chirp leads into a separate ceramic pin tick with a muted return. |
+| Watchtower | A long rail projects a narrow white lance. | A fine ion seam cuts through the launch. A deeper ceramic puncture and short tensile catch mark contact. |
+| Shard Fan | Focusing petals launch hot orange shards that cut across armor. | A granular burst opens into a fan. Each audible hit pairs a brief ceramic tap with a thin, pitched slice. |
+| Frost Spire | Coolant banks project a charged ice core that releases a slowing mist. | A 55 ms sine tone carries a glassy edge. The ice taps the hull and a soft puff of air spreads behind it. |
+| Ember Coil | A red coil projects a hot core with trailing embers. | A warm ignition gives way to a short pressure pulse and dry, cooling cinders. Burn ticks remain silent. |
+| Breaker Cannon | A braced breech delivers a dense gold wedge. | A short seating click marks launch. A plate shears on contact. Tier 3 and Apex follow the strike with a low pressure pulse that accompanies the shockwave. |
+| Siege Mortar | A recessed bore ejects a slow luminous charge. | Hollow ejection precedes a delayed pressure pulse. Staggered casing knocks follow the segmented wave. One detonation covers the entire area. |
+| Arc Relay | Triangular electrodes feed thin blue filaments. | A fine spark overlaps a muted relay click. A chain adds a second crackle about 53 ms into the same contact sample. |
+| Prism Beam | A violet optical core splits into paired reflections at contact. | One bending zap includes two short, tuned reflections near D5 and A5 and a fading harmonic glow. |
 | Signal Beacon | Green antenna and receiver packets support nearby towers. | A quiet open-fifth transmission pulse with a soft receiving-field packet. Supported attacks request it at most once per 1.15 seconds across the family. |
 
 `TowerFired` describes one attack, including a complete multi-projectile burst. `WeaponImpacted` follows actual projectile contact or detonation and does not multiply with the number of area-damage recipients. Shard projectiles can make separate contacts, subject to the family cooldown. Arc reports its secondary contacts together. Damage-over-time does not produce another launch or ordinary impact.
@@ -56,7 +58,7 @@ Enemy bodies are gray armored machines with bright reactor cores. Their reaction
 | `Sell` | Successful tower or Forge removal and refund. | A short undocking contact supports the falling triangle removal signal. |
 | `Protocol` | Tower enters its temporary powered state through manual, armed automatic, Apex automatic, or Sandbox activation. | A 200 ms glowing harmonic hum with a 390/585 Hz source body and family-specific playback pitch. Manual/Sandbox actions receive notification priority; autonomous activations use quieter, less frequent combat feedback. |
 | `KillSmall` | Destruction of a light enemy. | A tiny circuit cutoff and compact casing response form one complete failure. |
-| `KillArmored` | Destruction of an armored or elite enemy. | Dense panel fracture, a small powered interior, and an understated secondary fragment. |
+| `KillArmored` | Destruction of an armored or elite enemy. | A panel fractures and a second muted fold settles inside the casing. |
 | `KillLarge` | Regenerator or boss destruction. | Contained core and casing collapse with bounded low-mid scale; a boss receives critical priority. |
 | `ShieldHit` | A direct hit removes shield strength without breaking it. | A taut energy membrane absorbs contact and returns to shape, quieter than the weapon. |
 | `ShieldBreak` | Shield strength actually reaches zero, including through burning damage. | Membrane tension splits into a short field dissolution. |
@@ -64,7 +66,7 @@ Enemy bodies are gray armored machines with bright reactor cores. Their reaction
 | `WaveStart` | A wave starts. | A controlled lane-opening texture supports the upward triangle readiness signal. |
 | `WaveClear` | A non-final wave completes. | A small field settles beneath the 520/780 Hz completion chord. |
 | `PlateDeploy` | A Pulse Plate is successfully placed and armed. | A flat disc locks into place and gives its brief armed indication. |
-| `PlateTrigger` | The armed plate actually discharges. | One compact radial pressure release represents the complete area effect. |
+| `PlateTrigger` | The armed plate actually discharges. | A flat mechanical knock carries a short outward pressure release across the area. |
 | `ForgePlace` | A Plate Forge is successfully installed. | A powered socket and fluid actuator establish the charge assembly, followed by short readiness energy. |
 | `ForgeUpgrade` | A Forge capacity upgrade succeeds. | One brief irregular reconfiguration leads into discrete harmonic ready notes. |
 | `ChargeReady` | A Forge actually produces a charge. | A small capture/settle contact supports the fixed 880/1175 Hz completion pair; full storage creates no repeated completion cue. |
@@ -93,7 +95,7 @@ Hover, clicking the already-selected option, and continuous slider dragging are 
 
 Weapon filenames use `{family}-{shot|impact|chain}-{stage}-{variant}.wav`; event filenames use `cue-{lowercase-cue}-{variant}.wav`. Protocol bypasses the finished bank and keeps its exact 200 ms procedural PCM, envelope, and family pitch mapping. Its request gain and priority depend on the activation origin. UiError also stays procedural and has no live caller. Unused bank entries remain available through their authoring cores when explicitly requested; gameplay does not request them.
 
-Finished recipes combine three kinds of source: controlled electronic gestures from `CreateWeaponCore` and `CreateCueCore`, Csound material, and selected recordings authored with ElevenLabs. Each recipe selects an explicit source fragment, shapes its frequency range and envelope, controls its level and position within the cue, and masters the resulting short event. Material bodies have different prominence and envelopes by purpose. Needle and interface gestures retain a strong simple core; shields, destruction, and pressure releases give their material more of the body. Shard launch and impact use different selections from the same plasma source.
+Finished recipes combine controlled electronic gestures from `CreateWeaponCore` and `CreateCueCore`, Csound material, and selected recordings authored with ElevenLabs. Each layer selects a source fragment and shapes its frequency range, envelope, level, and position. The optional `playback_rate` changes pitch and duration together after source filtering. A value of 0.5 lowers the fragment by an octave and doubles its duration. Offsets and envelopes still use output milliseconds. The final sound is mastered as one event, so extra fragments and reflections consume no additional runtime voices.
 
 The selected recordings live in `scripts/audio/source-materials`; [`scripts/audio/soundscape.json`](../scripts/audio/soundscape.json) records the authoritative finishing recipes, source hashes, and generation metadata. Generated material was authored under an ElevenLabs Starter account; provenance records the account tier at generation alongside the model, prompt, settings, and download hash. Rebuilding uses those exact recordings, not a fresh model response. Generation credentials remain in ignored local configuration and are not playback or rebuild inputs.
 

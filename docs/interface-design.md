@@ -41,7 +41,7 @@ Tower Intel shows the complete upgrade path below the tower name. The Sandbox En
 | Co-op | Host or Join; address and code when needed | Copyable host code, connection status, reconnect controls |
 | Loading | Loading state and activity indicator | No implementation diagnostics |
 
-Home actions share a 12-unit gap and are centered inside the connecting wire enclosure, including their drop shadows. What's New is centered in the service strip below it. The single-note graphics release presents three defense models next to its description.
+Home actions share a 12-unit gap and are centered inside the connecting wire enclosure, including their drop shadows. What's New is centered in the service strip below it. Its screen pairs each of the three most recent changelog entries with a tower, version number, and release date or an Unreleased label.
 
 Solo and co-op pause menus use the same 12-unit vertical spacing. Resume is taller than the remaining actions, with a gold accent distinct from Restart's coral. The solo menu keeps every action at a shared width; the compact co-op menu follows the same structure within the sidebar.
 

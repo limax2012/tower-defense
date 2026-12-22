@@ -520,10 +520,18 @@ internal static class Program
         Check.True(content.ReleaseNotes.Latest is not null, "release notes contain a current entry");
         Check.Equal(BuildInfo.Version, content.ReleaseNotes.Latest!.Version,
             "release notes match the compiled build version");
-        Check.True(content.ReleaseNotes.Latest.Changes.SequenceEqual([
-                "Overhauled graphics."
-            ], StringComparer.Ordinal),
-            "release notes preserve the approved player-facing changelog");
+        var notes = content.ReleaseNotes.Releases;
+        Check.True(notes.Select(entry => entry.Version).SequenceEqual(["0.3.0", "0.2.0", "0.1.0"]) &&
+            notes[0].Date is null && notes[1].Date == new DateOnly(2026, 9, 26) &&
+            notes[2].Date == new DateOnly(2026, 8, 31) && notes.All(entry => entry.Changes.Count == 1),
+            "the changelog shows one upcoming summary followed by the two dated releases");
+        DataValidator.ValidateReleaseNotes(new ReleaseNotesCatalog { Releases = [notes[1], notes[2]] });
+        Check.Throws<InvalidDataException>(() => DataValidator.ValidateReleaseNotes(
+            new ReleaseNotesCatalog { Releases = [notes[1], notes[0]] }),
+            "unreleased notes cannot appear behind a published version");
+        Check.Throws<InvalidDataException>(() => DataValidator.ValidateReleaseNotes(
+            new ReleaseNotesCatalog { Releases = [notes[0], notes[2]] }),
+            "an upcoming entry cannot replace the compiled build's release notes");
 
         var ui = new UIManager(null!);
         ui.ConfigureReleaseNotes(content.ReleaseNotes);

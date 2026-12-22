@@ -248,15 +248,22 @@ public sealed partial class PrimitiveRenderer : IDisposable
     private readonly Dictionary<string, Texture2D> _authoredShapes = new(StringComparer.Ordinal);
 #endif
     internal const int AuthoredShapeRadius = 64;
-    internal const int EnergyEnvelopeStyles = 8;
+    internal const int ColdMist = 8;
+    internal const int EnergyEnvelopeStyles = 9;
     internal const int EnergyEnvelopeRasterRadius = 64;
     internal const int EnergyEnvelopeRasterSize = EnergyEnvelopeRasterRadius * 2 + 2;
 
-    // One radial texture serves every light size; animated lights do not allocate textures.
-    public void Glow(SpriteBatch batch, Vector2 center, float radius, Color color, float strength = 0.3f)
+    // One quadratic gradient serves both round lights and directional reflections.
+    public void Glow(SpriteBatch batch, Vector2 center, float radius, Color color, float strength = 0.3f) =>
+        Glow(batch, center, new Vector2(radius), color, strength, 0);
+
+    internal void Glow(SpriteBatch batch, Vector2 center, Vector2 radii, Color color, float strength, float angle)
     {
+        if (strength <= 0 || radii.X <= 0 || radii.Y <= 0) return;
 #if BLAZORGL
-        _atlas.Draw(batch, _atlas.Glow, center, radius, color * strength);
+        var mask = _atlas.Glow;
+        batch.Draw(_atlas.Texture, center, mask.Source, color * strength, angle,
+            new Vector2(mask.Source.Width / 2f, mask.Source.Height / 2f), radii / mask.Radius, SpriteEffects.None, 0);
 #else
         if (_glow is null)
         {
@@ -272,7 +279,7 @@ public sealed partial class PrimitiveRenderer : IDisposable
             }
             _glow.SetData(pixels);
         }
-        batch.Draw(_glow, center, null, color * strength, 0, new Vector2(32), radius / 32, SpriteEffects.None, 0);
+        batch.Draw(_glow, center, null, color * strength, angle, new Vector2(32), radii / 32, SpriteEffects.None, 0);
 #endif
     }
 
@@ -310,6 +317,13 @@ public sealed partial class PrimitiveRenderer : IDisposable
         var coarse = DensityNoise(offset.X * 4.1f + 19 + seed, offset.Y * 4.1f + 23 - seed);
         var medium = DensityNoise(offset.X * 13 + 41 - seed, offset.Y * 13 + 17 + seed);
         var fine = DensityNoise(offset.X * 31 + 13 + seed, offset.Y * 31 + 29 + seed);
+        if (style == ColdMist)
+        {
+            // Wisps vary along the front while their opacity falls from the center.
+            var wisp = MathF.Sin(radius * 29 + coarse * 8 + medium * 1.4f);
+            var taper = (1 - radius) * (1 - .35f * radius);
+            return Color.White * (taper * (.65f + .16f * wisp + .12f * medium + .07f * fine));
+        }
         if (style >= 6)
         {
             var solidRadius = radius + (coarse - .5f) * .22f;
@@ -420,6 +434,7 @@ public sealed partial class PrimitiveRenderer : IDisposable
         _rasterQuality = Math.Clamp(rasterQuality, 1, GameConstants.MaximumRenderScale);
         _mapSelectionCheck = CreateMapSelectionCheck(graphicsDevice, _rasterQuality);
         _supportMasks = CreateSupportMasks(graphicsDevice);
+        _breakerShapes = CreateBreakerShapes(graphicsDevice);
         _bossExhaustAtlas = CreateBossExhaustAtlas(graphicsDevice);
         Pixel = new Texture2D(graphicsDevice, 1, 1);
         Pixel.SetData(new[] { Color.White });
@@ -898,6 +913,7 @@ public sealed partial class PrimitiveRenderer : IDisposable
         _armorShapes.Dispose();
         _mapSelectionCheck.Dispose();
         _supportMasks.Dispose();
+        _breakerShapes.Dispose();
         _bossExhaustAtlas.Dispose();
 #if !BLAZORGL
         _glow?.Dispose();

@@ -221,7 +221,7 @@ def prepare_layer(layer: dict, sources: dict, frames: int, recipe_directory: Pat
     selected_input_frames = original_length
     protected = layer.get("protected_anchor", False)
     if protected:
-        forbidden = {"segment", "highpass_hz", "lowpass_hz", "lowpass_order", "eq", "filter_preroll_ms", "envelope", "body_scale", "rms_db", "loop_crossfade_ms"}
+        forbidden = {"segment", "highpass_hz", "lowpass_hz", "lowpass_order", "eq", "filter_preroll_ms", "envelope", "playback_rate", "body_scale", "rms_db", "loop_crossfade_ms"}
         if forbidden.intersection(layer) or layer.get("gain_db", 0) != 0 or layer.get("offset_ms", 0) != 0:
             raise ValueError("Protected anchors cannot be trimmed, filtered, stretched, enveloped, normalized, delayed or amplified.")
         if len(signal) > frames:
@@ -269,6 +269,15 @@ def prepare_layer(layer: dict, sources: dict, frames: int, recipe_directory: Pat
                 raise ValueError("Filtering changed the selected material's sample count.")
         else:
             signal = signal[selected_start:selected_end]
+        # Tune a material resonance before fitting it to the cue's real-time envelope.
+        # Cuts and EQ use source time and frequency, while the offset stays in output time.
+        rate = float(layer.get("playback_rate", 1))
+        if not .25 <= rate <= 2:
+            raise ValueError("Material playback rate must be between 0.25 and 2.")
+        if rate != 1:
+            signal = filter_audio(signal, f"asetrate={round(RATE * rate)},aresample={RATE}")
+            if len(signal) < 4:
+                raise ValueError("Resampled material is too short.")
         if "body_scale" in layer:
             signal = stretch_body(signal, float(layer["body_scale"]), float(layer.get("preserve_transient_ms", 15)), float(layer.get("stretch_blend_ms", 4)))
         offset = round(RATE * float(layer.get("offset_ms", 0)) / 1000)
