@@ -12,4 +12,7 @@ src/MaximalBastion.Web/wwwroot/Content/
 .build/
 .artifacts/
 .verification/
+__pycache__/
+/output/impact-review-*/
+/output/sound-review/
 src/MaximalBastion.Mobile/assets/runtime/
