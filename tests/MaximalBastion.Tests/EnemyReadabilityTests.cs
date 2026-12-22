@@ -3,7 +3,6 @@ using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Effects;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Rendering;
 using MaximalBastion.Simulation;
 using MaximalBastion.UI;
@@ -376,7 +375,7 @@ internal static class EnemyReadabilityTests
         var input = default(InputSnapshot) with
         {
             MousePosition = PresentationFrame.Create(session, 0).EnemyPosition(first), LeftPressed = true,
-            IsMouseOverLogicalCanvas = true, TextEntered = ""
+            IsMouseOverLogicalCanvas = true
         };
         var checksum = SessionChecksum.Compute(session, 0);
         foreach (var index in new[] { 0, 1, 2, 0, 1 })
@@ -676,7 +675,7 @@ internal static class EnemyReadabilityTests
             var input = default(InputSnapshot) with
             {
                 MousePosition = position, LeftPressed = click, RightPressed = right,
-                EscapePressed = escape, IsMouseOverLogicalCanvas = true, TextEntered = ""
+                EscapePressed = escape, IsMouseOverLogicalCanvas = true
             };
             var action = ui.HandleGameplayInput(input, session);
             if (action == UiAction.None) session.HandleWorldInput(input);

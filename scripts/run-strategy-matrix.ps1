@@ -48,7 +48,7 @@ if($catalogData.SchemaVersion -ne 1 -or @($catalogData.Cases).Count -eq 0){throw
 $keys=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $inputPaths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);[void]$inputPaths.Add($catalogPath)
 foreach($case in $catalogData.Cases){
-    if(!$keys.Add($case.Id) -or $case.CoOp -or $case.Map -notin @('relay_divide','crosswind_basin','prism_circuit','foundry_loop') -or $case.Difficulty -notin @('easy','normal','hard','bastion') -or $case.Challenge -notin @('standard','close_quarters','core_six','no_reserves')){throw "Invalid or duplicate solo competitive case: $($case.Id)"}
+    if(!$keys.Add($case.Id) -or $case.Map -notin @('relay_divide','crosswind_basin','prism_circuit','foundry_loop') -or $case.Difficulty -notin @('easy','normal','hard','bastion') -or $case.Challenge -notin @('standard','close_quarters','core_six','no_reserves')){throw "Invalid or duplicate solo competitive case: $($case.Id)"}
     $caseRoot=Child-Path $catalogRoot $case.Directory
     foreach($name in @($case.Baseline)+@($case.Steps|ForEach-Object {foreach($field in @('Plan','Segments','Blueprint')){$v=Field $_ $field;if($v){$v}}})){
         $path=Child-Path $caseRoot $name;if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw "Missing recipe input: $path"};[void]$inputPaths.Add($path)
@@ -59,7 +59,7 @@ foreach($case in $catalogData.Cases){
         if($step.Kind -eq 'campaign'){
             if($prior.Count -ne 1){throw 'Only the first step may create a campaign.'}
             $p=Read-Json (Child-Path $caseRoot $step.Plan)
-            if($p.scenario.mapId -ne $case.Map -or $p.scenario.difficultyId -ne $case.Difficulty -or $p.scenario.challengeId -ne $case.Challenge -or $p.scenario.seed -ne $case.Seed -or $p.scenario.coOp -or $p.scenario.horizon -ne 30 -or $p.scenario.endless -or $p.scenario.startingProfile -ne 'fresh' -or !$p.scenario.forbidCombatSales){throw "Campaign scenario mismatch: $($case.Id)"}
+            if($p.scenario.mapId -ne $case.Map -or $p.scenario.difficultyId -ne $case.Difficulty -or $p.scenario.challengeId -ne $case.Challenge -or $p.scenario.seed -ne $case.Seed -or $p.scenario.horizon -ne 30 -or $p.scenario.endless -or $p.scenario.startingProfile -ne 'fresh' -or !$p.scenario.forbidCombatSales){throw "Campaign scenario mismatch: $($case.Id)"}
             if(@($p.waves|Where-Object {@(Field $_ 'alternatives' @()).Count -gt 0}).Count){throw "Fixed recipes must not contain policy alternatives: $($case.Id)"}
         }elseif(!$prior.Contains($step.After) -or $step.After -eq $step.Id){throw "Step dependency is not an earlier step: $($case.Id)/$($step.Id)"}
         if($step.Kind -eq 'endless'){$p=Read-Json (Child-Path $caseRoot $step.Plan);if(@(Field $p.wave 'alternatives' @()).Count -gt 0){throw 'Fixed Endless recipes must contain one policy.'}}
@@ -160,13 +160,13 @@ if(!$SummarizeOnly){
         if(Test-Path -LiteralPath $cReceipt){$receipt=Read-Json $cReceipt;$cv=$receipt.verified -and $receipt.verifiedWin -and $receipt.fromNormalStart}
         if(Test-Path -LiteralPath $eReceipt){$receipt=Read-Json $eReceipt;$ev=$receipt.verified -and $receipt.horizonSurvived -and $receipt.fromNormalStart}
         $cm=Read-Metrics $cCheckpoint;$em=Read-Metrics $eCheckpoint;$baseline=Read-Json (Child-Path $recipeRoot $case.Baseline)
-        $row=[ordered]@{Identity=$identity;Map=$case.Map;Difficulty=$case.Difficulty;Challenge=$case.Challenge;Seed=$case.Seed;CoOp=$false;Reused=$false;CampaignVerified=$cv;Endless31Verified=$ev;HighestCompletedWave=$deepest;CampaignTrace=$cTrace;CampaignReceipt=$cReceipt;Endless31Trace=$eTrace;Endless31Receipt=$eReceipt;CampaignCheckpoint=$cCheckpoint;Endless31Checkpoint=$eCheckpoint;Recipe=(Join-Path $recipeRoot 'campaign.json');Attempt=$attempt;Error=$errorText;Steps=@($stepRecords.ToArray());Baseline=$baseline;CampaignMetrics=$cm;Endless31Metrics=$em;CampaignDelta=(Delta $baseline.Campaign $cm);Endless31Delta=(Delta $baseline.Endless31 $em)}
+        $row=[ordered]@{Identity=$identity;Map=$case.Map;Difficulty=$case.Difficulty;Challenge=$case.Challenge;Seed=$case.Seed;Reused=$false;CampaignVerified=$cv;Endless31Verified=$ev;HighestCompletedWave=$deepest;CampaignTrace=$cTrace;CampaignReceipt=$cReceipt;Endless31Trace=$eTrace;Endless31Receipt=$eReceipt;CampaignCheckpoint=$cCheckpoint;Endless31Checkpoint=$eCheckpoint;Recipe=(Join-Path $recipeRoot 'campaign.json');Attempt=$attempt;Error=$errorText;Steps=@($stepRecords.ToArray());Baseline=$baseline;CampaignMetrics=$cm;Endless31Metrics=$em;CampaignDelta=(Delta $baseline.Campaign $cm);Endless31Delta=(Delta $baseline.Endless31 $em)}
         Save-Json $row (Join-Path $attempt 'result.json');Save-Json $row $rowPath;Save-Json ([ordered]@{Identity=$identity;Case=$case.Id;Stage=if($cv -and $ev){'complete'}else{'failed'};CampaignVerified=$cv;Endless31Verified=$ev;HighestCompletedWave=$deepest;Attempt=$number;Error=$errorText;UpdatedUtc=[DateTime]::UtcNow.ToString('o')}) $statusPath
         $completed++;Write-Output "$($case.Id): campaign=$cv endless31=$ev wave=$deepest"
     }
 }
 $rows=@(foreach($case in $cases){$path=Join-Path (Child-Path $outputRoot $case.Id) 'row.json';if(Test-Path -LiteralPath $path){$row=Read-Json $path;if($row.Identity -ne $identity){throw "Result input identity mismatch: $($case.Id)"};$row}})
-$manifestRows=@($rows|Select-Object Map,Difficulty,Challenge,Seed,CoOp,Reused,CampaignTrace,CampaignReceipt,Endless31Trace,Endless31Receipt,CampaignCheckpoint,Endless31Checkpoint)
+$manifestRows=@($rows|Select-Object Map,Difficulty,Challenge,Seed,Reused,CampaignTrace,CampaignReceipt,Endless31Trace,Endless31Receipt,CampaignCheckpoint,Endless31Checkpoint)
 Save-Json ([ordered]@{SchemaVersion=1;ExpectedCases=$cases.Count;ExpectedBuildHash=$buildHash;Rows=$manifestRows}) (Join-Path $reportRoot 'selected-manifest.json')
 Save-Json $rows (Join-Path $reportRoot 'results.json')
 $failed=@($rows|Where-Object {!$_.CampaignVerified -or !$_.Endless31Verified}).Count

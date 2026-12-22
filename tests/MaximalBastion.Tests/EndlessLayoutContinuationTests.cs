@@ -1,6 +1,5 @@
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Simulation.Planning;
 
 namespace MaximalBastion.Tests;
@@ -29,15 +28,15 @@ internal static class EndlessLayoutContinuationTests
         PlanningCheckpoint Campaign(bool combatSale)
         {
             var adapter = PlannerSession.Create(content, scenario);
-            var purchase = new GameCommand { PlayerId = 1, Type = GameCommandType.PlaceTower,
+            var purchase = new GameCommand { Type = GameCommandType.PlaceTower,
                 TowerDefinitionId = tower.Id, X = 250, Y = 230 };
             Check.True(adapter.Apply(purchase).Accepted, "the continuation fixture purchases its defense with starting credits");
             for (var number = 1; number <= GameConstants.CampaignWaveCount; number++)
             {
-                Check.True(adapter.Apply(new() { PlayerId = 1, Type = GameCommandType.StartWave }).Accepted, "authored wave starts legally");
+                Check.True(adapter.Apply(new() { Type = GameCommandType.StartWave }).Accepted, "authored wave starts legally");
                 if (number == 1 && combatSale)
                 {
-                    Check.True(adapter.Apply(new() { PlayerId = 1, Type = GameCommandType.SellTower, EntityId = adapter.Session.Towers.Single().Id }).Accepted &&
+                    Check.True(adapter.Apply(new() { Type = GameCommandType.SellTower, EntityId = adapter.Session.Towers.Single().Id }).Accepted &&
                         adapter.Apply(purchase).Accepted, "unrestricted fixture records a real combat sale and repurchase");
                 }
                 var start = adapter.Tick;
@@ -67,8 +66,8 @@ internal static class EndlessLayoutContinuationTests
             run.Ready.Actions.Count == initial.Actions.Count + 1 && run.Ready.Actions[^1] is
                 { Accepted: true, DuringWave: false, Command.Type: GameCommandType.ContinueEndless },
             "the untouched campaign prefix gains precisely one real Endless transition at victory");
-        ready.Apply(new() { PlayerId = 1, Type = GameCommandType.StartWave });
-        Check.True(!ready.Apply(new() { PlayerId = 1, Type = GameCommandType.SellTower, EntityId = ready.Session.Towers.Single().Id }).Accepted,
+        ready.Apply(new() { Type = GameCommandType.StartWave });
+        Check.True(!ready.Apply(new() { Type = GameCommandType.SellTower, EntityId = ready.Session.Towers.Single().Id }).Accepted,
             "the promoted scenario enforces the combat sale restriction in the generated wave");
         var standing = EndlessLayoutContinuation.Run(content, initial, plan with
         {

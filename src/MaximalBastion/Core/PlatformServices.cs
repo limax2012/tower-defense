@@ -8,7 +8,6 @@ public sealed class PlatformPointerState
     public bool LeftReleased { get; set; }
     public bool LeftDown { get; set; }
     public bool RightPressed { get; set; }
-    public bool MiddlePressed { get; set; }
     public bool Active { get; set; }
 }
 
@@ -27,8 +26,6 @@ public static class PlatformServices
     private static Action<string>? _deletePersistentFile;
     private static readonly HashSet<string> KnownPersistentFiles = new(StringComparer.OrdinalIgnoreCase);
 
-    public static Func<string?>? ClipboardReader { get; set; }
-    public static Func<string, bool>? ClipboardWriter { get; set; }
     public static Action<bool>? FullscreenSetter { get; set; }
     public static Action<string>? RuntimeStageSetter { get; set; }
     public static Action<string, string>? LoadingTransitionSetter { get; set; }

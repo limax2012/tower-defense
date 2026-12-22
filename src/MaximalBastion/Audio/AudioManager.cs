@@ -71,7 +71,7 @@ public sealed class AudioManager : IDisposable
     {
         if (_disposed) return;
         _director.Update(deltaSeconds, combatEnabled);
-        if (!combatEnabled || _attachedSession?.IsCoOpPaused == true) _mixer.StopCombat();
+        if (!combatEnabled) _mixer.StopCombat();
         _mixer.Update(deltaSeconds);
         SynchronizeVoices();
         if (_musicInstance is null && !_gameplayPlaylistActive) return;

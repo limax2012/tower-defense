@@ -189,7 +189,7 @@ public sealed class MarketingCaptureGame : Game
             {
                 var auto = new AutoPlayer(run, strategy, candidateSeed + 10_003, options);
                 auto.PrepareForWave(run);
-                if (!run.StartNextWave(true)) throw new InvalidOperationException($"Cannot start {mapId} W{waveNumber}.");
+                if (!run.StartNextWave()) throw new InvalidOperationException($"Cannot start {mapId} W{waveNumber}.");
                 return auto;
             }
 
@@ -216,8 +216,7 @@ public sealed class MarketingCaptureGame : Game
         session.HandleInspectionInput(default(InputSnapshot) with
         {
             MousePosition = Vector2.Zero,
-            RightPressed = true,
-            TextEntered = ""
+            RightPressed = true
         });
 
     private static InputSnapshot Pointer(Vector2 position, bool leftPressed = false) =>
@@ -225,8 +224,7 @@ public sealed class MarketingCaptureGame : Game
         {
             MousePosition = position,
             LeftPressed = leftPressed,
-            IsMouseOverLogicalCanvas = true,
-            TextEntered = ""
+            IsMouseOverLogicalCanvas = true
         };
 
     private void CaptureGameplay(string fileName, UIManager ui, GameSession session)
@@ -239,7 +237,7 @@ public sealed class MarketingCaptureGame : Game
         GraphicsDevice.Clear(ColorPalette.Paper);
         _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
             null, null, null, Matrix.CreateScale(GameConstants.RenderScale));
-        _renderer.Draw(_batch, _primitives, session, foregroundTowerId: ui.RemoteCoOpSelectedTowerId);
+        _renderer.Draw(_batch, _primitives, session);
         ui.Draw(_batch, _primitives, GameState.Playing, session, Matrix.CreateScale(GameConstants.RenderScale));
         _batch.End();
         GraphicsDevice.SetRenderTarget(null);

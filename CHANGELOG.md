@@ -10,5 +10,5 @@ Minimal Bastion became Maximal Bastion with a new cyberpunk look.
 
 ## 0.1.0 · 2026-08-31
 
-Minimal Bastion featured four campaigns, Endless mode, and two-player co-op.
+Minimal Bastion featured four campaigns and Endless mode.
 

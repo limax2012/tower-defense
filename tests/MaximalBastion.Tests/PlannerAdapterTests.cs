@@ -2,7 +2,6 @@ using System.Text.Json;
 using MaximalBastion.Combat;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Simulation.Planning;
 using Microsoft.Xna.Framework;
 
@@ -22,7 +21,7 @@ internal static class PlannerAdapterTests
             });
         ReplayValidation(content);
         CommandBoundaryAgreement(content);
-        ImportedOriginAndPause(content);
+        ImportedOrigin(content);
         DetachedTargetSnapshot(content);
         LegalPrefixRecovery(content);
         ExecutionProfileVerification(content);
@@ -48,13 +47,13 @@ internal static class PlannerAdapterTests
         var direct = PlannerSession.Create(content, new PlanningScenario
             { MapId = "foundry_loop", DifficultyId = "easy", ForbidCombatSales = true });
         foreach (var position in new[] { new Vector2(50, 200), new Vector2(170, 199), new Vector2(309.99f, 199) })
-            Check.True(direct.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.PlaceTower,
+            Check.True(direct.Apply(new GameCommand { Type = GameCommandType.PlaceTower,
                 TowerDefinitionId = "needle_turret", X = position.X, Y = position.Y }).Accepted,
                 "replacement fixture buys three legal towers");
-        Check.True(direct.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.SellTower, EntityId = 2 }).Accepted,
+        Check.True(direct.Apply(new GameCommand { Type = GameCommandType.SellTower, EntityId = 2 }).Accepted,
             "replacement fixture sells the middle attribution entry between waves");
         var restored = PlannerSession.Restore(content, direct.Capture());
-        var replacement = new GameCommand { PlayerId = 1, Type = GameCommandType.PlaceTower,
+        var replacement = new GameCommand { Type = GameCommandType.PlaceTower,
             TowerDefinitionId = "needle_turret", X = 170, Y = 199 };
         Check.True(direct.Apply(replacement).Accepted && restored.Apply(replacement).Accepted,
             "both branches legally replace the sold tower");
@@ -67,7 +66,7 @@ internal static class PlannerAdapterTests
                 "replacement branches verify independently from their full normal-start prefix");
             Check.Equal(branch.Signature, PlannerSession.Revalidate(content, branch.Capture()).Signature,
                 "replacement checkpoints authenticate through sequential prefix reconstruction");
-            branch.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.StartWave });
+            branch.Apply(new GameCommand { Type = GameCommandType.StartWave });
             branch.Advance(240);
         }
         Check.Equal(direct.Signature, restored.Signature, "replacement branches have identical combat futures");
@@ -85,12 +84,12 @@ internal static class PlannerAdapterTests
         {
             var original = PlannerSession.Create(content, scenario);
             var position = forge ? new Vector2(50, 200) : BestNeedlePosition(original.Session);
-            var purchase = new GameCommand { PlayerId = 1, Type = forge ? GameCommandType.PlaceGenerator : GameCommandType.PlaceTower,
+            var purchase = new GameCommand { Type = forge ? GameCommandType.PlaceGenerator : GameCommandType.PlaceTower,
                 TowerDefinitionId = forge ? "" : "needle_turret", X = position.X, Y = position.Y };
             Check.True(original.Apply(purchase).Accepted, "buy the asset through normal placement rules");
-            var sale = new GameCommand { PlayerId = 1, Type = forge ? GameCommandType.SellGenerator : GameCommandType.SellTower,
+            var sale = new GameCommand { Type = forge ? GameCommandType.SellGenerator : GameCommandType.SellTower,
                 EntityId = forge ? 0 : original.Session.Towers.Single().Id };
-            original.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.StartWave });
+            original.Apply(new GameCommand { Type = GameCommandType.StartWave });
             original.Advance(60);
             var source = original.Capture();
             var converted = PlannerSession.ForbidCombatSales(content,
@@ -129,9 +128,9 @@ internal static class PlannerAdapterTests
     {
         var adapter = PlannerSession.Create(content, new PlanningScenario { MapId = content.Map.Id, DifficultyId = "easy" });
         var position = BestNeedlePosition(adapter.Session);
-        adapter.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.PlaceTower,
+        adapter.Apply(new GameCommand { Type = GameCommandType.PlaceTower,
             TowerDefinitionId = "needle_turret", X = position.X, Y = position.Y });
-        adapter.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.StartWave });
+        adapter.Apply(new GameCommand { Type = GameCommandType.StartWave });
         adapter.Advance(180);
         var checkpoint = adapter.Capture() with { BuildHash = new string('0', 64), SnapshotJson = "untrusted cache" };
         var refused = false;
@@ -163,10 +162,10 @@ internal static class PlannerAdapterTests
         var position = BestNeedlePosition(adapter.Session);
         Check.True(adapter.Apply(new GameCommand
         {
-            PlayerId = 1, Type = GameCommandType.PlaceTower, TowerDefinitionId = "needle_turret",
+            Type = GameCommandType.PlaceTower, TowerDefinitionId = "needle_turret",
             X = position.X, Y = position.Y
         }).Accepted, "adapter places through player rules");
-        Check.True(adapter.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.StartWave }).Accepted,
+        Check.True(adapter.Apply(new GameCommand { Type = GameCommandType.StartWave }).Accepted,
             "adapter starts the authored wave");
         adapter.Advance(173);
         var checkpoint = adapter.Capture();
@@ -181,7 +180,7 @@ internal static class PlannerAdapterTests
         branch.Advance(421);
         Check.Equal(adapter.Signature, branch.Signature, "restored active state has identical future");
         var unchanged = adapter.Signature;
-        branch.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.SetTargetMode,
+        branch.Apply(new GameCommand { Type = GameCommandType.SetTargetMode,
             EntityId = branch.Session.Towers[0].Id, TargetMode = TargetMode.Last });
         branch.Advance(1);
         Check.Equal(unchanged, adapter.Signature, "branch edits and stepping cannot mutate the source");
@@ -211,7 +210,7 @@ internal static class PlannerAdapterTests
         };
         var scenario = new PlanningScenario { MapId = map.Id, DifficultyId = "easy", Horizon = 1 };
         var adapter = PlannerSession.Create(content, scenario);
-        Check.True(adapter.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.StartWave }).Accepted,
+        Check.True(adapter.Apply(new GameCommand { Type = GameCommandType.StartWave }).Accepted,
             "start finite replay fixture");
         for (var ticks = 0; ticks < 36000 && !adapter.Session.IsVictory && !adapter.Session.IsDefeat; ticks++)
             adapter.Advance(1);
@@ -233,14 +232,14 @@ internal static class PlannerAdapterTests
         {
             var combatSource = PlannerSession.Create(content, scenario);
             var position = BestNeedlePosition(combatSource.Session);
-            combatSource.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.PlaceTower,
+            combatSource.Apply(new GameCommand { Type = GameCommandType.PlaceTower,
                 TowerDefinitionId = "needle_turret", X = position.X, Y = position.Y });
-            combatSource.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.StartWave });
+            combatSource.Apply(new GameCommand { Type = GameCommandType.StartWave });
             combatSource.Advance(10);
-            combatSource.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.SetTargetMode,
+            combatSource.Apply(new GameCommand { Type = GameCommandType.SetTargetMode,
                 EntityId = combatSource.Session.Towers[0].Id, TargetMode = TargetMode.Last });
             combatSource.Advance(10);
-            combatSource.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.SetTargetMode,
+            combatSource.Apply(new GameCommand { Type = GameCommandType.SetTargetMode,
                 EntityId = combatSource.Session.Towers[0].Id, TargetMode = TargetMode.First });
             while (!combatSource.Session.IsVictory && !combatSource.Session.IsDefeat && combatSource.Tick < 36000)
                 combatSource.Advance(1);
@@ -258,11 +257,11 @@ internal static class PlannerAdapterTests
 
         var invalid = PlannerSession.Create(content, scenario);
         var origin = invalid.Signature;
-        Check.True(!invalid.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.PlaceTower,
+        Check.True(!invalid.Apply(new GameCommand { Type = GameCommandType.PlaceTower,
             TowerDefinitionId = "unknown", X = 0, Y = 0 }).Accepted, "illegal placement rejected");
         Check.Equal(origin, invalid.Signature, "rejected placement changes no state");
-        Check.True(!invalid.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.StartWave,
-            EarlyStartEligible = true }).Accepted, "search cannot invent early-start eligibility");
+        Check.True(!invalid.Apply(new GameCommand { Type = GameCommandType.SellTower,
+            EntityId = 999 }).Accepted, "selling a missing tower is rejected");
         Check.Equal(2, invalid.Capture().Actions.Count, "rejected attempts remain diagnostic records");
         Check.Equal(0, invalid.ExportTrace().Actions.Count, "witness contains only executed legal actions");
         Check.True(PlanningReplay.Verify(content, invalid.ExportTrace()).Verified,
@@ -278,22 +277,22 @@ internal static class PlannerAdapterTests
         var position = BestNeedlePosition(adapter.Session);
         var commands = new[]
         {
-            new GameCommand { Sequence = 1, PlayerId = 1, Type = GameCommandType.PlaceTower,
+            new GameCommand { Sequence = 1, Type = GameCommandType.PlaceTower,
                 TowerDefinitionId = "needle_turret", X = position.X, Y = position.Y },
-            new GameCommand { Sequence = 2, PlayerId = 1, Type = GameCommandType.StartWave }
+            new GameCommand { Sequence = 2, Type = GameCommandType.StartWave }
         };
         foreach (var command in commands)
         {
-            Check.True(adapter.Apply(command).Accepted, "adapter accepts scheduled comparison command");
-            Check.True(runner.Schedule(0, command), "normal deterministic entry queues comparison command");
+            Check.True(adapter.Apply(command).Accepted, "adapter accepts comparison command");
+            Check.True(GameCommandProcessor.Apply(normal, command).Accepted, "normal session accepts comparison command");
         }
         adapter.Advance(900);
         runner.RunTicks(900);
         Check.Equal(PlanningFingerprint.State(normal, 900), adapter.Signature,
-            "normal command scheduling and adapter agree after 900 fixed ticks");
+            "normal command processing and adapter agree after 900 fixed ticks");
     }
 
-    private static void ImportedOriginAndPause(GameContent content)
+    private static void ImportedOrigin(GameContent content)
     {
         var scenario = new PlanningScenario { MapId = content.Map.Id, DifficultyId = "easy" };
         var original = PlannerSession.Create(content, scenario);
@@ -302,15 +301,6 @@ internal static class PlannerAdapterTests
         var verification = PlanningReplay.Verify(content, imported.ExportTrace());
         Check.True(verification.Verified && !verification.FromNormalStart && !verification.VerifiedWin,
             "imported replay keeps its reachability claim separate: " + verification.Reason);
-        var coop = PlannerSession.Create(content, scenario with { CoOp = true });
-        Check.True(coop.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.SetPaused,
-            Paused = true }).Accepted, "co-op pause remains a legal command");
-        coop.Advance(120);
-        var paused = PlannerSession.Restore(content, coop.Capture());
-        Check.True(paused.Session.IsCoOpPaused && !paused.CampaignVictory && !paused.HorizonSurvived,
-            "paused state restores without a survival or victory claim");
-        Check.True(PlanningReplay.Verify(content, paused.ExportTrace()).Verified,
-            "normal replay preserves legal pause behavior");
     }
 
     private static void DetachedTargetSnapshot(GameContent content)
@@ -331,9 +321,9 @@ internal static class PlannerAdapterTests
             session.Projectiles.Projectiles[0].Target?.IsDead == true,
             "a later projectile can kill a target still referenced by an earlier projectile");
         var checkpoint = adapter.Capture();
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(content,
-            JsonSerializer.Deserialize<CoOpStateSnapshot>(checkpoint.SnapshotJson, PlanningFingerprint.JsonOptions)!, 1),
-            "native network snapshot alone cannot restore an omitted projectile target");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(content,
+            JsonSerializer.Deserialize<RuntimeStateSnapshot>(checkpoint.SnapshotJson, PlanningFingerprint.JsonOptions)!),
+            "runtime snapshot alone cannot restore an omitted projectile target");
         var restored = PlannerSession.Restore(content, checkpoint);
         Check.Equal("snapshot-with-detached-projectile-targets", restored.RestorationMethod,
             "solver checkpoint restores the detached target without changing the game snapshot format");
@@ -351,9 +341,9 @@ internal static class PlannerAdapterTests
         var scenario = new PlanningScenario { MapId = content.Map.Id, DifficultyId = "easy" };
         var adapter = PlannerSession.Create(content, scenario);
         var position = BestNeedlePosition(adapter.Session);
-        adapter.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.PlaceTower,
+        adapter.Apply(new GameCommand { Type = GameCommandType.PlaceTower,
             TowerDefinitionId = "needle_turret", X = position.X, Y = position.Y });
-        adapter.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.StartWave });
+        adapter.Apply(new GameCommand { Type = GameCommandType.StartWave });
         adapter.Advance(731);
         var checkpoint = adapter.Capture();
         var restored = PlannerSession.Restore(content, checkpoint with { SnapshotJson = "invalid acceleration cache" });
@@ -370,13 +360,13 @@ internal static class PlannerAdapterTests
         var scenario = new PlanningScenario { MapId = content.Map.Id, DifficultyId = "easy", ExecutionProfile = "informed" };
         var adapter = PlannerSession.Create(content, scenario);
         var position = BestNeedlePosition(adapter.Session);
-        adapter.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.PlaceTower,
+        adapter.Apply(new GameCommand { Type = GameCommandType.PlaceTower,
             TowerDefinitionId = "needle_turret", X = position.X, Y = position.Y });
-        adapter.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.StartWave });
+        adapter.Apply(new GameCommand { Type = GameCommandType.StartWave });
         adapter.Advance(30);
-        adapter.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.SetTargetMode,
+        adapter.Apply(new GameCommand { Type = GameCommandType.SetTargetMode,
             EntityId = adapter.Session.Towers[0].Id, TargetMode = TargetMode.Last }, requestedTick: 0);
-        adapter.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.SetTargetMode,
+        adapter.Apply(new GameCommand { Type = GameCommandType.SetTargetMode,
             EntityId = adapter.Session.Towers[0].Id, TargetMode = TargetMode.First }, requestedTick: 0);
         var rejected = PlanningReplay.Verify(content, adapter.ExportTrace());
         Check.True(!rejected.Verified && rejected.Reason.Contains("action rate", StringComparison.Ordinal),

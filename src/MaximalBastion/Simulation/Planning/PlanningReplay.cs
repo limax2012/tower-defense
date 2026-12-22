@@ -4,8 +4,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Persistence;
 
 namespace MaximalBastion.Simulation.Planning;
@@ -91,6 +92,40 @@ public static class PlanningFingerprint
         Converters = { new JsonStringEnumConverter() }
     };
 
+    // A trace signature covers the exact field order of its canonical JSON, including
+    // fixed values. Keep this format isolated from runtime snapshots and player saves.
+    private static readonly JsonSerializerOptions SignatureOptions = CreateSignatureOptions();
+
+    private static JsonSerializerOptions CreateSignatureOptions()
+    {
+        var resolver = new DefaultJsonTypeInfoResolver();
+        resolver.Modifiers.Add(type =>
+        {
+            if (type.Type == typeof(RuntimeStateSnapshot))
+            {
+                var index = type.Properties.IndexOf(type.Properties.Single(p => p.Name == nameof(RuntimeStateSnapshot.Tick))) + 1;
+                AddConstant(type, index++, "ReadyMask", 0);
+                AddConstant(type, index++, "WaveStartQueued", false);
+                AddConstant(type, index++, "WaveEarlyBonusQueued", false);
+                AddConstant(type, index++, "IsPaused", false);
+                AddConstant(type, index, "PausedByPlayerId", 0);
+                AddConstant(type, type.Properties.Count, "PendingCommands", Array.Empty<int>());
+            }
+            else if (type.Type == typeof(TowerSaveData) || type.Type == typeof(PulsePlateSaveData))
+                AddConstant(type, 1, "OwnerPlayerId", 1);
+            else if (type.Type == typeof(GeneratorSaveData))
+                AddConstant(type, 0, "OwnerPlayerId", 1);
+        });
+        return new JsonSerializerOptions(JsonOptions) { TypeInfoResolver = resolver };
+
+        static void AddConstant<T>(JsonTypeInfo type, int index, string name, T value)
+        {
+            var property = type.CreateJsonPropertyInfo(typeof(T), name);
+            property.Get = _ => value;
+            type.Properties.Insert(index, property);
+        }
+    }
+
     private static readonly Lazy<string> AssemblyHash = new(() =>
     {
         var assembly = typeof(GameSession).Assembly;
@@ -136,7 +171,7 @@ public static class PlanningFingerprint
 
     private static string State(GameSession session, long tick, bool canonical)
     {
-        var snapshot = session.CaptureCoOpState(tick, 0, false);
+        var snapshot = session.CaptureRuntimeState(tick);
         // Run IDs identify persistence slots, not simulation state.
         snapshot.RunId = "planning-state";
         // History tracks past Auto use. The current Auto receiver determines future activations.
@@ -152,7 +187,7 @@ public static class PlanningFingerprint
         {
             Snapshot = snapshot,
             DetachedProjectileTargets = CaptureDetachedProjectileTargets(session)
-        }, JsonOptions));
+        }, SignatureOptions));
     }
 
     internal static IReadOnlyList<EnemyRuntimeState> CaptureDetachedProjectileTargets(GameSession session)
@@ -161,7 +196,7 @@ public static class PlanningFingerprint
         return session.Projectiles.Projectiles.Where(projectile => !projectile.IsExpired &&
                 projectile.Target is { } target && !activeIds.Contains(target.Id))
             .Select(projectile => projectile.Target!).DistinctBy(enemy => enemy.Id).OrderBy(enemy => enemy.Id)
-            .Select(enemy => enemy.CaptureCoOpState()).ToArray();
+            .Select(enemy => enemy.CaptureRuntimeState()).ToArray();
     }
 
     internal static T Deserialize<T>(string json) where T : class =>
@@ -288,9 +323,9 @@ public static class PlanningReplay
     internal static bool IsCampaignVictory(GameSession session, PlanningScenario scenario) =>
         !scenario.Endless && session.IsVictory && session.Waves.IsFinalWaveCleared &&
         !session.Waves.IsActive && session.Enemies.Count == 0 && session.Waves.QueuedEnemies == 0 &&
-        session.Economy.Lives > 0 && !session.IsCoOpPaused;
+        session.Economy.Lives > 0;
 
     internal static bool IsHorizonSurvived(GameSession session, PlanningScenario scenario) =>
         session.CurrentWave >= scenario.Horizon && !session.IsDefeat && !session.Waves.IsActive &&
-        session.Enemies.Count == 0 && session.Waves.QueuedEnemies == 0 && !session.IsCoOpPaused;
+        session.Enemies.Count == 0 && session.Waves.QueuedEnemies == 0;
 }

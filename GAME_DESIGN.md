@@ -2,20 +2,19 @@
 
 ## Design goals
 
-Maximal Bastion is a tactical tower-defense game about readable positioning, permanent build decisions, complementary tower roles, and adapting to deliberate enemy compositions. Its industrial presentation places a municipal defense network among besieged fabrication, transit, archive, and power districts. Mechanical silhouettes and restrained neon accents keep target priority, tower identity, range, routes, statuses, and multiplayer intent legible in dense late waves.
+Maximal Bastion is a tactical tower-defense game about readable positioning, permanent build decisions, complementary tower roles, and adapting to deliberate enemy compositions. Its industrial presentation places a municipal defense network among besieged fabrication, transit, archive, and power districts. Mechanical silhouettes and restrained neon accents keep target priority, tower identity, range, routes, and enemy conditions legible in dense late waves.
 
 The core campaign is intended to be learnable without being solved by one universal build. Maps, difficulty profiles, and modes change which openings, coverage patterns, and support combinations are efficient. The final ten campaign waves and Endless convert an established defense into a reinvestment and scaling problem rather than a separate match.
 
 ## Match flow
 
-1. Choose solo or online co-op.
-2. Choose an arena, difficulty, and mode. Sandbox is solo-only.
-3. Spend shared credits on continuous legal placement inside the arena's build areas.
-4. Start or ready the next campaign wave. Manual early calls and automatic starts chosen in advance can award 20 credits.
-5. Defeat enemies before they traverse the complete route. Escapes remove lives according to enemy rank/type.
-6. Between waves, add, upgrade, specialize, retarget, sell, save, or inspect Tower Intel as the selected mode permits.
-7. Secure the campaign by completing all 30 waves. Wave 21 begins the final escalation and unlocks Apex promotions.
-8. Continue into Endless waves beginning at 31.
+1. Choose Play, then select an arena, difficulty, and mode.
+2. Place towers within the arena's build areas using the opening budget.
+3. Start the next wave. Manual early calls and automatic starts chosen in advance can award 20 credits.
+4. Defeat enemies before they traverse the complete route. Escapes cost lives according to enemy rank and type.
+5. Between waves, add, upgrade, specialize, retarget, sell, save, or inspect Tower Intel as the selected mode permits.
+6. Secure the campaign by completing all 30 waves. Wave 21 begins the final escalation and unlocks Apex promotions.
+7. Continue into Endless waves beginning at 31.
 
 Defeat occurs when lives reach zero. Victory/results preserve a read-only final layout and detailed contribution/economy/tactical statistics.
 
@@ -46,7 +45,6 @@ Competitive modes use the selected difficulty's opening economy without compensa
 
 ## Economy
 
-- Credits are shared in co-op.
 - Enemy rewards and wave rewards fund towers, upgrades, Apex promotions, tactical devices, and emergency responses.
 - Selling normally returns 60% of invested tower/Forge cost. Entrenched disables selling.
 - Direct Pulse Plate purchases start at 60 credits and rise by 15 for each additional purchase in the same active wave. The price resets next wave.
@@ -65,7 +63,7 @@ Each tower has three permanent levels:
 
 This produces four complete builds per tower. Doctrines emphasize a statistical or delivery approach; final roles provide the larger mechanical identity. Upgrade previews show exact current-to-next values, including utility fields such as slow strength/duration, projectile speed, arcs, splash, Expose, Armor Break, or Beacon aura changes. Slow values show effective movement reduction under the plain SLOW heading. An upgrade that does not change that value keeps it neutral while showing its actual duration, area, range, and damage improvements.
 
-Wave 21 unlocks one Apex promotion for completed level-three towers. Apex preserves the selected build's identity while raising its late-game ceiling. It is a permanent upgrade, remains available in Entrenched, and is recorded in saves, co-op snapshots, history layouts, and contribution data.
+Wave 21 unlocks one Apex promotion for completed level-three towers. Apex preserves the selected build's identity while raising its late-game ceiling. It is a permanent upgrade, remains available in Entrenched, and is recorded in saves, history layouts, and contribution data.
 
 Each tower family has four distinct hardware stages. T1 uses a compact functional assembly; T2 adds specialized weapon supports; T3 gains advanced emitters, armor, or capacitor banks; Apex has a larger final assembly with a distinctive silhouette. Shots, beams, impacts, and Beacon broadcasts follow the same progression while retaining the family's color and weapon identity. Tier differences remain visible with Reduced Effects enabled.
 
@@ -88,7 +86,7 @@ Targeting remains a player-controlled tactical layer. Signal Gauntlet adds Suppo
 
 Every tower has a named temporary Protocol with a defined duration, cooldown, effects, and automatic trigger. Manual activation rewards timing; automation reduces repetitive input and selects only one armed tower at a time. Automatic conditions reflect the tower's role, such as enemy density, armored pressure, engaged supported towers, or elite/boss presence.
 
-Every tower's rails, emitters, and cooling assemblies carry operational lighting in its weapon palette. Localized light responds to firing, while active Protocols intensify the machinery and surround it with a luminous energy field. Short family-specific flows distinguish inward charge, swirling frost, outward heat and pressure, electrical branches, optical refraction, and transmitted signals. Fields appear promptly, remain strong throughout the active duration, and fade at expiration. Separate green receiver contacts identify active Signal Beacon support. Surge Node coverage is identified by node-colored receiving couplers during placement and by its named source in Tower Intel; placed towers do not carry an additional node marker. An attached controller marks the tower armed for automatic Protocol activation: three chasing lights indicate waiting, and a steady ON display identifies the active Protocol duration. These states remain separate from tower level, player ownership, selection, and placement feedback. Reduced Effects retains powered hardware and active Protocol fields at a fixed decorative phase. In Entrenched, the Protocol slot displays Apex readiness, active duration, or cooldown.
+Every tower's rails, emitters, and cooling assemblies carry operational lighting in its weapon palette. Localized light responds to firing, while active Protocols intensify the machinery and surround it with a luminous energy field. Short family-specific flows distinguish inward charge, swirling frost, outward heat and pressure, electrical branches, optical refraction, and transmitted signals. Fields appear promptly, remain strong throughout the active duration, and fade at expiration. Separate green receiver contacts identify active Signal Beacon support. Surge Node coverage is identified by node-colored receiving couplers during placement and by its named source in Tower Intel; placed towers do not carry an additional node marker. An attached controller marks the tower armed for automatic Protocol activation: three chasing lights indicate waiting, and a steady ON display identifies the active Protocol duration. These states remain separate from tower level, selection, and placement feedback. Reduced Effects retains powered hardware and active Protocol fields at a fixed decorative phase. In Entrenched, the Protocol slot displays Apex readiness, active duration, or cooldown.
 
 Protocol ignition releases short, uneven energy discharges in the tower's weapon palette. Area Protocols propagate through their authored burst radius, with frost fragments, electrical branches, refracted light, heat, or pressure suited to the weapon. Protocols without an area burst use a compact release or inward charge around the machine. The brief ignition and sustained field are separate visual states; neither changes the Protocol's damage, targeting, or timing.
 
@@ -132,17 +130,13 @@ Hovering shows current condition names, durations, and magnitudes; clicking an e
 
 Waves 1–30 form the campaign on every difficulty. Waves 21–30 are the final arena-specific escalation, unlock Apex investment, and build toward a demanding wave-30 capstone. Endless begins at wave 31 and rotates balanced, runner, armored, regenerator, and boss themes.
 
-Endless health follows accelerating growth, while count, speed, cadence, and spawn delay use performance-minded caps/floors. The goal is escalating durability and composition pressure without allowing unit count alone to overwhelm rendering or networking.
-
-## Co-op design
-
-Co-op is the same shared defense game, not a separate power mode. Credits, lives, towers, tactical systems, waves, speed, and results are shared. Both players may manage every defense; original placement ownership is informational only.
-
-The host sequences authoritative commands. Both peers run the deterministic simulation locally for responsive rendering and repair divergence from host snapshots. Both players must ready a wave. Disconnect pauses and preserves the host session, and a reconnect restores complete state. A co-op checkpoint can also be continued alone.
+Endless health follows accelerating growth, while count, speed, cadence, and spawn delay use performance-minded caps/floors. The goal is escalating durability and composition pressure without allowing unit count alone to overwhelm rendering.
 
 ## Persistence and metagame
 
-The game maintains one rolling autosave and expandable manual slots. Manual slots can be duplicated or deleted. A completed wave is saved before the next automatic start at every delay (0, 3, 5 or 10 seconds). Retry Wave restores that checkpoint and leaves the build window open until the player starts the wave. Co-op still requires both players to ready up.
+The game maintains one rolling autosave and expandable manual slots. Manual slots can be duplicated or deleted. A completed wave is saved before the next automatic start at every delay (0, 3, 5 or 10 seconds).
+
+During an active campaign or Endless wave, Restart Wave in the pause menu returns to the preceding checkpoint and keeps the selected speed. All changes since the checkpoint are undone, including tower placements and the early-call bonus. Wave 1 uses the opening setup. Restart Wave and the post-defeat Retry Wave both leave the build window open until the player starts the wave.
 
 Run History is independent from saves. The first recorded campaign victory fixes the achievements earned with the wave-30 defenses, lives, time and credits after rewards. The same run can earn further Endless milestones. A later breach, sale or retry changes the latest report while the career retains the accomplishment.
 
@@ -150,7 +144,7 @@ Tower Intel exposes complete current statistics and exact upgrade comparisons wh
 
 ## Presentation
 
-The main menu has one primary Play action and two live defense feeds. Play opens a single setup screen with illustrated map cards, difficulty, mode, and Start Run. Selecting a map only changes the setup selection. Menus share a layered command-deck environment, restrained cyan selection accents, clear primary actions, and compact labels. Peripheral furnace banks, linked decks, virtual planes, and reactor rings connect the interface to all four districts. Moving edge signals and slow holographic rotation add atmosphere; Reduced Effects freezes decorative motion. Difficulty and mode descriptions appear only on hover, while cyan borders and corner brackets mark the selected options.
+The main menu has one primary Play action and two live defense feeds. Play opens a single setup screen with illustrated map cards, difficulty, mode, and a Start button. Selecting a map only changes the setup selection. Menus share a layered command-deck environment, restrained cyan selection accents, clear primary actions, and compact labels. Peripheral furnace banks, linked decks, virtual planes, and reactor rings connect the interface to all four districts. Moving edge signals and slow holographic rotation add atmosphere. Reduced Effects freezes decorative motion. Hovering over a difficulty or mode previews its rules. Cyan borders and corner brackets mark the selected options.
 
 The HUD keeps lives, credits, wave state, and run controls visible. Tower and tactical information appears on selection or hover. Selected and placement-preview towers show complete current statistics. Upgrade comparisons use the same grid, and placed towers always show lifetime contribution beneath it. Wave hover reveals secondary wave information. Placement guidance takes priority over announcements. Results offer overview and statistics views. History lists run identity and outcome, with statistics and final layouts on a separate detail screen. Save rows show slot, map, difficulty, wave, and timestamp. Settings and career screens divide their information into tabs. Escape closes an expanded detail layer before leaving its screen. See [interface design](docs/interface-design.md).
 
@@ -160,7 +154,7 @@ Twin-barrel sentries, long railguns, spread launchers, cryo rotors, thermal coil
 
 At both 1× and 2× speed, a hit lights the enemy's armor in the tower's color. Darts and lances throw piercing sparks. Shard Fan cuts a glowing slash for each pellet. Several hits on one enemy heat the same patch of armor. Frost Spire's icy charge flares on contact and releases mist that thins toward the edge of the slowing area. Ember Coil scatters cinders in every direction. Breaker Cannon chips the struck hull. Its specialized rounds send a gold shockwave through nearby armor. Mortar bursts drive debris through a chartreuse pressure cloud. Arc Relay connects enemies with short, rapidly shifting blue-white bolts. Violet reflections split across the Prism beam. Pulse Plates release irregular pockets of light. Signal Beacon pulses appear on supported towers.
 
-Destroyed enemies shed metal debris. Escape feedback contracts inward, and completed Forge charges draw energy toward the machine. Rising embers, rain and distant air traffic, floating data crystals, and rotating reactor rings give each location its own ambient motion. Fitted foundation lighting, translucent hardware placement previews, and brief credit-change readouts provide interaction feedback. Range boundaries use thin continuous lines. Surge Nodes appear as embedded relay devices. Compact receiving couplers beneath placement previews inherit each covering node's color without connection lines. Tower Intel names the active node and distinguishes it from green Beacon support. Reduced Effects freezes environmental animation and simplifies combat bursts while preserving their direction and weapon identity. The most important range, status, placement, node, ownership, and co-op cues retain priority under dense load.
+Destroyed enemies shed metal debris. Escape feedback contracts inward, and completed Forge charges draw energy toward the machine. Rising embers, rain and distant air traffic, floating data crystals, and rotating reactor rings give each location its own ambient motion. Fitted foundation lighting, translucent hardware placement previews, and brief credit-change readouts provide interaction feedback. Range boundaries use thin continuous lines. Surge Nodes appear as embedded relay devices. Compact receiving couplers beneath placement previews inherit each covering node's color without connection lines. Tower Intel names the active node and distinguishes it from green Beacon support. Reduced Effects freezes environmental animation and simplifies combat bursts while preserving their direction and weapon identity. Range, status, placement, and node cues retain priority in dense waves.
 
 ## Balance intent
 

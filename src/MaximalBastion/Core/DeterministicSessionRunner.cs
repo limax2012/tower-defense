@@ -1,29 +1,15 @@
-using MaximalBastion.Core;
 using MaximalBastion.Effects;
 
-namespace MaximalBastion.Multiplayer;
+namespace MaximalBastion.Core;
 
 public sealed class DeterministicSessionRunner
 {
     public const int SimulationTicksPerSecond = SimulationClock.TicksPerSecond;
     public const float FixedStepSeconds = SimulationClock.StepSeconds;
-    public const int MaximumFutureTicks = SimulationTicksPerSecond * 12;
-    public const int MaximumPendingCommands = 512;
-    public const int AppliedSequenceHistoryLimit = 4096;
     private readonly GameSession _session;
-    private readonly SortedDictionary<long, List<GameCommand>> _scheduled = new();
-    private readonly HashSet<long> _pendingSequences = new();
-    private readonly HashSet<long> _appliedSequences = new();
-    private readonly Queue<long> _appliedSequenceOrder = new();
-    private long _expiredAppliedSequenceFloor;
     private SimulationClock _clock;
 
     public long Tick { get; private set; }
-    public float PresentationLeadSeconds => _clock.RemainderSeconds * _session.Speed;
-    public int PendingCommandCount => _pendingSequences.Count;
-    public int AppliedSequenceHistoryCount => _appliedSequences.Count;
-    public long ExpiredAppliedSequenceFloor => _expiredAppliedSequenceFloor;
-    public event Action<long>? TickCompleted;
 
     public DeterministicSessionRunner(GameSession session, long initialTick = 0)
     {
@@ -31,81 +17,22 @@ public sealed class DeterministicSessionRunner
         Tick = Math.Max(0, initialTick);
     }
 
-    public bool Schedule(long tick, GameCommand command)
-    {
-        if (tick < Tick || tick > Tick + MaximumFutureTicks || command.Sequence <= 0 ||
-            command.Sequence <= _expiredAppliedSequenceFloor || _appliedSequences.Contains(command.Sequence) ||
-            _pendingSequences.Contains(command.Sequence) || _pendingSequences.Count >= MaximumPendingCommands) return false;
-        if (!_scheduled.TryGetValue(tick, out var commands))
-            _scheduled[tick] = commands = new List<GameCommand>();
-        commands.Add(command);
-        _pendingSequences.Add(command.Sequence);
-        return true;
-    }
-
     public int Advance(double elapsedSeconds)
     {
-        if (!double.IsFinite(elapsedSeconds)) return 0;
-        var steps = _clock.Accumulate(Math.Min(elapsedSeconds, CoOpHeartbeatMonitor.TimeoutSeconds));
+        var steps = _clock.Accumulate(Math.Min(elapsedSeconds, 15));
         RunTicks(steps);
         return steps;
     }
 
     public void RunTicks(int count)
     {
-        for (var index = 0; index < Math.Max(0, count); index++) Step();
-    }
-
-    public List<ScheduledCommandState> CapturePendingCommands() => _scheduled
-        .SelectMany(pair => pair.Value.Select(command => new ScheduledCommandState { Tick = pair.Key, Command = command }))
-        .OrderBy(item => item.Tick)
-        .ThenBy(item => item.Command.Sequence)
-        .ToList();
-
-    public void RestorePendingCommands(IEnumerable<ScheduledCommandState> commands)
-    {
-        foreach (var item in commands.OrderBy(item => item.Tick).ThenBy(item => item.Command.Sequence))
-            if (!Schedule(item.Tick, item.Command))
-                throw new InvalidDataException($"Invalid pending co-op command {item.Command.Sequence} at tick {item.Tick}.");
-    }
-
-    private void Step()
-    {
-        if (_scheduled.Remove(Tick, out var commands))
+        for (var index = 0; index < count; index++)
         {
-            foreach (var command in commands.OrderBy(x => x.Sequence))
-            {
-                _pendingSequences.Remove(command.Sequence);
-                if (command.Sequence <= _expiredAppliedSequenceFloor || !_appliedSequences.Add(command.Sequence)) continue;
-                _appliedSequenceOrder.Enqueue(command.Sequence);
-                CompactAppliedSequenceHistory();
-                GameCommandProcessor.Apply(_session, command);
-            }
-        }
-        // Commands, snapshots and checksums use network ticks even at double speed.
-        _session.StepFixed();
-        if (_session.Speed == 2 && !_session.IsCoOpPaused) _session.StepFixed();
-        Tick++;
-        TickCompleted?.Invoke(Tick);
-    }
-
-    private void CompactAppliedSequenceHistory()
-    {
-        while (_appliedSequenceOrder.Count > AppliedSequenceHistoryLimit)
-        {
-            var expired = _appliedSequenceOrder.Dequeue();
-            _appliedSequences.Remove(expired);
-            _expiredAppliedSequenceFloor = Math.Max(_expiredAppliedSequenceFloor, expired);
+            _session.StepFixed();
+            if (_session.Speed == 2) _session.StepFixed();
+            Tick++;
         }
     }
-}
-
-public static class CoOpChecksumWindow
-{
-    public static bool IsAcceptable(long localTick, long snapshotFenceTick, long remoteTick) =>
-        localTick >= 0 && remoteTick > snapshotFenceTick &&
-        remoteTick >= Math.Max(0, localTick - DeterministicSessionRunner.MaximumFutureTicks) &&
-        remoteTick <= localTick + DeterministicSessionRunner.MaximumFutureTicks;
 }
 
 public static class SessionChecksum
@@ -122,8 +49,6 @@ public static class SessionChecksum
         Add(ref hash, session.ChallengeId);
         Add(ref hash, session.CurrentWave);
         Add(ref hash, session.Speed);
-        Add(ref hash, session.IsCoOpPaused ? 1 : 0);
-        Add(ref hash, session.CoOpPausePlayerId);
         Add(ref hash, session.IsVictory ? 1 : 0);
         Add(ref hash, session.IsDefeat ? 1 : 0);
         Add(ref hash, session.Economy.Credits);
@@ -143,7 +68,7 @@ public static class SessionChecksum
         Add(ref hash, session.OverdriveCooldownRemaining);
         Add(ref hash, session.AutoOverdriveTowerId);
         Add(ref hash, session.Waves.QueuedEnemies);
-        var wave = session.Waves.CaptureCoOpState();
+        var wave = session.Waves.CaptureRuntimeState();
         Add(ref hash, wave.CurrentWaveNumber);
         Add(ref hash, wave.ActiveWaveNumber);
         Add(ref hash, wave.GroupIndex);
@@ -157,7 +82,6 @@ public static class SessionChecksum
         foreach (var tower in session.Towers.OrderBy(x => x.Id))
         {
             Add(ref hash, tower.Id);
-            Add(ref hash, tower.OwnerPlayerId);
             Add(ref hash, tower.Definition.Id);
             Add(ref hash, tower.Position.X);
             Add(ref hash, tower.Position.Y);
@@ -254,7 +178,6 @@ public static class SessionChecksum
         foreach (var defense in session.EmergencyDefenses.OrderBy(x => x.Id))
         {
             Add(ref hash, defense.Id);
-            Add(ref hash, defense.OwnerPlayerId);
             Add(ref hash, defense.Position.X);
             Add(ref hash, defense.Position.Y);
             Add(ref hash, defense.ChargesRemaining);
@@ -265,7 +188,6 @@ public static class SessionChecksum
 
         if (session.Generator is { } generator)
         {
-            Add(ref hash, generator.OwnerPlayerId);
             Add(ref hash, generator.Position.X);
             Add(ref hash, generator.Position.Y);
             Add(ref hash, generator.LevelIndex);
@@ -289,7 +211,6 @@ public static class SessionChecksum
         if (session.CampaignClear is { } campaign)
         {
             Add(ref hash, "campaign-clear");
-            Add(ref hash, campaign.IsCoOp ? 1 : 0);
             Add(ref hash, campaign.Lives);
             Add(ref hash, campaign.Leaks);
             Add(ref hash, campaign.CreditsRemaining);

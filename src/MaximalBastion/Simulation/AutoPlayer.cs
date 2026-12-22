@@ -1,7 +1,6 @@
 using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Towers;
 using Microsoft.Xna.Framework;
 
@@ -2143,54 +2142,54 @@ public sealed class AutoPlayer
     private bool TryPlaceTower(GameSession session, string definitionId, Vector2 position) =>
         ApplyCommand(new GameCommand
         {
-            PlayerId = 1, Type = GameCommandType.PlaceTower, TowerDefinitionId = definitionId,
+            Type = GameCommandType.PlaceTower, TowerDefinitionId = definitionId,
             X = position.X, Y = position.Y
         }, () => session.TryPlaceTower(definitionId, position));
 
     private bool TryUpgradeTower(GameSession session, int towerId) =>
-        ApplyCommand(new GameCommand { PlayerId = 1, Type = GameCommandType.UpgradeTower, EntityId = towerId },
+        ApplyCommand(new GameCommand { Type = GameCommandType.UpgradeTower, EntityId = towerId },
             () => session.TryUpgradeTower(towerId));
 
     private bool TryChooseTowerDoctrine(GameSession session, int towerId, string doctrineId) =>
         ApplyCommand(new GameCommand
         {
-            PlayerId = 1, Type = GameCommandType.ChooseDoctrine, EntityId = towerId, DoctrineId = doctrineId
+            Type = GameCommandType.ChooseDoctrine, EntityId = towerId, DoctrineId = doctrineId
         }, () => session.TryChooseTowerDoctrine(towerId, doctrineId));
 
     private bool TrySpecializeTower(GameSession session, int towerId, string specializationId) =>
         ApplyCommand(new GameCommand
         {
-            PlayerId = 1, Type = GameCommandType.SpecializeTower, EntityId = towerId, SpecializationId = specializationId
+            Type = GameCommandType.SpecializeTower, EntityId = towerId, SpecializationId = specializationId
         }, () => session.TrySpecializeTower(towerId, specializationId));
 
     private bool TrySetTargetMode(GameSession session, int towerId, TargetMode mode) =>
         ApplyCommand(new GameCommand
         {
-            PlayerId = 1, Type = GameCommandType.SetTargetMode, EntityId = towerId, TargetMode = mode
+            Type = GameCommandType.SetTargetMode, EntityId = towerId, TargetMode = mode
         }, () => session.TrySetTargetMode(towerId, mode));
 
     private bool TrySellTower(GameSession session, int towerId) =>
-        ApplyCommand(new GameCommand { PlayerId = 1, Type = GameCommandType.SellTower, EntityId = towerId },
+        ApplyCommand(new GameCommand { Type = GameCommandType.SellTower, EntityId = towerId },
             () => session.TrySellTower(towerId));
 
     private bool TryPlaceGenerator(GameSession session, Vector2 position) =>
         ApplyCommand(new GameCommand
         {
-            PlayerId = 1, Type = GameCommandType.PlaceGenerator, X = position.X, Y = position.Y
+            Type = GameCommandType.PlaceGenerator, X = position.X, Y = position.Y
         }, () => session.TryPlaceGenerator(position));
 
     private bool TryUpgradeGenerator(GameSession session) =>
-        ApplyCommand(new GameCommand { PlayerId = 1, Type = GameCommandType.UpgradeGenerator },
+        ApplyCommand(new GameCommand { Type = GameCommandType.UpgradeGenerator },
             () => session.TryUpgradeGenerator());
 
     private bool TryDeployEmergencyDefense(GameSession session, Vector2 position) =>
         ApplyCommand(new GameCommand
         {
-            PlayerId = 1, Type = GameCommandType.DeployEmergencyDefense, X = position.X, Y = position.Y
+            Type = GameCommandType.DeployEmergencyDefense, X = position.X, Y = position.Y
         }, () => session.TryDeployEmergencyDefense(position));
 
     private bool TryOverdriveTower(GameSession session, int towerId) =>
-        ApplyCommand(new GameCommand { PlayerId = 1, Type = GameCommandType.OverdriveTower, EntityId = towerId },
+        ApplyCommand(new GameCommand { Type = GameCommandType.OverdriveTower, EntityId = towerId },
             () => session.TryOverdriveTower(towerId));
 
     private readonly record struct ApexInvestmentOption(TowerInstance Tower, float Score);

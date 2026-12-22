@@ -47,7 +47,6 @@ Active abilities keep players involved but become repetitive in dense late play.
 - manual timing remains a useful option
 - automation does not secretly change the ability
 - the UI clearly identifies the armed tower
-- co-op produces one shared authoritative activation
 
 Temporary tactical systems should create decisions rather than act as mandatory maintenance chores.
 
@@ -75,10 +74,9 @@ Dense tower defense needs a visual priority hierarchy:
 2. placement legality and range
 3. target status/counter information
 4. tower identity, level, and active state
-5. co-op intent
-6. cosmetic effects
+5. cosmetic effects
 
-Shape, line pattern, position, motion, and opacity should distinguish these systems before color alone. Similar cues must not compete: remote placement, remote selection, Auto, Slow, node effects, and range outlines each need separate visual grammar.
+Shape, line pattern, position, motion, and opacity should distinguish these systems before color alone. Placement previews, selection, Auto, Slow, node effects, and range outlines each need distinct cues.
 
 ## Persistence supports experimentation
 

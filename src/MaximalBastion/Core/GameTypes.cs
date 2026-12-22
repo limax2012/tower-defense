@@ -57,9 +57,6 @@ public enum GameState
     SaveSlots,
     RunHistory,
     RunHistoryField,
-    CoOpMenu,
-    CoOpLobby,
-    CoOpReconnect,
     Playing,
     Paused,
     Victory,
@@ -118,7 +115,6 @@ public readonly record struct InputSnapshot(
     bool LeftPressed,
     bool LeftReleased,
     bool RightPressed,
-    bool PingPressed,
     bool EscapePressed,
     bool PausePressed,
     bool DebugKeyPressed,
@@ -132,10 +128,7 @@ public readonly record struct InputSnapshot(
     bool EmergencyPressed,
     bool GeneratorPressed,
     bool OverdrivePressed,
-    string TextEntered,
-    bool BackspacePressed,
     bool EnterPressed,
-    bool CopyPressed = false,
     bool TabPressed = false,
     bool NavigateUpPressed = false,
     bool NavigateDownPressed = false,
@@ -230,25 +223,15 @@ public sealed class InputRouter
 {
     private KeyboardState _previousKeyboard;
     private MouseState _previousMouse;
-    private readonly Queue<char> _textInput = new();
     private readonly ViewportTransform _transform;
-    private long _nextBackspaceRepeatTimestamp;
     private bool _wasWindowActive;
     private bool _suppressLeftUntilRelease;
 
     public InputRouter(ViewportTransform transform) => _transform = transform;
 
-    public void QueueTextInput(char character)
-    {
-        if (char.IsLetterOrDigit(character) || character is '.' or ':' or '-' or '[' or ']')
-            _textInput.Enqueue(char.ToUpperInvariant(character));
-    }
-
     public void LoseWindowFocus()
     {
         _wasWindowActive = false;
-        _textInput.Clear();
-        _nextBackspaceRepeatTimestamp = 0;
     }
 
     public InputSnapshot Update(bool windowActive)
@@ -278,8 +261,6 @@ public sealed class InputRouter
         {
             _previousKeyboard = keyboard;
             _previousMouse = mouse;
-            _textInput.Clear();
-            _nextBackspaceRepeatTimestamp = 0;
             _wasWindowActive = windowActive;
             _suppressLeftUntilRelease = leftDown;
             return InactiveSnapshot(logical);
@@ -289,16 +270,11 @@ public sealed class InputRouter
         var suppressLeft = _suppressLeftUntilRelease;
         if (!leftDown) _suppressLeftUntilRelease = false;
         var controlDown = keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl);
-        var textEntered = DrainTextInput();
-        if (controlDown) textEntered = "";
-        if (controlDown && IsPressed(keyboard, _previousKeyboard, Keys.V))
-            textEntered = ClipboardService.TryGetText() ?? "";
         var snapshot = new InputSnapshot(
             logical,
             !suppressLeft && (platformPointer?.LeftPressed ?? mouse.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed && _previousMouse.LeftButton != Microsoft.Xna.Framework.Input.ButtonState.Pressed),
             !suppressLeft && (platformPointer?.LeftReleased ?? mouse.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Released && _previousMouse.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed),
             platformPointer?.RightPressed ?? mouse.RightButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed && _previousMouse.RightButton != Microsoft.Xna.Framework.Input.ButtonState.Pressed,
-            platformPointer?.MiddlePressed ?? mouse.MiddleButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed && _previousMouse.MiddleButton != Microsoft.Xna.Framework.Input.ButtonState.Pressed,
             IsPressed(keyboard, _previousKeyboard, Microsoft.Xna.Framework.Input.Keys.Escape),
             IsPressed(keyboard, _previousKeyboard, Microsoft.Xna.Framework.Input.Keys.P),
             IsPressed(keyboard, _previousKeyboard, Microsoft.Xna.Framework.Input.Keys.F4),
@@ -312,10 +288,7 @@ public sealed class InputRouter
             IsPressed(keyboard, _previousKeyboard, Microsoft.Xna.Framework.Input.Keys.Q),
             IsPressed(keyboard, _previousKeyboard, Microsoft.Xna.Framework.Input.Keys.G),
             IsPressed(keyboard, _previousKeyboard, Microsoft.Xna.Framework.Input.Keys.E),
-            textEntered,
-            ShouldBackspace(keyboard),
             IsPressed(keyboard, _previousKeyboard, Microsoft.Xna.Framework.Input.Keys.Enter),
-            controlDown && IsPressed(keyboard, _previousKeyboard, Keys.C),
             IsPressed(keyboard, _previousKeyboard, Keys.Tab),
             IsPressed(keyboard, _previousKeyboard, Keys.Up),
             IsPressed(keyboard, _previousKeyboard, Keys.Down),
@@ -344,28 +317,7 @@ public sealed class InputRouter
         return snapshot;
     }
 
-    private static InputSnapshot InactiveSnapshot(Vector2 mousePosition) => new(
-        MousePosition: mousePosition,
-        LeftPressed: false,
-        LeftReleased: false,
-        RightPressed: false,
-        PingPressed: false,
-        EscapePressed: false,
-        PausePressed: false,
-        DebugKeyPressed: false,
-        IsMouseOverLogicalCanvas: false,
-        TowerHotkey: 0,
-        UpgradePressed: false,
-        SellPressed: false,
-        TargetPressed: false,
-        StartWavePressed: false,
-        SpeedPressed: false,
-        EmergencyPressed: false,
-        GeneratorPressed: false,
-        OverdrivePressed: false,
-        TextEntered: "",
-        BackspacePressed: false,
-        EnterPressed: false);
+    private static InputSnapshot InactiveSnapshot(Vector2 mousePosition) => new() { MousePosition = mousePosition };
 
     internal static bool IsSellShortcutPressed(KeyboardState current, KeyboardState previous)
         // DesktopGL reports the numpad Del key as Decimal, independently of dedicated Delete.
@@ -373,25 +325,6 @@ public sealed class InputRouter
 
     private static bool IsPressed(KeyboardState current, KeyboardState previous, Microsoft.Xna.Framework.Input.Keys key)
         => current.IsKeyDown(key) && !previous.IsKeyDown(key);
-
-    private bool ShouldBackspace(KeyboardState keyboard)
-    {
-        if (!keyboard.IsKeyDown(Keys.Back))
-        {
-            _nextBackspaceRepeatTimestamp = 0;
-            return false;
-        }
-
-        var now = System.Diagnostics.Stopwatch.GetTimestamp();
-        if (!_previousKeyboard.IsKeyDown(Keys.Back))
-        {
-            _nextBackspaceRepeatTimestamp = now + (long)(System.Diagnostics.Stopwatch.Frequency * 0.34);
-            return true;
-        }
-        if (_nextBackspaceRepeatTimestamp <= 0 || now < _nextBackspaceRepeatTimestamp) return false;
-        _nextBackspaceRepeatTimestamp = now + (long)(System.Diagnostics.Stopwatch.Frequency * 0.045);
-        return true;
-    }
 
     private static int GetTowerHotkey(KeyboardState current, KeyboardState previous)
     {
@@ -403,12 +336,5 @@ public sealed class InputRouter
         for (var index = 0; index < keys.Length; index++)
             if (IsPressed(current, previous, keys[index])) return index + 1;
         return 0;
-    }
-
-    private string DrainTextInput()
-    {
-        var characters = new List<char>();
-        while (_textInput.TryDequeue(out var character)) characters.Add(character);
-        return new string(characters.ToArray());
     }
 }

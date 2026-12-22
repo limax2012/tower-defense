@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 
 namespace MaximalBastion.Simulation.Planning;
 
@@ -212,5 +211,5 @@ public static class ApexAllocationSearch
         };
     }
 
-    private static GameCommand Command(GameCommandType type, int entityId = 0) => new() { PlayerId = 1, Type = type, EntityId = entityId };
+    private static GameCommand Command(GameCommandType type, int entityId = 0) => new() { Type = type, EntityId = entityId };
 }

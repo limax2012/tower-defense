@@ -1,6 +1,6 @@
 # Prism Nullspace / Bastion / Signal Gauntlet
 
-The August 31, 2026 solo victory in run history contains a final layout of 30 towers, including six Apex upgrades. The history-guided planner purchases that defense from the ordinary empty starting board and independently verifies the 30-wave campaign. It finishes with 2,333 kills, zero leaks, one life, 198 credits and all 30 towers. The execution profile is oracle/expert, the seed is 1337, and selling is restricted to intermissions. The winning trace contains zero sales.
+The August 31, 2026 victory in run history contains a final layout of 30 towers, including six Apex upgrades. The history-guided planner purchases that defense from the ordinary empty starting board and independently verifies the 30-wave campaign. It finishes with 2,333 kills, zero leaks, one life, 198 credits and all 30 towers. The execution profile is oracle/expert, the seed is 1337, and selling is restricted to intermissions. The winning trace contains zero sales.
 
 ## Reproduce
 

@@ -2,7 +2,7 @@ using System.Text.Json;
 using MaximalBastion.Audio;
 using MaximalBastion.Combat;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Towers;
 using Microsoft.Xna.Framework;
 
@@ -134,8 +134,8 @@ internal static class ProtocolAudioTests
                     "Protocol presentation leaves every deterministic tick unchanged");
             }
             Check.Equal(1, count, "checksum comparison exercises an actual Protocol-origin event");
-            var observedState = observed.CaptureCoOpState(60, 0, false);
-            var silentState = silent.CaptureCoOpState(60, 0, false);
+            var observedState = observed.CaptureRuntimeState(60);
+            var silentState = silent.CaptureRuntimeState(60);
             silentState.RunId = observedState.RunId;
             Check.Equal(JsonSerializer.Serialize(silentState), JsonSerializer.Serialize(observedState),
                 "Protocol origin and playback do not add synchronized snapshot state");

@@ -2,7 +2,6 @@ using MaximalBastion.Audio;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Debugging;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Persistence;
 using MaximalBastion.Rendering;
 using MaximalBastion.UI;
@@ -28,13 +27,6 @@ public sealed class Game1 : Game
         "Audio/Music/SneakFocusMission",
         "Audio/Music/XylophoneBallad"
     ];
-    private const int OnlineCoOpPort = 28741;
-    // Commands are scheduled 200ms ahead to tolerate ordinary friend-to-friend
-    // jitter. Simulation runs locally on each peer; only commands and periodic
-    // checksums cross the link.
-    private const int NetworkInputDelayTicks = DeterministicSessionRunner.SimulationTicksPerSecond / 5;
-    private const int NetworkChecksumIntervalTicks = DeterministicSessionRunner.SimulationTicksPerSecond;
-    private const int NetworkChecksumHistoryTicks = DeterministicSessionRunner.SimulationTicksPerSecond * 12;
     private const float WindowSizeSaveDelaySeconds = 0.45f;
     private readonly GraphicsDeviceManager _graphics;
     private readonly UserSettings _settings;
@@ -60,33 +52,8 @@ public sealed class Game1 : Game
     private GameSession? _historyInspectionSession;
     private GameState _state = GameState.MainMenu;
     private string? _loadError;
-    private string _contentFingerprint = "";
-    private LanCoOpHost? _coOpHost;
-    private LanCoOpConnection? _coOpConnection;
-    private CancellationTokenSource? _networkCancellation;
-    private Task<LanCoOpConnection>? _connectionTask;
-    private Task<CoOpEnvelope?>? _receiveTask;
-    private readonly List<Task> _pendingNetworkSends = new();
-    private readonly Dictionary<long, string> _networkChecksums = new();
-    private readonly Dictionary<long, string> _remoteNetworkChecksums = new();
-    private readonly HashSet<long> _repliedChecksumTicks = new();
-    private readonly CoOpWaveReadyCoordinator _coOpWaveReady = new();
-    private readonly CoOpCursorTracker _coOpCursor = new();
-    private readonly CoOpHeartbeatMonitor _coOpHeartbeat = new();
-    private AuthoritativeCommandHost? _authoritativeCommands;
-    private DeterministicSessionRunner? _networkRunner;
-    private bool _isNetworkHost;
-    private bool _networkStarted;
-    private bool _networkResyncing;
-    private int _localPlayerId = 1;
-    private long _nextClientRequestId = 1;
-    private long _lastSyncTick = -1;
-    private long _checksumSnapshotFenceTick = -1;
-    private OnlineHostEndpoint? _joinEndpoint;
-    private string _joinCode = "";
-    private float _reconnectRetryRemaining;
     private readonly WaveCheckpointFlow _checkpoints;
-    private readonly Action<GameSession> _afterSoloStep;
+    private readonly Action<GameSession> _afterStep;
     private int? _activeSaveSlot;
     private GameState _saveSlotReturnState = GameState.MainMenu;
     private GameState _runHistoryReturnState = GameState.MainMenu;
@@ -111,7 +78,7 @@ public sealed class Game1 : Game
     {
         _settings = UserSettingsStore.Load();
         _checkpoints = new WaveCheckpointFlow(WriteAutosave);
-        _afterSoloStep = session => _checkpoints.AfterSoloStep(session, _settings);
+        _afterStep = session => _checkpoints.AfterStep(session, _settings);
 #if BLAZORGL
         // Browsers require a fresh user gesture for each fullscreen session.
         _settings.Fullscreen = false;
@@ -138,8 +105,7 @@ public sealed class Game1 : Game
         IsMouseVisible = true;
         Window.AllowUserResizing = true;
         Window.Title = "Maximal Bastion";
-        // Variable presentation permits 60/120/144 Hz rendering. Co-op gameplay
-        // remains on its own deterministic fixed-rate runner.
+        // Presentation can run at the display rate while the simulation steps at 60 Hz.
         IsFixedTimeStep = false;
     }
 
@@ -147,10 +113,6 @@ public sealed class Game1 : Game
     {
         _viewportTransform.Update(_graphics.PreferredBackBufferWidth, _graphics.PreferredBackBufferHeight);
         _input = new InputRouter(_viewportTransform);
-        Window.TextInput += (_, args) =>
-        {
-            if (HasWindowInputFocus()) _input.QueueTextInput(args.Character);
-        };
         Deactivated += (_, _) =>
         {
             _focusInterrupted = true;
@@ -181,11 +143,6 @@ public sealed class Game1 : Game
         {
             var contentDirectory = Path.Combine(AppContext.BaseDirectory, "ContentData");
             _content = new ContentLoader(contentDirectory).Load();
-#if BLAZORGL
-            _contentFingerprint = "browser-solo";
-#else
-            _contentFingerprint = BuildFingerprint.Compute(contentDirectory);
-#endif
             var typography = UiTypography.Load(Content);
             var font = typography.Interface;
             _ui = new UIManager(font, typography.Display);
@@ -234,7 +191,7 @@ public sealed class Game1 : Game
 #endif
         UpdateViewportTransform();
         var focused = HasWindowInputFocus();
-        var advanceSolo = focused && !_focusInterrupted;
+        var advanceGame = focused && !_focusInterrupted;
         _focusInterrupted = !focused;
         var input = _input.Update(focused);
         if (input.FullscreenPressed) ToggleFullscreenFromHotkey();
@@ -242,9 +199,7 @@ public sealed class Game1 : Game
         AdvanceWindowSizePersistence(elapsedSeconds);
         _ui.AdvanceVisualTime(elapsedSeconds);
         if (_state == GameState.MainMenu) _ui.AdvanceMainMenuBattle(elapsedSeconds);
-        _audio?.Update(elapsedSeconds, _state == GameState.Playing && (advanceSolo || _networkRunner is not null));
-        _coOpCursor.Advance(elapsedSeconds);
-        SyncRemoteCoOpCursor();
+        _audio?.Update(elapsedSeconds, _state == GameState.Playing && advanceGame);
 
         if (_loadError is not null)
         {
@@ -281,18 +236,8 @@ public sealed class Game1 : Game
             case GameState.RunHistoryField:
                 UpdateRunHistoryField(input);
                 break;
-            case GameState.CoOpMenu:
-                HandleCoOpMenuAction(WithUiAudio(_ui.HandleCoOpMenu(input)));
-                break;
-            case GameState.CoOpLobby:
-                UpdateCoOpLobby(input);
-                break;
-            case GameState.CoOpReconnect:
-                UpdateCoOpReconnect(input, gameTime);
-                break;
             case GameState.Playing:
-                // A peer losing focus cannot stop the shared command clock.
-                if (advanceSolo || _networkRunner is not null) UpdatePlaying(input, gameTime);
+                if (advanceGame) UpdatePlaying(input, gameTime);
                 break;
             case GameState.Paused:
                 if (_session is not null)
@@ -302,21 +247,12 @@ public sealed class Game1 : Game
                 break;
             case GameState.Victory:
             case GameState.Defeat:
-                var resultState = _state;
-                if (_networkRunner is not null) PollNetwork();
-                if (_state != resultState) break;
-                HandleResultAction(WithUiAudio(_ui.HandleResultInput(input, resultState == GameState.Victory)));
-                if (_networkRunner is not null && _session is not null && _state == resultState)
-                {
-                    _networkRunner.Advance(gameTime.ElapsedGameTime.TotalSeconds);
-                    if (!_session.IsVictory && !_session.IsDefeat) _state = GameState.Playing;
-                }
+                HandleResultAction(WithUiAudio(_ui.HandleResultInput(input, _state == GameState.Victory)));
                 break;
             case GameState.DefeatField:
-                UpdateDefeatField(input, gameTime);
+                UpdateDefeatField(input);
                 break;
         }
-
 
         if (!_uiActionAudioPlayed)
         {
@@ -328,25 +264,14 @@ public sealed class Game1 : Game
             }
         }
 
-        var connectionTimedOut = _coOpConnection is not null && _coOpHeartbeat.Advance(elapsedSeconds);
-        _ui?.SetCoOpLinkSilence(_coOpHeartbeat.SilenceSeconds);
-        if (connectionTimedOut)
-            HandleConnectionLoss("CONNECTION TIMED OUT", "No co-op traffic was received for 15 seconds.");
-
         RecordTerminalRun();
 
         base.Update(gameTime);
     }
 
-    private void UpdateDefeatField(InputSnapshot input, GameTime gameTime)
+    private void UpdateDefeatField(InputSnapshot input)
     {
         if (_session is null) return;
-        if (_networkRunner is not null)
-        {
-            PollNetwork();
-            if (_state != GameState.DefeatField || _session is null) return;
-            _networkRunner.Advance(gameTime.ElapsedGameTime.TotalSeconds);
-        }
         if (WithUiAudio(_ui.HandleDefeatFieldInput(input)) == UiAction.ViewResults)
         {
             PrepareTerminalResultScreen();
@@ -359,49 +284,20 @@ public sealed class Game1 : Game
     private void UpdatePlaying(InputSnapshot input, GameTime gameTime)
     {
         if (_session is null) return;
-        if (_networkRunner is not null) PollNetwork();
-        if (_session is null || _state != GameState.Playing) return;
-        if (_networkRunner is not null && input.PingPressed && input.IsMouseOverLogicalCanvas &&
-            input.MousePosition.X >= 0 && input.MousePosition.X < GameConstants.MapWidth &&
-            input.MousePosition.Y >= GameConstants.TopBarHeight && input.MousePosition.Y <= GameConstants.LogicalHeight)
-            SendCoOpPing(input.MousePosition);
         _debug.Update(input);
-        Action<GameCommand>? commandSink = _networkRunner is null ? null : SubmitLocalNetworkCommand;
-        var action = WithUiAudio(_ui.HandleGameplayInput(input, _session, commandSink, _localPlayerId));
-        if (_networkRunner is null && action == UiAction.Pause)
+        var action = WithUiAudio(_ui.HandleGameplayInput(input, _session));
+        if (action == UiAction.Pause)
         {
             _ui.PreparePauseScreen();
             _state = GameState.Paused;
             return;
         }
-        if (_networkRunner is not null && action == UiAction.Restart)
-        {
-            Restart();
-            return;
-        }
-        if (_networkRunner is not null && action == UiAction.MainMenu)
-        {
-            BeginMainMenuTransition();
-            return;
-        }
 
-        if (!(_session.IsCoOp && _session.IsCoOpPaused))
-        {
-            var fieldInput = input.MousePosition.Y < GameConstants.TopBarHeight
-                ? input with { MousePosition = new Vector2(-1), LeftPressed = false }
-                : input;
-            _session.HandleWorldInput(fieldInput, commandSink, _localPlayerId);
-        }
-        SendLocalCoOpCursor(input);
-        if (_networkRunner is null)
-        {
-            _session.Update(gameTime.ElapsedGameTime.TotalSeconds, _afterSoloStep);
-        }
-        else
-        {
-            _networkRunner.Advance(gameTime.ElapsedGameTime.TotalSeconds);
-            if (_coOpWaveReady.StartQueued && _session.Waves.IsActive) ResetCoOpWaveReadyState(_isNetworkHost);
-        }
+        var fieldInput = input.MousePosition.Y < GameConstants.TopBarHeight
+            ? input with { MousePosition = new Vector2(-1), LeftPressed = false }
+            : input;
+        _session.HandleWorldInput(fieldInput);
+        _session.Update(gameTime.ElapsedGameTime.TotalSeconds, _afterStep);
         if (_session.IsVictory)
         {
             PrepareTerminalResultScreen();
@@ -416,21 +312,15 @@ public sealed class Game1 : Game
 
     private void HandleMenuAction(UiAction action)
     {
-        if (action == UiAction.OpenSoloSetup)
+        if (action == UiAction.OpenGameSetup)
         {
-            _ui.PrepareGameSetup(false);
-            _state = GameState.GameSetup;
-        }
-        else if (action == UiAction.OpenCoOpSetup)
-        {
-            _ui.PrepareGameSetup(true);
+            _ui.PrepareGameSetup();
             _state = GameState.GameSetup;
         }
         else if (action == UiAction.Play)
         {
             BeginDefenseLoading(_ui.SelectedMapId, _ui.SelectedDifficultyId, _ui.SelectedChallengeId);
         }
-        else if (action == UiAction.HostCoOp) BeginHostingCoOp();
         else if (action == UiAction.ReleaseNotes) _state = GameState.ReleaseNotes;
         else if (action == UiAction.Settings)
         {
@@ -440,7 +330,6 @@ public sealed class Game1 : Game
         else if (action == UiAction.LoadGame) OpenSaveSlots(false, GameState.MainMenu);
         else if (action == UiAction.RunHistory) OpenRunHistory();
         else if (action == UiAction.MainMenu) _state = GameState.MainMenu;
-        else if (action == UiAction.CoOp) _state = GameState.CoOpMenu;
         else if (action == UiAction.Exit) Exit();
     }
 
@@ -531,7 +420,7 @@ public sealed class Game1 : Game
                 _loadingTransitionPhase = 1;
                 return;
             case 1:
-                if (!LoadSaveSlot(slot, hostCoOp: false, deferPlaying: true))
+                if (!LoadSaveSlot(slot, deferPlaying: true))
                 {
                     _pendingDefenseSaveSlot = null;
                     PlatformServices.LoadingTransitionCompleter?.Invoke();
@@ -557,7 +446,7 @@ public sealed class Game1 : Game
     {
         if (!PlatformCapabilities.StagedRuntimeTransitions)
         {
-            CleanupNetwork();
+            CloseDefense();
             _state = GameState.MainMenu;
             PlatformServices.RuntimeStageSetter?.Invoke("main menu");
             return;
@@ -583,7 +472,7 @@ public sealed class Game1 : Game
                 _loadingTransitionPhase = 1;
                 return;
             case 1:
-                CleanupNetwork();
+                CloseDefense();
                 SetLoadingPresentationStatus("FINALIZING MAIN MENU");
                 _loadingTransitionPhase = 2;
                 return;
@@ -621,8 +510,7 @@ public sealed class Game1 : Game
         if (action is UiAction.DeleteSaveSlot or UiAction.DeleteRunHistory)
             _audio.PlayUiDelete();
         else if (action is UiAction.CloseSettings or UiAction.CloseSaveSlots or UiAction.CloseRunHistory or
-                 UiAction.CloseRunHistoryField or UiAction.MainMenu or UiAction.Exit ||
-                 action == UiAction.CoOp && _state == GameState.GameSetup)
+                 UiAction.CloseRunHistoryField or UiAction.MainMenu or UiAction.Exit)
             _audio.PlayUiBack();
         else
             _audio.PlayUiConfirm();
@@ -644,630 +532,10 @@ public sealed class Game1 : Game
         return WithUiAudio(action);
     }
 
-    private void HandleCoOpMenuAction(UiAction action)
+    private void CloseDefense()
     {
-        switch (action)
-        {
-            case UiAction.OpenCoOpSetup:
-                _ui.PrepareGameSetup(true);
-                _state = GameState.GameSetup;
-                break;
-            case UiAction.JoinCoOp:
-                BeginJoiningCoOp(_ui.JoinHostInput, _ui.JoinCodeInput);
-                break;
-            case UiAction.MainMenu:
-                CleanupNetwork();
-                _state = GameState.MainMenu;
-                break;
-        }
-    }
-
-    private void BeginHostingCoOp(GameSession? restoredSession = null, int? saveSlot = null,
-        bool preserveMusic = false)
-    {
-        CleanupNetwork(preserveMusic);
-        try
-        {
-            restoredSession?.ConfigureCoOp(1);
-            AssignSession(restoredSession, preserveMusic, loadedCheckpoint: true);
-            _activeSaveSlot = saveSlot is > SaveSlotRepository.AutosaveSlot ? saveSlot : null;
-            _networkCancellation = new CancellationTokenSource();
-            _coOpHost = new LanCoOpHost(OnlineCoOpPort, buildFingerprint: _contentFingerprint);
-            _coOpHost.Start();
-            _isNetworkHost = true;
-            _localPlayerId = 1;
-            _authoritativeCommands = new AuthoritativeCommandHost();
-            _ui.SetCoOpConnectionState(false);
-            _connectionTask = _coOpHost.AcceptPlayerAsync(_networkCancellation.Token);
-            _ui.SetCoOpLobbyStatus(restoredSession is null ? "HOSTING ONLINE CO-OP" : "HOSTING SAVED CO-OP",
-                restoredSession is null
-                    ? $"Share this code and your public IP. Forward TCP {OnlineCoOpPort} to this PC."
-                    : $"Saved wave {restoredSession.CurrentWave} is ready. Share this code; the restored match begins when your friend joins.",
-                _coOpHost.JoinCode);
-            _state = GameState.CoOpLobby;
-        }
-        catch (Exception exception)
-        {
-            CleanupNetwork();
-            _ui.SetCoOpLobbyStatus("HOST COULD NOT START", exception.Message);
-            _state = GameState.CoOpLobby;
-        }
-    }
-
-    private void BeginJoiningCoOp(string hostInput, string joinCode)
-    {
-        CleanupNetwork();
-        try
-        {
-            var endpoint = OnlineHostEndpoint.Parse(hostInput, OnlineCoOpPort);
-            _networkCancellation = new CancellationTokenSource();
-            _isNetworkHost = false;
-            _localPlayerId = 2;
-            _joinEndpoint = endpoint;
-            _joinCode = joinCode.Trim().ToUpperInvariant();
-            _connectionTask = LanCoOpClient.ConnectAsync(endpoint.Host, endpoint.Port, joinCode, _networkCancellation.Token, _contentFingerprint);
-            _ui.SetCoOpConnectionState(false);
-            _ui.SetCoOpLobbyStatus("JOINING ONLINE CO-OP", $"Connecting to {endpoint.Host}:{endpoint.Port}...", joinCode);
-            _state = GameState.CoOpLobby;
-        }
-        catch (Exception exception)
-        {
-            CleanupNetwork();
-            _ui.SetCoOpLobbyStatus("ADDRESS NOT VALID", exception.Message, joinCode);
-            _state = GameState.CoOpLobby;
-        }
-    }
-
-    private void UpdateCoOpLobby(InputSnapshot input)
-    {
-        if (WithUiAudio(_ui.HandleCoOpLobby(input)) == UiAction.MainMenu)
-        {
-            CleanupNetwork();
-            _state = GameState.CoOpMenu;
-            return;
-        }
-
-        CompletePendingConnection(false);
-        PollNetwork();
-    }
-
-    private void UpdateCoOpReconnect(InputSnapshot input, GameTime gameTime)
-    {
-        if (WithUiAudio(_ui.HandleCoOpReconnect(input)) == UiAction.MainMenu)
-        {
-            CleanupNetwork();
-            _state = GameState.CoOpMenu;
-            return;
-        }
-
-        if (!_isNetworkHost && _coOpConnection is null && _connectionTask is null && _joinEndpoint is { } endpoint)
-        {
-            _reconnectRetryRemaining -= (float)gameTime.ElapsedGameTime.TotalSeconds;
-            if (_reconnectRetryRemaining <= 0)
-            {
-                _connectionTask = LanCoOpClient.ConnectAsync(endpoint.Host, endpoint.Port, _joinCode, _networkCancellation?.Token ?? CancellationToken.None, _contentFingerprint);
-                _reconnectRetryRemaining = 2f;
-                _ui.SetCoOpLobbyStatus("RECONNECTING TO HOST", $"Trying {endpoint.Host}:{endpoint.Port}.", _joinCode);
-            }
-        }
-
-        CompletePendingConnection(true);
-        PollNetwork();
-    }
-
-    private void CompletePendingConnection(bool reconnecting)
-    {
-        if (_connectionTask is not { IsCompleted: true } connectionTask) return;
-        _connectionTask = null;
-        try
-        {
-            _coOpConnection = connectionTask.GetAwaiter().GetResult();
-            _coOpHeartbeat.MarkInboundActivity();
-            _ui.SetCoOpConnectionState(true, true);
-            _receiveTask = null;
-            _pendingNetworkSends.Clear();
-            if (_isNetworkHost)
-            {
-                if (_session is null || _networkRunner is null) InitializeHostSession();
-                if (reconnecting) _authoritativeCommands?.BeginRequestSession(2);
-                _networkResyncing = false;
-                _ui.SetCoOpLobbyStatus(reconnecting ? "PLAYER 2 RECONNECTED" : "PLAYER 2 CONNECTED",
-                    "Sending the host's authoritative match state...", _coOpHost?.JoinCode ?? "");
-                SendAuthoritativeSnapshot(reconnecting ? "Reconnect state" : "Initial state");
-            }
-            else
-            {
-                _ui.SetCoOpLobbyStatus(reconnecting ? "LINK RESTORED" : "CONNECTED",
-                    "Receiving the host's authoritative match state...", _joinCode);
-            }
-        }
-        catch (Exception exception)
-        {
-            if (_isNetworkHost && _coOpHost is not null && _networkCancellation is not null)
-            {
-                _connectionTask = _coOpHost.AcceptPlayerAsync(_networkCancellation.Token);
-                _ui.SetCoOpLobbyStatus("WAITING FOR PLAYER 2", "A connection attempt was rejected; the host is still available.", _coOpHost.JoinCode);
-                return;
-            }
-            if (reconnecting)
-            {
-                _reconnectRetryRemaining = 2f;
-                _ui.SetCoOpLobbyStatus("RECONNECTING TO HOST", exception.GetBaseException().Message, _joinCode);
-                return;
-            }
-            SetNetworkFailure("CONNECTION FAILED", exception.GetBaseException().Message);
-        }
-    }
-
-    private void InitializeHostSession()
-    {
-        var session = _session;
-        if (session is null)
-        {
-            session = new GameSession(_content, _ui.SelectedMapId, _ui.SelectedDifficultyId, _ui.SelectedChallengeId);
-            AssignSession(session);
-            session.ConfigureCoOp(1);
-        }
-        else if (!session.IsCoOp)
-            session.ConfigureCoOp(1);
-        ResetCoOpWaveReadyState(false);
-        _networkRunner = new DeterministicSessionRunner(session);
-        AttachNetworkRunner();
-    }
-
-    private void ApplyAuthoritativeSnapshot(CoOpStateSnapshot snapshot)
-    {
-        _networkChecksums.Clear();
-        _remoteNetworkChecksums.Clear();
-        _repliedChecksumTicks.Clear();
-        var restored = GameSession.RestoreCoOpState(_content, snapshot, 2);
-        AssignSession(restored);
-        _networkRunner = new DeterministicSessionRunner(restored, snapshot.Tick);
-        _networkRunner.RestorePendingCommands(snapshot.PendingCommands);
-        AttachNetworkRunner();
-        _coOpWaveReady.ApplyState(snapshot.ReadyMask, snapshot.WaveStartQueued, snapshot.WaveEarlyBonusQueued);
-        _ui.SetCoOpWaveReadyState(_coOpWaveReady.ReadyMask, _coOpWaveReady.StartQueued, _coOpWaveReady.EarlyBonusQueued);
-        _lastSyncTick = snapshot.Tick - 1;
-        _checksumSnapshotFenceTick = snapshot.Tick;
-        _networkResyncing = false;
-        _networkStarted = false;
-        _ui.SetCoOpLobbyStatus("STATE SYNCHRONIZED", "Waiting for the host to resume both players...", _joinCode);
-        QueueSend(new CoOpEnvelope { Type = CoOpMessageType.Ready, PlayerId = 2, Ready = true });
-    }
-
-    private void PollNetwork()
-    {
-        for (var index = _pendingNetworkSends.Count - 1; index >= 0; index--)
-        {
-            var send = _pendingNetworkSends[index];
-            if (!send.IsCompleted) continue;
-            _pendingNetworkSends.RemoveAt(index);
-            if (send.IsFaulted)
-            {
-                HandleConnectionLoss("CONNECTION LOST", send.Exception?.GetBaseException().Message ?? "A network send failed.");
-                return;
-            }
-        }
-
-        if (_coOpConnection is null) return;
-        _receiveTask ??= _coOpConnection.ReceiveAsync(_networkCancellation?.Token ?? CancellationToken.None);
-        if (!_receiveTask.IsCompleted) return;
-        var receive = _receiveTask;
-        _receiveTask = null;
-        try
-        {
-            var envelope = receive.GetAwaiter().GetResult();
-            if (envelope is null)
-            {
-                HandleConnectionLoss("PLAYER DISCONNECTED", "The online co-op connection was closed.");
-                return;
-            }
-            HandleNetworkEnvelope(envelope);
-            _coOpHeartbeat.MarkInboundActivity();
-        }
-        catch (OperationCanceledException) when (_networkCancellation?.IsCancellationRequested == true)
-        {
-        }
-        catch (Exception exception)
-        {
-            HandleConnectionLoss("CONNECTION LOST", exception.GetBaseException().Message);
-        }
-    }
-
-    private void HandleNetworkEnvelope(CoOpEnvelope envelope)
-    {
-        if (!CoOpEnvelopeValidator.IsExpectedInbound(envelope, _isNetworkHost))
-            throw new InvalidDataException("The co-op peer sent a message reserved for the opposite connection direction.");
-
-        switch (envelope.Type)
-        {
-            case CoOpMessageType.StateSnapshot when !_isNetworkHost && envelope.State is not null:
-                ApplyAuthoritativeSnapshot(envelope.State);
-                break;
-            case CoOpMessageType.Ready when _isNetworkHost && envelope.PlayerId == 2 && envelope.Ready:
-                _networkStarted = true;
-                _networkResyncing = false;
-                _ui.SetCoOpConnectionState(true);
-                QueueSend(new CoOpEnvelope { Type = CoOpMessageType.Ready, PlayerId = 1, Ready = true });
-                _ui.SetCoOpLobbyStatus("DEFENSE LINKED", "Player 1 and Player 2 share credits and lives.", _coOpHost?.JoinCode ?? "");
-                ResumeNetworkSessionState();
-                break;
-            case CoOpMessageType.Ready when !_isNetworkHost && envelope.PlayerId == 1 && envelope.Ready:
-                _networkStarted = true;
-                _networkResyncing = false;
-                _ui.SetCoOpConnectionState(true);
-                _ui.SetCoOpLobbyStatus("DEFENSE LINKED", "Player 1 and Player 2 share credits and lives.", _ui.CoOpLobbyCode);
-                ResumeNetworkSessionState();
-                break;
-            case CoOpMessageType.WaveReady when _isNetworkHost && envelope.PlayerId == 2:
-                RegisterCoOpWaveReady(2);
-                break;
-            case CoOpMessageType.WaveReady when !_isNetworkHost && envelope.PlayerId == 1:
-                _coOpWaveReady.ApplyState(envelope.ReadyMask, envelope.Ready, envelope.EarlyBonus);
-                _ui.SetCoOpWaveReadyState(_coOpWaveReady.ReadyMask, _coOpWaveReady.StartQueued, _coOpWaveReady.EarlyBonusQueued);
-                break;
-            case CoOpMessageType.Ping when envelope.PlayerId != _localPlayerId:
-                ShowCoOpPing(new Vector2(envelope.X, envelope.Y), envelope.PlayerId);
-                break;
-            case CoOpMessageType.Cursor when envelope.PlayerId != _localPlayerId:
-                if (_coOpCursor.Receive(new Vector2(envelope.X, envelope.Y), envelope.PlayerId, envelope.EntityId,
-                        envelope.TowerDefinitionId, envelope.TacticalPlacement, envelope.HasPlacementPreview,
-                        new Vector2(envelope.PlacementX, envelope.PlacementY)))
-                    SyncRemoteCoOpCursor();
-                break;
-            case CoOpMessageType.CommandRequest when _isNetworkHost && _networkStarted && envelope.Command is not null:
-                QueueAuthoritativeCommand(envelope.Command with { PlayerId = 2 });
-                break;
-            case CoOpMessageType.AuthoritativeCommand when !_isNetworkHost && envelope.Command is not null:
-                if (!GameCommandValidator.IsStructurallyValid(envelope.Command) ||
-                    _networkRunner is null || !_networkRunner.Schedule(envelope.Tick, envelope.Command))
-                    RequestAuthoritativeResync("An authoritative command was malformed or arrived after its simulation tick.");
-                break;
-            case CoOpMessageType.CommandReceipt:
-                break;
-            case CoOpMessageType.TickSync:
-                HandleTickSync(envelope);
-                break;
-            case CoOpMessageType.ResyncRequest when _isNetworkHost:
-                SendAuthoritativeSnapshot(string.IsNullOrWhiteSpace(envelope.Message) ? "Client resynchronization" : envelope.Message);
-                break;
-            case CoOpMessageType.RestartRequest when _isNetworkHost && envelope.PlayerId == 2 && _networkStarted:
-                RestartCoOpAsHost();
-                break;
-            case CoOpMessageType.Rejected:
-                SetNetworkFailure("CONNECTION REJECTED", envelope.Message);
-                break;
-            case CoOpMessageType.Disconnect:
-                HandleConnectionLoss("PLAYER DISCONNECTED", envelope.Message);
-                break;
-        }
-    }
-
-    private void SubmitLocalNetworkCommand(GameCommand request)
-    {
-        if (!_networkStarted || _networkRunner is null) return;
-        if (request.Type == GameCommandType.StartWave)
-        {
-            RegisterCoOpWaveReady(_localPlayerId);
-            return;
-        }
-        request = request with { PlayerId = _localPlayerId, ClientRequestId = _nextClientRequestId++ };
-        if (_isNetworkHost) QueueAuthoritativeCommand(request);
-        else QueueSend(new CoOpEnvelope { Type = CoOpMessageType.CommandRequest, PlayerId = 2, Command = request });
-    }
-
-    private void RegisterCoOpWaveReady(int playerId)
-    {
-        if (_session is null || !_coOpWaveReady.RegisterReady(playerId, _session.CanStartWave, IsEarlyCallAvailable(_session))) return;
-        _ui.SetCoOpWaveReadyState(_coOpWaveReady.ReadyMask, _coOpWaveReady.StartQueued, _coOpWaveReady.EarlyBonusQueued);
-
-        if (!_isNetworkHost)
-        {
-            QueueSend(new CoOpEnvelope { Type = CoOpMessageType.WaveReady, PlayerId = 2, Ready = true });
-            return;
-        }
-
-        if (_coOpWaveReady.StartQueued)
-        {
-            QueueAuthoritativeCommand(new GameCommand
-            {
-                PlayerId = 1,
-                ClientRequestId = _nextClientRequestId++,
-                Type = GameCommandType.StartWave,
-                EarlyStartEligible = _coOpWaveReady.EarlyBonusQueued
-            });
-        }
-        BroadcastCoOpWaveReadyState();
-    }
-
-    private void BroadcastCoOpWaveReadyState()
-    {
-        if (!_isNetworkHost) return;
-        QueueSend(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.WaveReady,
-            PlayerId = 1,
-            ReadyMask = _coOpWaveReady.ReadyMask,
-            Ready = _coOpWaveReady.StartQueued,
-            EarlyBonus = _coOpWaveReady.EarlyBonusQueued
-        });
-    }
-
-    private static bool IsEarlyCallAvailable(GameSession session) =>
-        session.CurrentWave > 0 && session.IntermissionRemaining > 0;
-
-    private void ResetCoOpWaveReadyState(bool broadcast)
-    {
-        _coOpWaveReady.Reset();
-        _ui.SetCoOpWaveReadyState(0, false, false);
-        if (broadcast) BroadcastCoOpWaveReadyState();
-    }
-
-    private void SendCoOpPing(Vector2 position)
-    {
-        ShowCoOpPing(position, _localPlayerId);
-        QueueSend(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.Ping,
-            PlayerId = _localPlayerId,
-            X = position.X,
-            Y = position.Y
-        });
-    }
-
-    private void ShowCoOpPing(Vector2 position, int playerId)
-    {
-        if (_session is null || playerId is < 1 or > 2 || position.X < 0 || position.X >= GameConstants.MapWidth ||
-            position.Y < GameConstants.TopBarHeight || position.Y > GameConstants.LogicalHeight) return;
-        _session.Effects.AddPing(position, playerId == 1 ? ColorPalette.Cyan : ColorPalette.Coral);
-    }
-
-    private void SyncRemoteCoOpCursor() =>
-        _ui?.SetRemoteCoOpCursor(_coOpCursor.RemotePosition, _coOpCursor.RemotePlayerId, _coOpCursor.RemoteEntityId,
-            _coOpCursor.RemotePlacementTowerId, _coOpCursor.RemoteTacticalPlacement,
-            _coOpCursor.RemoteHasPlacementPreview,
-            _coOpCursor.RemotePlacementPreviewPosition);
-
-    private void QueueAuthoritativeCommand(GameCommand request)
-    {
-        if (!_networkStarted || _authoritativeCommands is null || _networkRunner is null) return;
-        var receipt = _authoritativeCommands.Sequence(request);
-        QueueSend(new CoOpEnvelope { Type = CoOpMessageType.CommandReceipt, PlayerId = request.PlayerId, Receipt = receipt });
-        if (!receipt.Accepted || receipt.Duplicate) return;
-        var scheduledTick = _networkRunner.Tick + NetworkInputDelayTicks;
-        if (!_networkRunner.Schedule(scheduledTick, receipt.Command))
-        {
-            SetNetworkFailure("SYNCHRONIZATION LOST", "The host could not schedule an authoritative command.");
-            return;
-        }
-        QueueSend(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.AuthoritativeCommand,
-            PlayerId = request.PlayerId,
-            Command = receipt.Command,
-            Tick = scheduledTick
-        });
-    }
-
-    private void QueueSend(CoOpEnvelope envelope)
-    {
-        if (_coOpConnection is null) return;
-        if (_pendingNetworkSends.Count >= LanCoOpConnection.MaximumQueuedSends)
-        {
-            HandleConnectionLoss("CONNECTION STALLED", "Outbound co-op traffic stopped draining; the match was paused for reconnection.");
-            return;
-        }
-        _pendingNetworkSends.Add(_coOpConnection.SendAsync(envelope, _networkCancellation?.Token ?? CancellationToken.None));
-    }
-
-    private void AttachNetworkRunner()
-    {
-        if (_networkRunner is null) return;
-        _networkRunner.TickCompleted += OnNetworkTickCompleted;
-        _networkChecksums[_networkRunner.Tick] = SessionChecksum.Compute(_session!, _networkRunner.Tick);
-    }
-
-    private void OnNetworkTickCompleted(long tick)
-    {
-        if (_isNetworkHost && _networkStarted && _session is not null)
-            _checkpoints.Capture(_session);
-
-        // Checksums are synchronization samples, not part of simulation. Hashing
-        // every entity at all 60 local ticks would waste substantial endgame CPU;
-        // both peers instead hash the same once-per-second deterministic boundary.
-        if (_session is null || _networkRunner is null || !_networkStarted ||
-            tick % NetworkChecksumIntervalTicks != 0) return;
-        var checksum = SessionChecksum.Compute(_session, tick);
-        _networkChecksums[tick] = checksum;
-        foreach (var expired in _networkChecksums.Keys.Where(value => value < tick - NetworkChecksumHistoryTicks).ToArray())
-            _networkChecksums.Remove(expired);
-        foreach (var expired in _remoteNetworkChecksums.Keys.Where(value => value < tick - NetworkChecksumHistoryTicks).ToArray())
-            _remoteNetworkChecksums.Remove(expired);
-        _repliedChecksumTicks.RemoveWhere(value => value < tick - NetworkChecksumHistoryTicks);
-
-        if (_isNetworkHost)
-        {
-            _lastSyncTick = tick;
-            QueueSend(new CoOpEnvelope { Type = CoOpMessageType.TickSync, PlayerId = 1, Tick = tick, Checksum = checksum });
-        }
-        CompareNetworkChecksum(tick);
-    }
-
-    private void HandleTickSync(CoOpEnvelope envelope)
-    {
-        if (_networkRunner is null || string.IsNullOrWhiteSpace(envelope.Checksum) ||
-            !CoOpChecksumWindow.IsAcceptable(_networkRunner.Tick, _checksumSnapshotFenceTick, envelope.Tick)) return;
-        _remoteNetworkChecksums[envelope.Tick] = envelope.Checksum;
-        CompareNetworkChecksum(envelope.Tick);
-    }
-
-    private void CompareNetworkChecksum(long tick)
-    {
-        if (!_networkStarted || !_networkChecksums.TryGetValue(tick, out var localChecksum) ||
-            !_remoteNetworkChecksums.TryGetValue(tick, out var remoteChecksum)) return;
-        if (!string.Equals(localChecksum, remoteChecksum, StringComparison.Ordinal))
-        {
-            if (_isNetworkHost) SendAuthoritativeSnapshot($"Automatic repair after divergence at tick {tick}");
-            else RequestAuthoritativeResync($"State differed at fixed tick {tick}.");
-            return;
-        }
-        if (!_isNetworkHost && _repliedChecksumTicks.Add(tick))
-            QueueSend(new CoOpEnvelope { Type = CoOpMessageType.TickSync, PlayerId = 2, Tick = tick, Checksum = localChecksum });
-    }
-
-    private void SendAuthoritativeSnapshot(string reason)
-    {
-        if (!_isNetworkHost || _networkResyncing || _coOpConnection is null || _session is null || _networkRunner is null) return;
-        _networkStarted = false;
-        _networkResyncing = true;
-        _ui.SetCoOpConnectionState(true, true);
-        _networkChecksums.Clear();
-        _remoteNetworkChecksums.Clear();
-        _repliedChecksumTicks.Clear();
-        var snapshot = _session.CaptureCoOpState(_networkRunner.Tick, _coOpWaveReady.ReadyMask,
-            _coOpWaveReady.StartQueued, _coOpWaveReady.EarlyBonusQueued);
-        _checksumSnapshotFenceTick = snapshot.Tick;
-        // Snapshot capture compacts expired telemetry source IDs. Hash the
-        // resulting authoritative state, not the pre-compaction state.
-        _networkChecksums[_networkRunner.Tick] = SessionChecksum.Compute(_session, _networkRunner.Tick);
-        snapshot.PendingCommands = _networkRunner.CapturePendingCommands();
-        QueueSend(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.StateSnapshot,
-            PlayerId = 1,
-            Tick = snapshot.Tick,
-            Message = reason,
-            State = snapshot
-        });
-        if (_state is GameState.Playing or GameState.Paused)
-        {
-            _ui.SetCoOpLobbyStatus("RESYNCHRONIZING", "The host is sending a clean authoritative state to Player 2.", _coOpHost?.JoinCode ?? "");
-            _state = GameState.CoOpReconnect;
-        }
-    }
-
-    private void RequestAuthoritativeResync(string reason)
-    {
-        if (_isNetworkHost || _networkResyncing || _coOpConnection is null) return;
-        _networkStarted = false;
-        _networkResyncing = true;
-        _ui.SetCoOpConnectionState(true, true);
-        _ui.SetCoOpLobbyStatus("RESYNCHRONIZING", "State drift was detected. Requesting a clean copy from the host...", _joinCode);
-        _state = GameState.CoOpReconnect;
-        QueueSend(new CoOpEnvelope { Type = CoOpMessageType.ResyncRequest, PlayerId = 2, Message = reason });
-    }
-
-    private void ResumeNetworkSessionState()
-    {
-        if (_session is null) return;
-        if (_session.IsVictory || _session.IsDefeat) PrepareTerminalResultScreen();
-        _state = _session.IsVictory ? GameState.Victory : _session.IsDefeat ? GameState.Defeat : GameState.Playing;
-    }
-
-    private void HandleConnectionLoss(string title, string detail)
-    {
-        if (_session is null || _networkRunner is null)
-        {
-            SetNetworkFailure(title, detail);
-            return;
-        }
-
-        DisposePeerConnection();
-        _networkStarted = false;
-        _networkResyncing = true;
-        _ui.SetCoOpConnectionState(false, true);
-        _networkChecksums.Clear();
-        _remoteNetworkChecksums.Clear();
-        _repliedChecksumTicks.Clear();
-        _state = GameState.CoOpReconnect;
-        if (_isNetworkHost && _coOpHost is not null && _networkCancellation is not null)
-        {
-            _connectionTask = _coOpHost.AcceptPlayerAsync(_networkCancellation.Token);
-            _ui.SetCoOpLobbyStatus("PLAYER 2 DISCONNECTED", "Rejoin with the same address and code.", _coOpHost.JoinCode);
-        }
-        else
-        {
-            _reconnectRetryRemaining = 0;
-            _ui.SetCoOpLobbyStatus("CONNECTION TO HOST LOST", "Reconnecting automatically...", _joinCode);
-        }
-    }
-
-    private void SetNetworkFailure(string title, string detail)
-    {
-        CleanupNetwork();
-        _ui.SetCoOpLobbyStatus(title, detail);
-        _state = GameState.CoOpLobby;
-    }
-
-    private void DisposePeerConnection()
-    {
-        var receive = _receiveTask;
-        _receiveTask = null;
-        var sends = _pendingNetworkSends.ToArray();
-        _pendingNetworkSends.Clear();
-        var connection = _coOpConnection;
-        _coOpConnection = null;
-        try { connection?.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch { }
-        if (receive is not null) _ = ObserveNetworkTaskAsync(receive);
-        foreach (var send in sends) _ = ObserveNetworkTaskAsync(send);
-        _coOpCursor.Reset();
-        _coOpHeartbeat.Reset();
-        SyncRemoteCoOpCursor();
-    }
-
-    private void CleanupNetwork(bool preserveMusic = false)
-    {
-        var pendingConnection = _connectionTask;
-        _connectionTask = null;
-        try { _networkCancellation?.Cancel(); } catch { }
-        DisposePeerConnection();
-        try { _coOpHost?.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch { }
-        if (pendingConnection is not null) _ = DisposePendingConnectionAsync(pendingConnection);
-        _networkCancellation?.Dispose();
-        _networkCancellation = null;
-        _coOpConnection = null;
-        _coOpHost = null;
-        _receiveTask = null;
-        _pendingNetworkSends.Clear();
-        _networkChecksums.Clear();
-        _remoteNetworkChecksums.Clear();
-        _repliedChecksumTicks.Clear();
-        _coOpWaveReady.Reset();
-        _ui?.SetCoOpWaveReadyState(0, false);
-        _ui?.SetCoOpConnectionState(false);
-        _authoritativeCommands = null;
-        _networkRunner = null;
-        _networkStarted = false;
-        _networkResyncing = false;
-        _isNetworkHost = false;
-        _localPlayerId = 1;
-        _nextClientRequestId = 1;
-        _lastSyncTick = -1;
-        _checksumSnapshotFenceTick = -1;
-        _joinEndpoint = null;
-        _joinCode = "";
-        _reconnectRetryRemaining = 0;
-        AssignSession(null, preserveMusic);
+        AssignSession(null);
         _activeSaveSlot = null;
-    }
-
-    private static async Task DisposePendingConnectionAsync(Task<LanCoOpConnection> pendingConnection)
-    {
-        try
-        {
-            var connection = await pendingConnection.ConfigureAwait(false);
-            await connection.DisposeAsync();
-        }
-        catch
-        {
-            // Cancellation and failed handshakes are expected during menu exits.
-        }
-    }
-
-    private static async Task ObserveNetworkTaskAsync(Task task)
-    {
-        try { await task.ConfigureAwait(false); }
-        catch { }
     }
 
     private void HandlePauseAction(UiAction action)
@@ -1281,7 +549,8 @@ public sealed class Game1 : Game
                 _settingsReturnState = GameState.Paused;
                 _state = GameState.Settings;
                 break;
-            case UiAction.Restart: Restart(); break;
+            case UiAction.RestartWave: RestartWave(); break;
+            case UiAction.Restart when _session?.IsSandbox == true: Restart(); break;
             case UiAction.MainMenu: BeginMainMenuTransition(); break;
         }
     }
@@ -1291,17 +560,11 @@ public sealed class Game1 : Game
         switch (action)
         {
             case UiAction.ContinueEndless:
-                if (_session is null) break;
-                if (_networkRunner is null)
+                if (_session?.BeginEndlessMode() == true)
                 {
-                    if (_session.BeginEndlessMode())
-                    {
-                        _checkpoints.Capture(_session);
-                        _state = GameState.Playing;
-                    }
+                    _checkpoints.Capture(_session);
+                    _state = GameState.Playing;
                 }
-                else
-                    SubmitLocalNetworkCommand(new GameCommand { PlayerId = _localPlayerId, Type = GameCommandType.ContinueEndless });
                 break;
             case UiAction.ViewField:
                 if (_session?.IsDefeat == true) _state = GameState.DefeatField;
@@ -1314,12 +577,7 @@ public sealed class Game1 : Game
 
     private void PrepareTerminalResultScreen()
     {
-        if (_session?.IsDefeat == true && TryReadRetryCheckpoint(out var checkpoint))
-        {
-            _ui.PrepareResultScreen(_session.CurrentWave, checkpoint.IsCoOp);
-            return;
-        }
-        _ui.PrepareResultScreen();
+        _ui.PrepareResultScreen(_session?.IsDefeat == true && TryReadRetryCheckpoint(out _) ? _session.CurrentWave : null);
     }
 
     private bool TryReadRetryCheckpoint(out SaveGameData checkpoint)
@@ -1355,13 +613,9 @@ public sealed class Game1 : Game
         try
         {
             var restored = WaveCheckpointFlow.RestoreRetry(_content, checkpoint);
-            var preserveMusic = _session is not null;
-            CleanupNetwork(preserveMusic);
-            AssignSession(restored, preserveMusic, loadedCheckpoint: true);
+            AssignSession(restored, preserveMusic: true, loadedCheckpoint: true);
             _activeSaveSlot = null;
-            _ui.SetSaveState(SaveSlotsExistSafely(), checkpoint.IsCoOp
-                ? "Co-op checkpoint continues solo."
-                : "");
+            _ui.SetSaveState(SaveSlotsExistSafely());
             _state = GameState.Playing;
             PlatformServices.RuntimeStageSetter?.Invoke("gameplay");
         }
@@ -1372,58 +626,23 @@ public sealed class Game1 : Game
         }
     }
 
+    private void RestartWave()
+    {
+        if (_session is not { CanRestartWave: true }) return;
+        var restored = _checkpoints.RestartWave(_content, _session);
+        if (restored is null) return;
+        AssignSession(restored, preserveMusic: true, loadedCheckpoint: true);
+        _state = GameState.Playing;
+    }
+
     private void Restart()
     {
-        if (_networkRunner is not null)
-        {
-            RequestCoOpRestart();
-            return;
-        }
         var mapId = _session?.Map.Definition.Id ?? _ui.SelectedMapId;
         var difficultyId = _session?.DifficultyId ?? _ui.SelectedDifficultyId;
         var challengeId = _session?.ChallengeId ?? _ui.SelectedChallengeId;
         AssignSession(new GameSession(_content, mapId, difficultyId, challengeId));
         _activeSaveSlot = null;
         _state = GameState.Playing;
-    }
-
-    private void RequestCoOpRestart()
-    {
-        if (_session is null || _networkRunner is null || !_networkStarted) return;
-        if (_isNetworkHost)
-        {
-            RestartCoOpAsHost();
-            return;
-        }
-
-        _networkStarted = false;
-        _networkResyncing = true;
-        _ui.SetCoOpConnectionState(true, true);
-        _ui.SetCoOpLobbyStatus("RESTART REQUESTED", "Waiting for the host to initialize a fresh shared defense...", _joinCode);
-        _state = GameState.CoOpReconnect;
-        QueueSend(new CoOpEnvelope { Type = CoOpMessageType.RestartRequest, PlayerId = 2 });
-    }
-
-    private void RestartCoOpAsHost()
-    {
-        if (!_isNetworkHost || _session is null || _coOpConnection is null) return;
-        var mapId = _session.Map.Definition.Id;
-        var difficultyId = _session.DifficultyId;
-        var challengeId = _session.ChallengeId;
-        AssignSession(new GameSession(_content, mapId, difficultyId, challengeId));
-        _session.ConfigureCoOp(1);
-        _activeSaveSlot = null;
-        _authoritativeCommands = new AuthoritativeCommandHost();
-        _networkRunner = new DeterministicSessionRunner(_session);
-        AttachNetworkRunner();
-        ResetCoOpWaveReadyState(false);
-        _lastSyncTick = -1;
-        _checksumSnapshotFenceTick = -1;
-        _networkStarted = true;
-        _networkResyncing = false;
-        _ui.SetCoOpLobbyStatus("RESTARTING CO-OP", "Sending both players a fresh defense on the same map...", _coOpHost?.JoinCode ?? "");
-        _state = GameState.CoOpReconnect;
-        SendAuthoritativeSnapshot("Host-authoritative co-op restart");
     }
 
     private void OpenSaveSlots(bool writeMode, GameState returnState, string? error = null)
@@ -1467,11 +686,6 @@ public sealed class Game1 : Game
             DuplicateSaveSlot(_ui.SelectedSaveSlot);
             return;
         }
-        if (action == UiAction.HostSavedGame)
-        {
-            LoadSaveSlot(_ui.SelectedSaveSlot, hostCoOp: true);
-            return;
-        }
         if (action != UiAction.ConfirmSaveSlot) return;
 
         var slot = _ui.SelectedSaveSlot;
@@ -1483,7 +697,7 @@ public sealed class Game1 : Game
         else if (PlatformCapabilities.StagedRuntimeTransitions)
             BeginSaveSlotLoading(slot);
         else
-            LoadSaveSlot(slot, hostCoOp: false);
+            LoadSaveSlot(slot);
     }
 
     private void OpenRunHistory(string? preferredRunId = null)
@@ -1656,27 +870,15 @@ public sealed class Game1 : Game
         }
     }
 
-    private bool LoadSaveSlot(int slot, bool hostCoOp, bool deferPlaying = false)
+    private bool LoadSaveSlot(int slot, bool deferPlaying = false)
     {
         try
         {
             var restored = SaveGameStore.Load(_content, slot);
             var preserveMusic = _session is not null;
-            if (hostCoOp)
-            {
-                _ui.SetSaveState(true, $"Hosting {SaveSlotLabel(slot).ToLowerInvariant()}; waiting for player 2.");
-                BeginHostingCoOp(restored, slot, preserveMusic);
-                return true;
-            }
-
-            CleanupNetwork(preserveMusic);
-            var resumedFromCoOp = restored.IsCoOp;
-            restored.ConfigureSolo();
             AssignSession(restored, preserveMusic, loadedCheckpoint: true);
             _activeSaveSlot = slot > SaveSlotRepository.AutosaveSlot ? slot : null;
-            _ui.SetSaveState(true, resumedFromCoOp
-                ? $"Continued co-op {SaveSlotLabel(slot).ToLowerInvariant()} solo after wave {restored.CurrentWave}."
-                : $"Loaded solo {SaveSlotLabel(slot).ToLowerInvariant()} after wave {restored.CurrentWave}.");
+            _ui.SetSaveState(true, $"Loaded {SaveSlotLabel(slot).ToLowerInvariant()} after wave {restored.CurrentWave}.");
             if (!deferPlaying)
             {
                 _state = GameState.Playing;
@@ -1768,10 +970,7 @@ public sealed class Game1 : Game
         {
             _gameRenderer.Draw(_spriteBatch, _primitives, presentedSession,
                 showTransientCombat: _state is not (GameState.DefeatField or GameState.RunHistoryField),
-                presentationLeadSeconds: _state == GameState.Playing
-                    ? _networkRunner?.PresentationLeadSeconds ?? presentedSession.PresentationLeadSeconds
-                    : 0,
-                foregroundTowerId: _state == GameState.Playing ? _ui.RemoteCoOpSelectedTowerId : 0,
+                presentationLeadSeconds: _state == GameState.Playing ? presentedSession.PresentationLeadSeconds : 0,
                 pinnedEnemy: _state == GameState.Playing ? _ui.SelectedEnemyIntelTarget(presentedSession) : null);
             if (_state == GameState.Playing || _state == GameState.Paused)
                 _debug.Draw(_spriteBatch, _primitives, presentedSession, gameTime.ElapsedGameTime.TotalSeconds > 0 ? (float)(1 / gameTime.ElapsedGameTime.TotalSeconds) : 0);
@@ -1858,32 +1057,6 @@ public sealed class Game1 : Game
             // the player an actionable persistence warning.
             _ui.SetSettingsStatus($"Settings applied for this session but could not be saved: {exception.GetBaseException().Message}");
         }
-    }
-
-    private void SendLocalCoOpCursor(InputSnapshot input)
-    {
-        if (_session is null || _networkRunner is null || !_networkStarted) return;
-        var placementTowerId = _session.PlacementTowerId ?? "";
-        var tacticalPlacement = _session.TacticalPlacement;
-        var hasPlacementPreview = (placementTowerId.Length > 0 || tacticalPlacement != TacticalPlacementKind.None) &&
-                                  _session.HasPlacementPreview && _session.PlacementFailure == PlacementFailure.None &&
-                                  !_session.IsCoOpPaused;
-        if (!_coOpCursor.TryCaptureLocal(input.MousePosition, input.IsMouseOverLogicalCanvas,
-                _session.SelectedTower?.Id ?? 0, placementTowerId, tacticalPlacement, hasPlacementPreview,
-                _session.PlacementPreviewPosition, out var cursor)) return;
-        QueueSend(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.Cursor,
-            PlayerId = _localPlayerId,
-            X = cursor.Position.X,
-            Y = cursor.Position.Y,
-            EntityId = _session.SelectedTower?.Id ?? 0,
-            TowerDefinitionId = placementTowerId,
-            TacticalPlacement = cursor.TacticalPlacement,
-            HasPlacementPreview = cursor.HasPlacementPreview,
-            PlacementX = cursor.PlacementPreviewPosition.X,
-            PlacementY = cursor.PlacementPreviewPosition.Y
-        });
     }
 
     private void ToggleFullscreenFromHotkey()
@@ -2070,7 +1243,10 @@ public sealed class Game1 : Game
     private void AssignSession(GameSession? session, bool preserveMusic = false, bool loadedCheckpoint = false)
     {
         _session = session;
-        _checkpoints.Reset(loadedCheckpoint ? session : null);
+        if (!loadedCheckpoint && session is { CurrentWave: 0 })
+            _checkpoints.BeginRun(session);
+        else
+            _checkpoints.Reset(loadedCheckpoint ? session : null);
         _lastRecordedResultKey = "";
         if (session is not null)
         {
@@ -2083,7 +1259,7 @@ public sealed class Game1 : Game
     {
         if (disposing)
         {
-            CleanupNetwork();
+            CloseDefense();
             _audio?.Dispose();
             _sceneTarget?.Dispose();
             _primitives?.Dispose();

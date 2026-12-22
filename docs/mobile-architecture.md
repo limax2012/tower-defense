@@ -44,15 +44,15 @@ The full map fits on screen. Pinch to zoom, drag to pan, and use Fit whole map t
 - A double-tap on a save's name or details opens the checkpoint, as does tapping Load. Loading during play asks for confirmation.
 - Career records show the record value and open the same defense report as History.
 - Pulse Plates and Plate Forge appear beside the field in modes that allow them. In Sandbox, Lab controls opens the options for enemies, ranks, signals, health, immortality, waves and towers.
-- Backgrounding pauses the simulation and audio. Returning requires an explicit resume. Checkpoints use the shared between-wave rules; the port does not invent mid-wave saves.
+- Backgrounding pauses the simulation and audio. Returning requires an explicit resume. The game saves checkpoints between waves.
 
-The initial port supports solo play. The existing direct TCP co-op transport remains a Windows feature. Windows, browser and mobile each maintain their own storage; there is no automatic cross-device save synchronization.
+Windows, browser and mobile each store their own saves and history on the device.
 
 ## Bridge and persistence
 
 Versioned JSON messages carry request IDs and the current run ID. The adapter validates requests, bounds input size, rejects stale run mutations, and retains a bounded receipt cache to prevent duplicate commands. Each gameplay step advances 1/60 second. Double speed schedules twice as many steps, and a fractional step smooths local rendering. Pauses and interruptions accrue no simulation time.
 
-The shared session captures the eligible wave checkpoint before applying automatic start. On defeat, `canRetryWave` enables `retryWave` for a matching checkpoint. The restored defense stays editable until the player starts the wave. Career records link to the latest report by run ID and retain campaign accomplishments through Endless.
+The shared session retains the opening setup and captures each eligible wave checkpoint before applying automatic start. During a paused active wave, `canRestartWave` enables the confirmed `restartWave` request. A suspended or historical session cannot restart. On defeat, `canRetryWave` enables `retryWave` for a matching checkpoint. The restored defense stays editable until the player starts the wave. Career records link to the latest report by run ID and retain campaign accomplishments through Endless.
 
 The native asset server binds only to IPv4 loopback, on an ephemeral port and a random path prefix, and serves a manifest of packaged assets. No remote service or internet connection is required to play. Android cleartext access is limited to loopback; WebView navigation is limited to that runtime origin and prefix. The web preview uses same-origin iframe messages. Mobile packages disable Jiterpreter runtime code generation for compatibility with WebViews that limit synchronous WebAssembly compilation; optimized packages use ahead-of-time compilation. See the [.NET runtime feature reference](https://github.com/dotnet/runtime/blob/main/src/mono/wasm/features.md).
 

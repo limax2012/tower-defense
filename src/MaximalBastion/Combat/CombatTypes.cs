@@ -1,6 +1,6 @@
 using MaximalBastion.Effects;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using Microsoft.Xna.Framework;
 
 namespace MaximalBastion.Combat;
@@ -108,7 +108,7 @@ public sealed class ProjectileInstance
 
     public void Expire() => IsExpired = true;
 
-    public ProjectileRuntimeState CaptureCoOpState() => new()
+    public ProjectileRuntimeState CaptureRuntimeState() => new()
     {
         X = Position.X,
         Y = Position.Y,
@@ -132,10 +132,10 @@ public sealed class ProjectileInstance
         Radius = Radius
     };
 
-    public static ProjectileInstance RestoreCoOpState(ProjectileRuntimeState data, IReadOnlyDictionary<int, EnemyInstance> enemies)
+    public static ProjectileInstance RestoreRuntimeState(ProjectileRuntimeState data, IReadOnlyDictionary<int, EnemyInstance> enemies)
     {
         if (!Enum.IsDefined(typeof(ProjectileKind), data.Kind))
-            throw new InvalidDataException("Network projectile kind is invalid.");
+            throw new InvalidDataException("Snapshot projectile kind is invalid.");
         enemies.TryGetValue(data.TargetEnemyId, out var target);
         return new ProjectileInstance(
             new Vector2(data.X, data.Y),

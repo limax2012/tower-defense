@@ -1,6 +1,6 @@
 using MaximalBastion.Enemies;
 using Microsoft.Xna.Framework;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 
 namespace MaximalBastion.Combat;
 
@@ -13,14 +13,14 @@ public sealed class ProjectileSystem
 
     public void Clear() => _projectiles.Clear();
 
-    public List<ProjectileRuntimeState> CaptureCoOpState() =>
-        _projectiles.Where(projectile => !projectile.IsExpired).Select(projectile => projectile.CaptureCoOpState()).ToList();
+    public List<ProjectileRuntimeState> CaptureRuntimeState() =>
+        _projectiles.Where(projectile => !projectile.IsExpired).Select(projectile => projectile.CaptureRuntimeState()).ToList();
 
-    public void RestoreCoOpState(IEnumerable<ProjectileRuntimeState> projectiles, IReadOnlyDictionary<int, EnemyInstance> enemies)
+    public void RestoreRuntimeState(IEnumerable<ProjectileRuntimeState> projectiles, IReadOnlyDictionary<int, EnemyInstance> enemies)
     {
         _projectiles.Clear();
         foreach (var projectile in projectiles)
-            _projectiles.Add(ProjectileInstance.RestoreCoOpState(projectile, enemies));
+            _projectiles.Add(ProjectileInstance.RestoreRuntimeState(projectile, enemies));
     }
 
     public void Update(float deltaSeconds, MaximalBastion.GameSession session)

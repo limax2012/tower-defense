@@ -1,6 +1,5 @@
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Persistence;
 using MaximalBastion.Rendering;
 using MaximalBastion.UI;
@@ -38,7 +37,7 @@ public sealed partial class VisualVerificationGame
             "The stocked Plate snaps to the road centerline and identifies its inventory source.", assertions);
         session.HandleWorldInput(Pointer(besideRoad.X, besideRoad.Y, true));
         Require(session.EmergencyInventory == 0 && session.EmergencyDefenses.Single().Position == storedSlot &&
-                session.StartNextWave(true),
+                session.StartNextWave(),
             "Clicking beside the road deploys the stored Plate at its preview.", assertions);
         session.BeginEmergencyPlacement();
         var paidSlot = VerifyTacticalSnap(hud, session, besideRoad, assertions);
@@ -79,15 +78,13 @@ public sealed partial class VisualVerificationGame
             "Clicking the unavailable Plate preview leaves the field and funds intact.", assertions);
         session.Economy.AddCredits(credits);
 
-        session.ConfigureCoOp(2);
-        var commands = new List<GameCommand>();
         var beforeCancel = session.Economy.Credits;
         var cancel = Pointer(last.X, last.Y) with { RightPressed = true };
-        hud.HandleGameplayInput(cancel, session, commands.Add, 2);
-        session.HandleWorldInput(cancel, commands.Add, 2);
-        Require(session.TacticalPlacement == TacticalPlacementKind.None && commands.Count == 0 &&
+        hud.HandleGameplayInput(cancel, session);
+        session.HandleWorldInput(cancel);
+        Require(session.TacticalPlacement == TacticalPlacementKind.None &&
                 session.EmergencyDefenses.Count == 2 && session.Economy.Credits == beforeCancel,
-            "Right-click releases a paid Plate in co-op without issuing a purchase or changing the field.", assertions);
+            "Right-click releases a paid Plate without issuing a purchase or changing the field.", assertions);
 
         var sandbox = new GameSession(content, "foundry_loop", "normal", "sandbox_lab");
         sandbox.BeginEmergencyPlacement();

@@ -2,8 +2,6 @@ using MaximalBastion.Core;
 using MaximalBastion.Analytics;
 using MaximalBastion.Data;
 using MaximalBastion.Enemies;
-using MaximalBastion.Effects;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Persistence;
 using MaximalBastion.Rendering;
 using MaximalBastion.Towers;
@@ -17,23 +15,18 @@ namespace MaximalBastion.UI;
 public enum UiAction
 {
     None,
-    OpenSoloSetup,
-    OpenCoOpSetup,
+    OpenGameSetup,
     Play,
     ReleaseNotes,
     Settings,
     PreviewSettings,
     ApplySettings,
     CloseSettings,
-    CoOp,
-    HostCoOp,
-    JoinCoOp,
     Pause,
     Resume,
     SaveGame,
     LoadGame,
     ConfirmSaveSlot,
-    HostSavedGame,
     DuplicateSaveSlot,
     DeleteSaveSlot,
     CloseSaveSlots,
@@ -43,6 +36,7 @@ public enum UiAction
     DeleteRunHistory,
     CloseRunHistory,
     Restart,
+    RestartWave,
     RetryWave,
     ContinueEndless,
     ViewField,
@@ -58,12 +52,6 @@ public sealed partial class UIManager
     internal static readonly Rectangle SandboxWavePreviousBounds = new(1120, 59, 36, 28);
     internal static readonly Rectangle SandboxWaveNextBounds = new(1160, 59, 36, 28);
     internal static readonly Rectangle SandboxWaveSignalsBounds = new(1200, 59, 68, 28);
-    internal static readonly Rectangle CoOpTacticalTitleBounds = new(980, 56, 140, 42);
-    internal static readonly Rectangle CoOpLinkStatusBounds = new(1128, 59, 140, 17);
-    internal static readonly Rectangle CoOpReadyStatusBounds = new(1128, 78, 140, 17);
-    internal static readonly Rectangle CoOpPauseResumeBounds = new(986, 196, 268, 46);
-    internal static readonly Rectangle CoOpPauseRestartBounds = new(986, 254, 268, 42);
-    internal static readonly Rectangle CoOpPauseMenuBounds = new(986, 308, 268, 42);
     internal static readonly Rectangle MainMenuLeftDefenseBounds = new(32, 70, 235, 594);
     internal static readonly Rectangle MainMenuRightDefenseBounds = new(1013, 70, 235, 594);
 
@@ -127,24 +115,6 @@ public sealed partial class UIManager
     private int _sandboxSignalIndex;
     private int _sandboxWaveNumber = 1;
     private TacticalPlacementKind _hoveredTacticalPlacement;
-    private string _joinHostInput = "";
-    private string _joinCodeInput = "";
-    private bool _editingJoinCode;
-    private int _coOpMenuSelection;
-    private string _coOpLobbyCopyStatus = "CLICK CODE OR CTRL+C TO COPY";
-    private int _coOpWaveReadyMask;
-    private bool _coOpWaveStartQueued;
-    private bool _coOpEarlyBonusQueued;
-    private bool _coOpPeerConnected;
-    private bool _coOpResyncing;
-    private float _coOpLinkSilenceSeconds;
-    private Vector2? _remoteCoOpCursor;
-    private int _remoteCoOpCursorPlayerId;
-    private int _remoteCoOpSelectedTowerId;
-    private string _remoteCoOpPlacementTowerId = "";
-    private TacticalPlacementKind _remoteCoOpTacticalPlacement;
-    private bool _remoteCoOpHasPlacementPreview;
-    private Vector2 _remoteCoOpPlacementPreviewPosition;
     private bool _saveAvailable;
     private string _persistenceStatus = "";
     private bool _saveStatusIsError;
@@ -159,7 +129,6 @@ public sealed partial class UIManager
     private Point _firstLoadClickPosition;
     private bool _restartArmed;
     private int? _retryCheckpointWave;
-    private bool _retryContinuesSolo;
     private List<RunHistoryEntry> _runHistory = [];
     private int _selectedRunHistoryIndex;
     private int _runHistoryPage;
@@ -167,7 +136,9 @@ public sealed partial class UIManager
     private bool _runHistoryDetailOpen;
     private RunHistoryTowerEntry[] _historyTowers = [];
     private int _historyTowerIndex;
-    private bool _runHistoryCareerOpen;
+    private CareerProgress? _career;
+    private CareerAchievement[][] _achievementPages = [];
+    private CareerMedalProgress[][] _medalPages = [];
     private int _careerMedalPage;
     private int _careerAchievementPage;
     private string _runHistoryStatus = "Completed campaigns and endless progress are recorded locally.";
@@ -188,7 +159,6 @@ public sealed partial class UIManager
     private MainMenuBattleScene? _mainMenuBattleScene;
     private ReleaseNotesCatalog _releaseNotes = new();
 
-    public int RemoteCoOpSelectedTowerId => _remoteCoOpSelectedTowerId;
     internal bool IsTargetPickerOpen => _targetPickerOpen;
     internal Rectangle TargetPickerBounds => _targetPickerBounds;
     internal Rectangle TargetButtonBounds => _targetButton;
@@ -202,7 +172,6 @@ public sealed partial class UIManager
     internal Rectangle MainMenuReleaseNotesBounds => _mainMenuReleaseNotesButton;
     private UserSettings _settings = new();
     private string _settingsStatus = "";
-    private bool _setupForCoOp;
     private int _settingsSelection;
     private int _activeVolumeSlider = -1;
     private int _resultMenuSelection;
@@ -220,14 +189,9 @@ public sealed partial class UIManager
         new(330, 358, 620, 66),
         new(330, 434, 620, 66)
     };
-    private readonly Rectangle _saveSlotConfirmButton = new(330, 520, PlatformCapabilities.OnlineCoOp ? 140 : 200, 46);
-    private readonly Rectangle _saveSlotHostButton = new(480, 520, 140, 46);
-    private readonly Rectangle _saveSlotDuplicateButton = PlatformCapabilities.OnlineCoOp
-        ? new Rectangle(630, 520, 140, 46)
-        : new Rectangle(540, 520, 200, 46);
-    private readonly Rectangle _saveSlotDeleteButton = PlatformCapabilities.OnlineCoOp
-        ? new Rectangle(780, 520, 170, 46)
-        : new Rectangle(750, 520, 200, 46);
+    private readonly Rectangle _saveSlotConfirmButton = new(330, 520, 200, 46);
+    private readonly Rectangle _saveSlotDuplicateButton = new(540, 520, 200, 46);
+    private readonly Rectangle _saveSlotDeleteButton = new(750, 520, 200, 46);
     private readonly Rectangle _saveSlotWriteConfirmButton = new(330, 520, 400, 46);
     private readonly Rectangle _saveSlotWriteDeleteButton = new(740, 520, 210, 46);
     private readonly Rectangle _saveSlotPreviousButton = new(330, 582, 160, 44);
@@ -240,17 +204,8 @@ public sealed partial class UIManager
     private readonly Rectangle _runHistoryLayoutButton = new(340, 650, 280, 42);
     private readonly Rectangle _runHistoryDetailBackButton = new(660, 650, 280, 42);
     private readonly Rectangle _runHistoryCareerBackButton = new(500, 650, 280, 42);
-    private readonly Rectangle _careerMedalPreviousButton = new(1040, 590, 44, 32);
-    private readonly Rectangle _careerMedalNextButton = new(1160, 590, 44, 32);
-    private readonly Rectangle _careerAchievementPreviousButton = new(1040, 590, 44, 32);
-    private readonly Rectangle _careerAchievementNextButton = new(1160, 590, 44, 32);
-    private readonly Rectangle _hostCoOpButton = new(500, 216, 280, 46);
-    private readonly Rectangle _joinHostField = new(500, 326, 280, 42);
-    private readonly Rectangle _joinCodeField = new(500, 394, 280, 42);
-    private readonly Rectangle _joinCoOpButton = new(500, 456, 280, 46);
-    private readonly Rectangle _backButton = new(500, 518, 280, 44);
-    private readonly Rectangle _coOpLobbyCodeButton = new(500, 270, 280, 64);
-    private readonly Rectangle _coOpReconnectCodeButton = new(500, 370, 280, 46);
+    private readonly Rectangle _careerPreviousButton = new(1040, 590, 44, 32);
+    private readonly Rectangle _careerNextButton = new(1160, 590, 44, 32);
     internal static readonly Rectangle PausePanelBounds = new(420, 108, 440, 504);
     internal static readonly Rectangle PauseGameTimeBounds = new(450, 194, 380, 24);
     internal static readonly Rectangle PauseResumeBounds = new(460, 246, 360, 48);
@@ -268,7 +223,6 @@ public sealed partial class UIManager
     private readonly Rectangle _defeatRestartButton = new(648, 580, 158, 46);
     private readonly Rectangle _defeatMenuButton = new(824, 580, 158, 46);
     private readonly Rectangle _fieldResultsButton = new(630, 9, 176, 38);
-    private readonly Rectangle _coOpPausedBanner = new(350, 68, 260, 26);
     private readonly Rectangle _windowModeButton = new(350, 242, 580, 54);
     private readonly Rectangle _vsyncButton = new(350, 312, 580, 54);
     private readonly Rectangle _effectsButton = new(350, 382, 580, 54);
@@ -280,12 +234,6 @@ public sealed partial class UIManager
     private static readonly int[] SandboxGroupSizes = [1, 5, 12];
     private static readonly EnemySignalRole[] SandboxSignals = Enum.GetValues<EnemySignalRole>();
 
-    public string JoinHostInput => _joinHostInput;
-    public string JoinCodeInput => _joinCodeInput;
-    public string CoOpLobbyTitle { get; private set; } = "PREPARING ONLINE CO-OP";
-    public string CoOpLobbyDetail { get; private set; } = "Starting the internet connection...";
-    public string CoOpLobbyCode { get; private set; } = "";
-    public string CoOpLobbyCopyStatus => _coOpLobbyCopyStatus;
     public string SelectedMapId => _maps.Count == 0 ? "foundry_loop" : _maps[_selectedMapIndex].Id;
     public string SelectedMapName => _maps.Count == 0 ? "Cinderworks" : _maps[_selectedMapIndex].Name;
     public string SelectedDifficultyId => _difficulties.Count == 0 ? DifficultyCatalog.DefaultId : _difficulties[_selectedDifficultyIndex].Id;
@@ -296,7 +244,7 @@ public sealed partial class UIManager
     public string? SelectedRunHistoryId => SelectedRunHistoryEntry?.RunId;
     public RunHistoryEntry? SelectedRunHistoryEntry => _runHistory.Count == 0 ? null : _runHistory[_selectedRunHistoryIndex];
     public bool IsRunHistoryDetailOpen => _runHistoryDetailOpen;
-    public bool IsRunHistoryCareerOpen => _runHistoryCareerOpen;
+    public bool IsRunHistoryCareerOpen => _career is not null;
     public int SelectedSettingsIndex => _settingsSelection;
     public int SelectedSandboxWave => _sandboxWaveNumber;
 
@@ -337,32 +285,17 @@ public sealed partial class UIManager
         _restartArmed = false;
     }
 
-    public void PrepareResultScreen(int? retryCheckpointWave = null, bool retryContinuesSolo = false)
+    public void PrepareResultScreen(int? retryCheckpointWave = null)
     {
         _resultMenuSelection = 0;
         _resultDetails = false;
         _restartArmed = false;
         _retryCheckpointWave = retryCheckpointWave;
-        _retryContinuesSolo = retryCheckpointWave.HasValue && retryContinuesSolo;
     }
 
     public const string RestartPreservationLabel = "Manual saves are kept.";
 
-    public static string CoOpWaveButtonLabel(int localPlayerId, int currentWave, int readyMask,
-        bool startQueued, bool earlyBonusQueued, float intermissionRemaining)
-    {
-        if (startQueued) return earlyBonusQueued ? $"STARTING | +{GameConstants.EarlyStartBonus} LOCKED" : "STARTING | NO BONUS";
-        var otherPlayer = localPlayerId == 1 ? 2 : 1;
-        var localReady = localPlayerId is 1 or 2 && (readyMask & (1 << (localPlayerId - 1))) != 0;
-        var otherReady = (readyMask & (1 << (otherPlayer - 1))) != 0;
-        var action = localReady ? $"WAIT P{otherPlayer}" : otherReady ? $"JOIN P{otherPlayer}" : "READY";
-        var earlyStatus = EarlyCallStatus(currentWave, intermissionRemaining);
-        return string.IsNullOrEmpty(earlyStatus)
-            ? action == "READY" ? "READY WAVE" : action
-            : $"{action} | {earlyStatus}";
-    }
-
-    public static string SoloWaveButtonLabel(MaximalBastion.GameSession session, bool autoStartWaves,
+    public static string WaveButtonLabel(MaximalBastion.GameSession session, bool autoStartWaves,
         int autoStartDelaySeconds = 0)
     {
         if (!session.CanStartWave) return "IN WAVE";
@@ -380,33 +313,6 @@ public sealed partial class UIManager
             : $"AUTO {MathF.Ceiling(automaticRemaining):0}s | +{GameConstants.EarlyStartBonus} NOW";
     }
 
-    public static string CoOpReadyStatusLabel(int readyMask)
-    {
-        var p1 = (readyMask & 0b01) != 0 ? "READY" : "WAIT";
-        var p2 = (readyMask & 0b10) != 0 ? "READY" : "WAIT";
-        return $"P1 {p1} | P2 {p2}";
-    }
-
-    public static string CoOpLinkStatusLabel(bool connected, bool resyncing, float silenceSeconds)
-    {
-        if (!connected) return "WAITING FOR P2";
-        if (resyncing) return "P1 + P2 | RESYNC";
-        var silence = float.IsFinite(silenceSeconds) ? MathF.Max(0, silenceSeconds) : 0;
-        if (silence < 1.5f) return "P1 + P2 | LIVE";
-        if (silence < 5f) return $"LINK DELAY | {MathF.Ceiling(silence):0}s";
-        return $"LINK STALLED | {MathF.Ceiling(silence):0}s";
-    }
-
-    public static string CoOpSidebarLinkStatusLabel(bool connected, bool resyncing, float silenceSeconds)
-    {
-        if (!connected) return "WAITING P2";
-        if (resyncing) return "RESYNC";
-        var silence = float.IsFinite(silenceSeconds) ? MathF.Max(0, silenceSeconds) : 0;
-        if (silence < 1.5f) return "P1+P2 LIVE";
-        if (silence < 5f) return $"DELAY {MathF.Ceiling(silence):0}s";
-        return $"STALLED {MathF.Ceiling(silence):0}s";
-    }
-
     public static string PulsePlateButtonLabel(MaximalBastion.GameSession session)
     {
         var definition = session.Content.Tactics.EmergencyDefense;
@@ -419,11 +325,6 @@ public sealed partial class UIManager
         var unit = session.EmergencyInventory == 1 ? "PLATE" : "PLATES";
         return $"{session.EmergencyInventory} {unit} STORED | {field}";
     }
-
-    private static string EarlyCallStatus(int currentWave, float intermissionRemaining) =>
-        currentWave <= 0 ? "" : intermissionRemaining > 0
-            ? $"EARLY +{GameConstants.EarlyStartBonus} | {MathF.Ceiling(intermissionRemaining):0}s"
-            : "BONUS EXPIRED";
 
     public UIManager(SpriteFont font, SpriteFont? displayFont = null)
     {
@@ -466,7 +367,7 @@ public sealed partial class UIManager
         _runHistory = entries.OrderByDescending(entry => entry.CompletedAtUtc).ToList();
         _runHistoryDeleteArmed = false;
         _runHistoryDetailOpen = false;
-        _runHistoryCareerOpen = false;
+        _career = null;
         _careerMedalPage = 0;
         _careerAchievementPage = 0;
         _selectedRunHistoryIndex = preferredRunId is null ? 0 : Math.Max(0, _runHistory.FindIndex(entry => entry.RunId == preferredRunId));
@@ -549,16 +450,7 @@ public sealed partial class UIManager
             : UiAction.None;
     }
 
-    public void PrepareGameSetup(bool forCoOp)
-    {
-        _setupForCoOp = forCoOp;
-        ResetTooltip();
-        if (forCoOp && _challenges.ElementAtOrDefault(_selectedChallengeIndex)?.IsSandbox == true)
-        {
-            var defaultIndex = _challenges.FindIndex(challenge => challenge.Id.Equals(ChallengeCatalog.DefaultId, StringComparison.OrdinalIgnoreCase));
-            _selectedChallengeIndex = defaultIndex >= 0 ? defaultIndex : 0;
-        }
-    }
+    public void PrepareGameSetup() => ResetTooltip();
 
     public UiAction HandleGameSetup(InputSnapshot input)
     {
@@ -567,7 +459,7 @@ public sealed partial class UIManager
         if (input.EscapePressed)
         {
             ResetTooltip();
-            return _setupForCoOp ? UiAction.CoOp : UiAction.MainMenu;
+            return UiAction.MainMenu;
         }
         var point = _hudPointer.ToPoint();
         for (var index = 0; index < _difficulties.Count; index++)
@@ -577,13 +469,11 @@ public sealed partial class UIManager
             if (input.LeftPressed) _selectedDifficultyIndex = index;
             return UiAction.None;
         }
-        var setupChallenges = SetupChallenges();
-        for (var index = 0; index < setupChallenges.Count; index++)
+        for (var index = 0; index < _challenges.Count; index++)
         {
-            var option = SetupCardRectangle(2, index, setupChallenges.Count);
+            var option = SetupCardRectangle(2, index, _challenges.Count);
             if (!option.Contains(point)) continue;
-            var mode = setupChallenges[index];
-            if (input.LeftPressed) _selectedChallengeIndex = _challenges.IndexOf(mode);
+            if (input.LeftPressed) _selectedChallengeIndex = index;
             return UiAction.None;
         }
         if (!input.LeftPressed) return UiAction.None;
@@ -596,19 +486,15 @@ public sealed partial class UIManager
         if (_setupConfirmButton.Contains(point))
         {
             ResetTooltip();
-            return _setupForCoOp ? UiAction.HostCoOp : UiAction.Play;
+            return UiAction.Play;
         }
         if (_setupBackButton.Contains(point))
         {
             ResetTooltip();
-            return _setupForCoOp ? UiAction.CoOp : UiAction.MainMenu;
+            return UiAction.MainMenu;
         }
         return UiAction.None;
     }
-
-    private IReadOnlyList<ChallengeDefinition> SetupChallenges() => _setupForCoOp
-        ? _challenges.Where(challenge => !challenge.IsSandbox).ToArray()
-        : _challenges;
 
     internal static Rectangle SetupCardRectangle(int row, int index, int count)
     {
@@ -759,7 +645,7 @@ public sealed partial class UIManager
     {
         _hudPointer = input.IsMouseOverLogicalCanvas ? input.MousePosition : new Vector2(-1, -1);
         _hudPressed = input.LeftPressed;
-        if (!input.IsMouseOverLogicalCanvas || input.RightPressed || input.PingPressed || input.EscapePressed ||
+        if (!input.IsMouseOverLogicalCanvas || input.RightPressed || input.EscapePressed ||
             input.EnterPressed || input.NavigateUpPressed || input.NavigateDownPressed ||
             input.NavigateLeftPressed || input.NavigateRightPressed)
             _loadDoubleClickRemaining = 0;
@@ -833,8 +719,6 @@ public sealed partial class UIManager
         var confirmButton = _saveSlotWriteMode ? _saveSlotWriteConfirmButton : _saveSlotConfirmButton;
         var deleteButton = _saveSlotWriteMode ? _saveSlotWriteDeleteButton : _saveSlotDeleteButton;
         if (confirmButton.Contains(point) && canConfirm) return UiAction.ConfirmSaveSlot;
-        if (PlatformCapabilities.OnlineCoOp && !_saveSlotWriteMode && _saveSlotHostButton.Contains(point) && selected is { IsOccupied: true, Error: null })
-            return UiAction.HostSavedGame;
         if (!_saveSlotWriteMode && _saveSlotDuplicateButton.Contains(point) && selected is { IsOccupied: true, Error: null })
             return UiAction.DuplicateSaveSlot;
         if (deleteButton.Contains(point) && selected is { IsOccupied: true })
@@ -860,24 +744,21 @@ public sealed partial class UIManager
     {
         _hudPointer = input.IsMouseOverLogicalCanvas ? input.MousePosition : new Vector2(-1, -1);
         _hudPressed = input.LeftPressed;
-        if (_runHistoryCareerOpen)
+        if (_career is not null)
         {
             if (input.EscapePressed || input.LeftPressed && _runHistoryCareerBackButton.Contains(input.MousePosition.ToPoint()))
             {
-                _runHistoryCareerOpen = false;
+                _career = null;
                 return UiAction.None;
             }
             if (!input.LeftPressed) return UiAction.None;
-            var career = CareerProgression.Analyze(_runHistory);
             var careerPoint = input.MousePosition.ToPoint();
             for (var tab = 0; tab < 3; tab++)
                 if (CareerCategoryBounds(tab).Contains(careerPoint)) { _careerCategory = tab; return UiAction.None; }
-            var medalPageCount = Math.Max(1, (career.Medals.Count + 6) / 7);
-            var achievementPageCount = Math.Max(1, (career.Achievements.Count + 7) / 8);
-            if (_careerCategory == 1 && _careerMedalPreviousButton.Contains(careerPoint) && _careerMedalPage > 0) _careerMedalPage--;
-            else if (_careerCategory == 1 && _careerMedalNextButton.Contains(careerPoint) && _careerMedalPage + 1 < medalPageCount) _careerMedalPage++;
-            else if (_careerCategory == 0 && _careerAchievementPreviousButton.Contains(careerPoint) && _careerAchievementPage > 0) _careerAchievementPage--;
-            else if (_careerCategory == 0 && _careerAchievementNextButton.Contains(careerPoint) && _careerAchievementPage + 1 < achievementPageCount) _careerAchievementPage++;
+            if (_careerCategory == 1 && _careerPreviousButton.Contains(careerPoint) && _careerMedalPage > 0) _careerMedalPage--;
+            else if (_careerCategory == 1 && _careerNextButton.Contains(careerPoint) && _careerMedalPage + 1 < _medalPages.Length) _careerMedalPage++;
+            else if (_careerCategory == 0 && _careerPreviousButton.Contains(careerPoint) && _careerAchievementPage > 0) _careerAchievementPage--;
+            else if (_careerCategory == 0 && _careerNextButton.Contains(careerPoint) && _careerAchievementPage + 1 < _achievementPages.Length) _careerAchievementPage++;
             return UiAction.None;
         }
         if (_runHistoryDetailOpen)
@@ -927,7 +808,10 @@ public sealed partial class UIManager
             _runHistoryDeleteArmed = false;
             _careerMedalPage = 0;
             _careerAchievementPage = 0;
-            _runHistoryCareerOpen = true;
+            _career = CareerProgression.Analyze(_runHistory);
+            _achievementPages = _career.Achievements.GroupBy(goal => goal.Category)
+                .SelectMany(category => category.Chunk(8)).ToArray();
+            _medalPages = _career.Medals.Chunk(7).ToArray();
             _careerCategory = 0;
             return UiAction.None;
         }
@@ -987,171 +871,6 @@ public sealed partial class UIManager
             : UiAction.None;
     }
 
-    public UiAction HandleCoOpMenu(InputSnapshot input)
-    {
-        _hudPointer = input.IsMouseOverLogicalCanvas ? input.MousePosition : new Vector2(-1, -1);
-        _hudPressed = input.LeftPressed;
-        if (input.NavigateUpPressed || input.NavigateDownPressed)
-        {
-            MoveCoOpMenuSelection(input.NavigateUpPressed ? -1 : 1);
-            return UiAction.None;
-        }
-        if (input.TabPressed)
-        {
-            _editingJoinCode = !_editingJoinCode;
-            _coOpMenuSelection = 1;
-        }
-        if (input.LeftPressed)
-        {
-            var clicked = input.MousePosition.ToPoint();
-            if (_joinHostField.Contains(clicked))
-            {
-                _editingJoinCode = false;
-                _coOpMenuSelection = 1;
-            }
-            else if (_joinCodeField.Contains(clicked))
-            {
-                _editingJoinCode = true;
-                _coOpMenuSelection = 1;
-            }
-        }
-
-        if (input.CopyPressed)
-            ClipboardService.TrySetText(_editingJoinCode ? _joinCodeInput : _joinHostInput);
-
-        if (!string.IsNullOrEmpty(input.TextEntered))
-        {
-            _coOpMenuSelection = 1;
-            if (_editingJoinCode && _joinCodeInput.Length < 6)
-                _joinCodeInput += new string(input.TextEntered.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).Take(6 - _joinCodeInput.Length).ToArray());
-            else if (!_editingJoinCode && _joinHostInput.Length < 64)
-                _joinHostInput += new string(input.TextEntered.Where(x => char.IsLetterOrDigit(x) || x is '.' or ':' or '-' or '[' or ']').Take(64 - _joinHostInput.Length).ToArray());
-        }
-        if (input.BackspacePressed)
-        {
-            if (_editingJoinCode && _joinCodeInput.Length > 0) _joinCodeInput = _joinCodeInput[..^1];
-            else if (!_editingJoinCode && _joinHostInput.Length > 0) _joinHostInput = _joinHostInput[..^1];
-        }
-        if (input.EscapePressed) return UiAction.MainMenu;
-        if (input.EnterPressed) return ActivateCoOpMenuSelection();
-        if (!input.LeftPressed) return UiAction.None;
-        var point = input.MousePosition.ToPoint();
-        if (_hostCoOpButton.Contains(point))
-        {
-            _coOpMenuSelection = 0;
-            return UiAction.OpenCoOpSetup;
-        }
-        if (_joinCoOpButton.Contains(point))
-        {
-            _coOpMenuSelection = 1;
-            return CanJoinOnline ? UiAction.JoinCoOp : UiAction.None;
-        }
-        if (_backButton.Contains(point))
-        {
-            _coOpMenuSelection = 2;
-            return UiAction.MainMenu;
-        }
-        return UiAction.None;
-    }
-
-    private void MoveCoOpMenuSelection(int direction)
-    {
-        for (var attempts = 0; attempts < 3; attempts++)
-        {
-            _coOpMenuSelection = (_coOpMenuSelection + direction + 3) % 3;
-            if (_coOpMenuSelection != 1 || CanJoinOnline) return;
-        }
-    }
-
-    private UiAction ActivateCoOpMenuSelection() => _coOpMenuSelection switch
-    {
-        0 => UiAction.OpenCoOpSetup,
-        1 when CanJoinOnline => UiAction.JoinCoOp,
-        2 => UiAction.MainMenu,
-        _ => UiAction.None
-    };
-
-    private Rectangle CoOpMenuActionRectangle(int selection) => selection switch
-    {
-        0 => _hostCoOpButton,
-        1 => _joinCoOpButton,
-        2 => _backButton,
-        _ => Rectangle.Empty
-    };
-
-    private bool CanJoinOnline => !string.IsNullOrWhiteSpace(_joinHostInput) && _joinCodeInput.Length == 6;
-
-    public UiAction HandleCoOpLobby(InputSnapshot input)
-    {
-        _hudPointer = input.IsMouseOverLogicalCanvas ? input.MousePosition : new Vector2(-1, -1);
-        _hudPressed = input.LeftPressed;
-        if (input.EscapePressed) return UiAction.MainMenu;
-        if (!string.IsNullOrEmpty(CoOpLobbyCode) &&
-            (input.CopyPressed || input.LeftPressed && _coOpLobbyCodeButton.Contains(input.MousePosition.ToPoint())))
-        {
-            _coOpLobbyCopyStatus = ClipboardService.TrySetText(CoOpLobbyCode)
-                ? "COPIED"
-                : "CLIPBOARD UNAVAILABLE";
-            return UiAction.None;
-        }
-        return input.LeftPressed && _backButton.Contains(input.MousePosition.ToPoint()) ? UiAction.MainMenu : UiAction.None;
-    }
-
-    public UiAction HandleCoOpReconnect(InputSnapshot input)
-    {
-        _hudPointer = input.IsMouseOverLogicalCanvas ? input.MousePosition : new Vector2(-1, -1);
-        _hudPressed = input.LeftPressed;
-        if (input.EscapePressed) return UiAction.MainMenu;
-        if (!string.IsNullOrEmpty(CoOpLobbyCode) &&
-            (input.CopyPressed || input.LeftPressed && _coOpReconnectCodeButton.Contains(input.MousePosition.ToPoint())))
-        {
-            _coOpLobbyCopyStatus = ClipboardService.TrySetText(CoOpLobbyCode)
-                ? "COPIED"
-                : "CLIPBOARD UNAVAILABLE";
-        }
-        return UiAction.None;
-    }
-
-    public void SetCoOpLobbyStatus(string title, string detail, string code = "")
-    {
-        CoOpLobbyTitle = title;
-        CoOpLobbyDetail = detail;
-        if (!string.Equals(CoOpLobbyCode, code, StringComparison.Ordinal))
-            _coOpLobbyCopyStatus = "CLICK CODE OR CTRL+C TO COPY";
-        CoOpLobbyCode = code;
-    }
-
-    public void SetCoOpWaveReadyState(int readyMask, bool startQueued, bool earlyBonusQueued = false)
-    {
-        _coOpWaveReadyMask = readyMask & 0b11;
-        _coOpWaveStartQueued = startQueued;
-        _coOpEarlyBonusQueued = startQueued && earlyBonusQueued;
-    }
-
-    public void SetCoOpConnectionState(bool connected, bool resyncing = false)
-    {
-        _coOpPeerConnected = connected;
-        _coOpResyncing = resyncing;
-        if (!connected) _coOpLinkSilenceSeconds = 0;
-    }
-
-    public void SetCoOpLinkSilence(float silenceSeconds) =>
-        _coOpLinkSilenceSeconds = float.IsFinite(silenceSeconds) ? MathF.Max(0, silenceSeconds) : 0;
-
-    public void SetRemoteCoOpCursor(Vector2? position, int playerId, int selectedTowerId = 0,
-        string placementTowerId = "", TacticalPlacementKind tacticalPlacement = TacticalPlacementKind.None,
-        bool hasPlacementPreview = false,
-        Vector2 placementPreviewPosition = default)
-    {
-        _remoteCoOpCursor = position;
-        _remoteCoOpCursorPlayerId = position is null ? 0 : playerId;
-        _remoteCoOpSelectedTowerId = position is null ? 0 : Math.Max(0, selectedTowerId);
-        _remoteCoOpPlacementTowerId = position is null ? "" : placementTowerId ?? "";
-        _remoteCoOpTacticalPlacement = position is null ? TacticalPlacementKind.None : tacticalPlacement;
-        _remoteCoOpHasPlacementPreview = position is not null && hasPlacementPreview;
-        _remoteCoOpPlacementPreviewPosition = placementPreviewPosition;
-    }
-
     private void UpdateBattlefieldPointer(InputSnapshot input)
     {
         _hudPointer = input.IsMouseOverLogicalCanvas ? input.MousePosition : new Vector2(-1, -1);
@@ -1160,16 +879,11 @@ public sealed partial class UIManager
             SetTooltipHover(_lockedApexButton, ApexUnlockTooltipText);
     }
 
-    public UiAction HandleGameplayInput(InputSnapshot input, MaximalBastion.GameSession session, Action<GameCommand>? commandSink = null, int playerId = 1)
+    public UiAction HandleGameplayInput(InputSnapshot input, MaximalBastion.GameSession session)
     {
         UpdateBattlefieldPointer(input);
         var point = input.MousePosition.ToPoint();
         var selectedEnemy = SelectedEnemyIntelTarget(session);
-        if (session.IsCoOpPaused)
-        {
-            CloseTargetPicker();
-            return HandleCoOpPausedInput(input, session, commandSink, playerId);
-        }
         if (selectedEnemy is not null && (input.RightPressed || input.EscapePressed))
         {
             _selectedEnemyIntel = null;
@@ -1188,7 +902,7 @@ public sealed partial class UIManager
             var modes = session.AvailableTargetModes;
             if (input.TowerHotkey <= modes.Count)
             {
-                RequestTargetMode(session, modes[input.TowerHotkey - 1], commandSink, playerId);
+                SetTargetMode(session, modes[input.TowerHotkey - 1]);
                 CloseTargetPicker();
             }
             return UiAction.None;
@@ -1249,14 +963,7 @@ public sealed partial class UIManager
             _hoveredTacticalPlacement = TacticalPlacementKind.None;
         }
         if ((input.EscapePressed || input.PausePressed) && session.PlacementTowerId is null && session.TacticalPlacement == TacticalPlacementKind.None)
-        {
-            if (session.IsCoOp && commandSink is not null)
-            {
-                RequestPause(session, commandSink, playerId);
-                return UiAction.None;
-            }
             return UiAction.Pause;
-        }
 
         var towersByCost = session.Content.Towers.Values.OrderBy(x => x.PurchaseCost).ToArray();
         if (input.TowerHotkey > 0 && input.TowerHotkey <= towersByCost.Length)
@@ -1264,12 +971,8 @@ public sealed partial class UIManager
             CloseTargetPicker();
             session.BeginPlacement(towersByCost[input.TowerHotkey - 1].Id);
         }
-        if (input.StartWavePressed)
-        {
-            if (session.IsSandbox) session.StartSandboxWave(_sandboxWaveNumber);
-            else RequestStartWave(session, commandSink, playerId);
-        }
-        if (input.SpeedPressed) RequestSpeed(session, commandSink, playerId);
+        if (input.StartWavePressed) StartWave(session);
+        if (input.SpeedPressed) ToggleSpeed(session);
         if (input.EmergencyPressed) session.BeginEmergencyPlacement();
         if (!session.IsSandbox && input.GeneratorPressed) session.BeginGeneratorPlacement();
         if (session.IsSandbox)
@@ -1292,25 +995,23 @@ public sealed partial class UIManager
         if (input.OverdrivePressed)
         {
             if (session.IsSandbox) ToggleSandboxProtocolTest(session);
-            else
-                RequestOverdrive(session, commandSink, playerId);
+            else ActivateProtocol(session);
         }
-        if (input.AutoProtocolPressed) RequestAutoProtocol(session, commandSink, playerId);
+        if (input.AutoProtocolPressed) ToggleAutoProtocol(session);
         if (input.TargetPressed)
         {
             ToggleTargetPicker(session);
             return UiAction.None;
         }
         if (input.ApexPressed && session.SelectedTower is { } apexTower && session.CanApexUpgrade(apexTower))
-            RequestUpgrade(session, commandSink, playerId);
-        if (input.UpgradePressed) RequestUpgradeChoice(session, 0, commandSink, playerId);
-        if (input.AlternateUpgradePressed) RequestUpgradeChoice(session, 1, commandSink, playerId);
+            session.TryUpgradeSelectedTower();
+        if (input.UpgradePressed) ApplyUpgradeChoice(session, 0);
+        if (input.AlternateUpgradePressed) ApplyUpgradeChoice(session, 1);
         if (input.SellPressed)
         {
             if (session.IsSandbox && session.SelectedTower is { } sandboxTower)
                 session.RemoveSandboxTower(sandboxTower.Id);
-            else
-                RequestSell(session, commandSink, playerId);
+            else session.TrySellSelectedTower();
         }
         if (!input.LeftPressed) return UiAction.None;
 
@@ -1320,7 +1021,7 @@ public sealed partial class UIManager
             var selectedMode = _targetModeButtons.FirstOrDefault(pair => pair.Value.Contains(point));
             if (!selectedMode.Equals(default(KeyValuePair<TargetMode, Rectangle>)))
             {
-                RequestTargetMode(session, selectedMode.Key, commandSink, playerId);
+                SetTargetMode(session, selectedMode.Key);
                 CloseTargetPicker();
                 return UiAction.None;
             }
@@ -1334,25 +1035,16 @@ public sealed partial class UIManager
 
         if (_startWaveButton.Contains(point))
         {
-            if (session.IsSandbox) session.StartSandboxWave(_sandboxWaveNumber);
-            else RequestStartWave(session, commandSink, playerId);
+            StartWave(session);
             return UiAction.None;
         }
         if (session.IsSandbox && HandleSandboxControlClick(point, session)) return UiAction.None;
         if (_speedButton.Contains(point))
         {
-            RequestSpeed(session, commandSink, playerId);
+            ToggleSpeed(session);
             return UiAction.None;
         }
-        if (_pauseButton.Contains(point))
-        {
-            if (session.IsCoOp && commandSink is not null)
-            {
-                RequestPause(session, commandSink, playerId);
-                return UiAction.None;
-            }
-            return UiAction.Pause;
-        }
+        if (_pauseButton.Contains(point)) return UiAction.Pause;
         if (_emergencyButton.Contains(point))
         {
             session.BeginEmergencyPlacement();
@@ -1365,12 +1057,12 @@ public sealed partial class UIManager
         }
         if (!session.IsSandbox && _overdriveButton.Contains(point))
         {
-            RequestOverdrive(session, commandSink, playerId);
+            ActivateProtocol(session);
             return UiAction.None;
         }
         if (!session.IsSandbox && _autoProtocolButton.Contains(point))
         {
-            RequestAutoProtocol(session, commandSink, playerId);
+            ToggleAutoProtocol(session);
             return UiAction.None;
         }
 
@@ -1389,62 +1081,18 @@ public sealed partial class UIManager
             return UiAction.None;
         }
 
-        if (session.SelectedTower is { RequiresDoctrine: true } doctrineTower &&
-            _specializationAButton.Contains(point) && doctrineTower.Definition.Tier2Doctrines.Count > 0)
-            RequestDoctrine(session, doctrineTower.Definition.Tier2Doctrines[0].Id, commandSink, playerId);
-        else if (session.SelectedTower is { RequiresDoctrine: true } alternateDoctrineTower &&
-            _specializationBButton.Contains(point) && alternateDoctrineTower.Definition.Tier2Doctrines.Count > 1)
-            RequestDoctrine(session, alternateDoctrineTower.Definition.Tier2Doctrines[1].Id, commandSink, playerId);
-        else if (session.SelectedTower is { RequiresSpecialization: true } branchingTower &&
-            _specializationAButton.Contains(point) && branchingTower.Definition.Specializations.Count > 0)
-            RequestSpecialization(session, branchingTower.Definition.Specializations[0].Id, commandSink, playerId);
-        else if (session.SelectedTower is { RequiresSpecialization: true } alternateTower &&
-            _specializationBButton.Contains(point) && alternateTower.Definition.Specializations.Count > 1)
-            RequestSpecialization(session, alternateTower.Definition.Specializations[1].Id, commandSink, playerId);
+        if (session.SelectedTower is ({ RequiresDoctrine: true } or { RequiresSpecialization: true }) &&
+            (_specializationAButton.Contains(point) || _specializationBButton.Contains(point)))
+            ApplyUpgradeChoice(session, _specializationAButton.Contains(point) ? 0 : 1);
         else if (session.IsSandbox && session.SelectedTower is not null && _sandboxToggleTowerButton.Contains(point))
             session.ToggleSandboxTower(session.SelectedTower.Id);
         else if (session.IsSandbox && session.SelectedTower is not null && _sandboxRemoveTowerButton.Contains(point))
             session.RemoveSandboxTower(session.SelectedTower.Id);
         else if (_targetButton.Contains(point)) ToggleTargetPicker(session);
-        else if (_upgradeButton.Contains(point)) RequestUpgrade(session, commandSink, playerId);
-        else if (_sellButton.Contains(point)) RequestSell(session, commandSink, playerId);
+        else if (_upgradeButton.Contains(point)) session.TryUpgradeSelectedTower();
+        else if (_sellButton.Contains(point)) session.TrySellSelectedTower();
 
         return UiAction.None;
-    }
-
-    private UiAction HandleCoOpPausedInput(InputSnapshot input, MaximalBastion.GameSession session,
-        Action<GameCommand>? commandSink, int playerId)
-    {
-        _hudPointer = input.IsMouseOverLogicalCanvas ? input.MousePosition : new Vector2(-1, -1);
-        _hudPressed = input.LeftPressed;
-        if (input.EscapePressed || input.PausePressed)
-        {
-            _restartArmed = false;
-            if (commandSink is not null) RequestPause(session, commandSink, playerId);
-            return UiAction.None;
-        }
-        if (!input.LeftPressed) return UiAction.None;
-
-        var point = input.MousePosition.ToPoint();
-        if (CoOpPauseResumeBounds.Contains(point) || _pauseButton.Contains(point))
-        {
-            _restartArmed = false;
-            if (commandSink is not null) RequestPause(session, commandSink, playerId);
-            return UiAction.None;
-        }
-        if (CoOpPauseRestartBounds.Contains(point))
-        {
-            if (_restartArmed)
-            {
-                _restartArmed = false;
-                return UiAction.Restart;
-            }
-            _restartArmed = true;
-            return UiAction.None;
-        }
-
-        _restartArmed = false;
-        return CoOpPauseMenuBounds.Contains(point) ? UiAction.MainMenu : UiAction.None;
     }
 
     private bool HandleSandboxControlClick(Point point, MaximalBastion.GameSession session)
@@ -1595,21 +1243,14 @@ public sealed partial class UIManager
     private static IReadOnlyList<EnemyDefinition> SandboxEnemies(MaximalBastion.GameSession session) =>
         session.Content.Enemies.Values.OrderBy(enemy => enemy.MaxHealth).ThenBy(enemy => enemy.Id).ToArray();
 
-    private static void RequestStartWave(MaximalBastion.GameSession session, Action<GameCommand>? sink, int playerId)
+    private void StartWave(MaximalBastion.GameSession session)
     {
-        if (sink is null) session.StartNextWave();
-        else sink(new GameCommand { PlayerId = playerId, Type = GameCommandType.StartWave });
+        if (session.IsSandbox) session.StartSandboxWave(_sandboxWaveNumber);
+        else session.StartNextWave();
     }
 
-    private static void RequestSpeed(MaximalBastion.GameSession session, Action<GameCommand>? sink, int playerId)
-    {
-        var speed = session.Speed < 1.5f ? 2f : 1f;
-        if (sink is null) session.SetSpeed(speed);
-        else sink(new GameCommand { PlayerId = playerId, Type = GameCommandType.SetSpeed, Speed = speed });
-    }
-
-    private static void RequestPause(MaximalBastion.GameSession session, Action<GameCommand> sink, int playerId) =>
-        sink(new GameCommand { PlayerId = playerId, Type = GameCommandType.SetPaused, Paused = !session.IsCoOpPaused });
+    private static void ToggleSpeed(MaximalBastion.GameSession session) =>
+        session.SetSpeed(session.Speed < 1.5f ? 2f : 1f);
 
     private void ToggleTargetPicker(MaximalBastion.GameSession session)
     {
@@ -1631,106 +1272,39 @@ public sealed partial class UIManager
         _targetModeButtons.Clear();
     }
 
-    private static void RequestTargetMode(MaximalBastion.GameSession session, TargetMode mode,
-        Action<GameCommand>? sink, int playerId)
+    private static void SetTargetMode(MaximalBastion.GameSession session, TargetMode mode)
     {
-        if (session.SelectedTower is not { IsSupport: false } tower || tower.TargetMode == mode ||
-            !session.IsTargetModeAvailable(mode)) return;
-        if (sink is null)
-        {
-            session.TrySetTargetMode(tower.Id, mode, playerId);
-            return;
-        }
-        sink(new GameCommand
-        {
-            PlayerId = playerId,
-            Type = GameCommandType.SetTargetMode,
-            EntityId = tower.Id,
-            TargetMode = mode
-        });
+        if (session.SelectedTower is { IsSupport: false } tower && tower.TargetMode != mode)
+            session.TrySetTargetMode(tower.Id, mode);
     }
 
-    private static void RequestUpgrade(MaximalBastion.GameSession session, Action<GameCommand>? sink, int playerId)
-    {
-        if (sink is null)
-        {
-            session.TryUpgradeSelectedTower();
-            return;
-        }
-        if (session.SelectedTower is { } tower)
-            sink(new GameCommand { PlayerId = playerId, Type = GameCommandType.UpgradeTower, EntityId = tower.Id });
-        else if (session.SelectedGenerator is not null)
-            sink(new GameCommand { PlayerId = playerId, Type = GameCommandType.UpgradeGenerator });
-    }
-
-    private static void RequestUpgradeChoice(MaximalBastion.GameSession session, int choiceIndex,
-        Action<GameCommand>? sink, int playerId)
+    private static void ApplyUpgradeChoice(MaximalBastion.GameSession session, int choiceIndex)
     {
         if (session.SelectedTower is { RequiresDoctrine: true } doctrineTower &&
             choiceIndex >= 0 && choiceIndex < doctrineTower.Definition.Tier2Doctrines.Count)
         {
-            RequestDoctrine(session, doctrineTower.Definition.Tier2Doctrines[choiceIndex].Id, sink, playerId);
+            session.TryChooseTowerDoctrine(doctrineTower.Id, doctrineTower.Definition.Tier2Doctrines[choiceIndex].Id);
             return;
         }
 
         if (session.SelectedTower is { RequiresSpecialization: true } specializationTower &&
             choiceIndex >= 0 && choiceIndex < specializationTower.Definition.Specializations.Count)
         {
-            RequestSpecialization(session, specializationTower.Definition.Specializations[choiceIndex].Id, sink, playerId);
+            session.TrySpecializeTower(specializationTower.Id, specializationTower.Definition.Specializations[choiceIndex].Id);
             return;
         }
 
         if (choiceIndex == 0 && (session.SelectedTower is null || session.SelectedTower.CanUpgrade))
-            RequestUpgrade(session, sink, playerId);
+            session.TryUpgradeSelectedTower();
     }
 
-    private static void RequestSpecialization(MaximalBastion.GameSession session, string specializationId, Action<GameCommand>? sink, int playerId)
+    private static void ActivateProtocol(MaximalBastion.GameSession session)
     {
-        if (session.SelectedTower is not { } tower) return;
-        if (sink is null)
-        {
-            session.TrySpecializeTower(tower.Id, specializationId, playerId);
-            return;
-        }
-        sink(new GameCommand
-        {
-            PlayerId = playerId,
-            Type = GameCommandType.SpecializeTower,
-            EntityId = tower.Id,
-            SpecializationId = specializationId
-        });
+        if (session.ProtocolsEnabled && session.SelectedTower is { } tower)
+            session.TryOverdriveTower(tower.Id);
     }
 
-    private static void RequestDoctrine(MaximalBastion.GameSession session, string doctrineId, Action<GameCommand>? sink, int playerId)
-    {
-        if (session.SelectedTower is not { } tower) return;
-        if (sink is null)
-        {
-            session.TryChooseTowerDoctrine(tower.Id, doctrineId, playerId);
-            return;
-        }
-        sink(new GameCommand
-        {
-            PlayerId = playerId,
-            Type = GameCommandType.ChooseDoctrine,
-            EntityId = tower.Id,
-            DoctrineId = doctrineId
-        });
-    }
-
-    private static void RequestOverdrive(MaximalBastion.GameSession session, Action<GameCommand>? sink, int playerId)
-    {
-        if (!session.ProtocolsEnabled) return;
-        if (session.SelectedTower is not { } tower) return;
-        if (sink is null)
-        {
-            session.TryOverdriveTower(tower.Id, playerId);
-            return;
-        }
-        sink(new GameCommand { PlayerId = playerId, Type = GameCommandType.OverdriveTower, EntityId = tower.Id });
-    }
-
-    private static void RequestAutoProtocol(MaximalBastion.GameSession session, Action<GameCommand>? sink, int playerId)
+    private static void ToggleAutoProtocol(MaximalBastion.GameSession session)
     {
         if (!session.ProtocolsEnabled) return;
         if (session.SelectedTower is not { } tower)
@@ -1738,26 +1312,7 @@ public sealed partial class UIManager
             session.TrySelectTower(session.AutoOverdriveTowerId);
             return;
         }
-        if (tower.IsApex) return;
-        if (sink is null)
-        {
-            session.TryToggleAutoProtocol(tower.Id, playerId);
-            return;
-        }
-        sink(new GameCommand { PlayerId = playerId, Type = GameCommandType.ToggleAutoProtocol, EntityId = tower.Id });
-    }
-
-    private static void RequestSell(MaximalBastion.GameSession session, Action<GameCommand>? sink, int playerId)
-    {
-        if (sink is null)
-        {
-            session.TrySellSelectedTower();
-            return;
-        }
-        if (session.SelectedTower is { } tower)
-            sink(new GameCommand { PlayerId = playerId, Type = GameCommandType.SellTower, EntityId = tower.Id });
-        else if (session.SelectedGenerator is not null)
-            sink(new GameCommand { PlayerId = playerId, Type = GameCommandType.SellGenerator });
+        if (!tower.IsApex) session.TryToggleAutoProtocol(tower.Id);
     }
 
     public UiAction HandlePausedInput(InputSnapshot input, MaximalBastion.GameSession session)
@@ -1779,18 +1334,21 @@ public sealed partial class UIManager
         return UiAction.None;
     }
 
-    private UiAction ActivatePauseMenuOption(int selection, MaximalBastion.GameSession session)
+    private UiAction ActivatePauseRestart(GameSession session)
     {
-        if (selection == 4)
+        if (!session.IsSandbox && !session.CanRestartWave)
         {
-            if (_restartArmed)
-            {
-                _restartArmed = false;
-                return UiAction.Restart;
-            }
-            _restartArmed = true;
+            _restartArmed = false;
             return UiAction.None;
         }
+        _restartArmed = !_restartArmed;
+        if (_restartArmed) return UiAction.None;
+        return session.IsSandbox ? UiAction.Restart : UiAction.RestartWave;
+    }
+
+    private UiAction ActivatePauseMenuOption(int selection, MaximalBastion.GameSession session)
+    {
+        if (selection == 4) return ActivatePauseRestart(session);
         _restartArmed = false;
         return selection switch
         {
@@ -1976,7 +1534,7 @@ public sealed partial class UIManager
                 Vector2.DistanceSquared(node.Position.ToVector2(), _hudPointer) <= node.Radius * node.Radius);
             CloseTargetPicker();
         }
-        var battlefieldTooltips = (state == GameState.Playing || _readOnlyInspection) && session is { IsCoOpPaused: false };
+        var battlefieldTooltips = (state == GameState.Playing || _readOnlyInspection) && session is not null;
         if (!battlefieldTooltips) ResetTooltip();
         if (state == GameState.MainMenu)
         {
@@ -2013,16 +1571,6 @@ public sealed partial class UIManager
             DrawRunHistory(batch, p);
             return;
         }
-        if (state == GameState.CoOpMenu)
-        {
-            DrawCoOpMenu(batch, p);
-            return;
-        }
-        if (state == GameState.CoOpLobby)
-        {
-            DrawCoOpLobby(batch, p);
-            return;
-        }
 
         if (session is null) return;
         DrawEnemySelection(batch, p, session);
@@ -2039,21 +1587,15 @@ public sealed partial class UIManager
         }
         DrawHud(batch, p, session);
         DrawSidebar(batch, p, session);
-        if (state == GameState.Playing && session.IsCoOp) DrawRemoteCoOpCursor(batch, p, session);
         if (state == GameState.Playing && session.PlacementTowerId is null &&
-            session.TacticalPlacement == TacticalPlacementKind.None && !session.IsCoOpPaused)
+            session.TacticalPlacement == TacticalPlacementKind.None)
             DrawAnnouncement(batch, p, session);
-        if (state == GameState.Playing && session.IsCoOpPaused)
-        {
-            DrawCoOpPausedBanner(batch, p, session.CoOpPausePlayerId);
-        }
         if (state == GameState.Paused) DrawPauseOverlay(batch, p, session);
-        else if (state == GameState.CoOpReconnect) DrawCoOpReconnectOverlay(batch, p);
         else if (state == GameState.Victory) DrawResultOverlay(batch, p, session, true);
         else if (state == GameState.Defeat) DrawResultOverlay(batch, p, session, false);
         else if (state == GameState.DefeatField) DrawDefeatFieldControls(batch, p);
         else if (state == GameState.RunHistoryField) DrawRunHistoryFieldControls(batch, p);
-        if (state == GameState.Playing && !session.IsCoOpPaused &&
+        if (state == GameState.Playing &&
             (session.PlacementTowerId is not null || session.TacticalPlacement != TacticalPlacementKind.None))
         {
             ResetTooltip();
@@ -2072,68 +1614,6 @@ public sealed partial class UIManager
             else SetTooltipHover(_lockedApexButton, ApexUnlockTooltipText);
             DrawHoverTooltip(batch, p);
         }
-    }
-
-    private void DrawRemoteCoOpCursor(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
-    {
-        if (_remoteCoOpCursor is not { } position || _remoteCoOpCursorPlayerId is < 1 or > 2) return;
-        var color = _remoteCoOpCursorPlayerId == 1 ? ColorPalette.Cyan : ColorPalette.Coral;
-        var ghostPosition = _remoteCoOpHasPlacementPreview ? _remoteCoOpPlacementPreviewPosition : position;
-        if (!string.IsNullOrWhiteSpace(_remoteCoOpPlacementTowerId) &&
-            session.Content.Towers.TryGetValue(_remoteCoOpPlacementTowerId, out var placementDefinition))
-        {
-            var needlePreview = placementDefinition.Id.Equals("needle_turret", StringComparison.OrdinalIgnoreCase);
-            DrawRemotePlacementGhost(batch, p, ghostPosition, placementDefinition.Id, placementDefinition.Visual, 1,
-                needlePreview ? ColorPalette.NeedlePlacementGhostPrimaryAlpha : ColorPalette.PlacementGhostPrimaryAlpha);
-            if (_remoteCoOpHasPlacementPreview)
-                GameRenderer.DrawPowerNodePlacementIndicator(batch, p, _remoteCoOpPlacementPreviewPosition,
-                    session.Map.GetPowerNodes(_remoteCoOpPlacementPreviewPosition));
-        }
-        else if (_remoteCoOpTacticalPlacement == TacticalPlacementKind.PulsePlate)
-        {
-            var plate = session.Content.Tactics.EmergencyDefense;
-            DrawRemotePlacementGhost(batch, p, ghostPosition, plate.Id, plate.Visual, plate.Charges);
-        }
-        else if (_remoteCoOpTacticalPlacement == TacticalPlacementKind.ChargeForge)
-        {
-            var forge = session.Content.Tactics.Generator;
-            DrawRemotePlacementGhost(batch, p, ghostPosition, forge.Id, forge.Visual, 1);
-        }
-        if (_remoteCoOpSelectedTowerId > 0 && session.Towers.FirstOrDefault(tower => tower.Id == _remoteCoOpSelectedTowerId) is { } tower)
-        {
-            var radius = tower.Definition.Visual.Radius;
-            var tag = RemoteSelectionTag(session, tower);
-            var tagAnchor = Vector2.Clamp(tower.Position, new Vector2(tag.Left, tag.Top), new Vector2(tag.Right, tag.Bottom));
-            var direction = Vector2.Normalize(tagAnchor - tower.Position);
-            var towerAnchor = tower.Position + direction * (radius + 2);
-            p.Line(batch, tagAnchor, towerAnchor, ColorPalette.Ink, 3);
-            p.Line(batch, tagAnchor, towerAnchor, color * .8f, 1);
-            var shadow = new Rectangle(tag.X - 2, tag.Y - 2, tag.Width + 4, tag.Height + 4);
-            p.FillRect(batch, shadow, ColorPalette.WithAlpha(ColorPalette.Ink, 245));
-            p.FillRect(batch, tag, ColorPalette.PanelAlt);
-            p.DrawRect(batch, tag, Color.Lerp(ColorPalette.Metal, color, .28f), 1);
-            p.FillRect(batch, new Rectangle(tag.Left + 2, tag.Top + 3, 2, tag.Height - 6), color);
-            p.Line(batch, new Vector2(tag.Left + 6, tag.Top + 2), new Vector2(tag.Right - 3, tag.Top + 2), color * .55f);
-            DrawFittedCenteredText(batch, $"P{_remoteCoOpCursorPlayerId}", tag.Center.ToVector2() + Vector2.UnitX,
-                ColorPalette.Paper, .54f, tag.Width - 8, preserveInk: true);
-        }
-        var cursorTail = position + new Vector2(8, 11);
-        p.Line(batch, position, cursorTail, ColorPalette.Ink, 6);
-        p.Line(batch, position + new Vector2(2, 3), cursorTail, ColorPalette.Metal, 3);
-        p.Line(batch, position, position + new Vector2(4, 5.5f), color, 2);
-        DrawText(batch, $"P{_remoteCoOpCursorPlayerId}", position + new Vector2(13, -17), color, .48f);
-    }
-
-    private void DrawRemotePlacementGhost(SpriteBatch batch, PrimitiveRenderer p, Vector2 modelPosition,
-        string hardwareId, TowerVisualData visual, int marks,
-        byte primaryAlpha = ColorPalette.PlacementGhostPrimaryAlpha)
-    {
-        BattlefieldInteractionArt.DrawPlacementFootprint(batch, p, modelPosition, visual.Radius, hardwareId,
-            _remoteCoOpHasPlacementPreview, .65f, !_settings.ReducedEffects);
-        var breath = _settings.ReducedEffects ? .5f : (MathF.Sin(_visualTimeSeconds * 2.2f) + 1f) * 0.5f;
-        var pulse = 0.985f + breath * 0.025f;
-        NightGridArt.Tower(batch, p, modelPosition, visual.Radius * pulse, hardwareId, marks,
-            opacity: primaryAlpha / 255f, lights: !_settings.ReducedEffects, groundEffects: false);
     }
 
     private void DrawHud(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
@@ -2172,24 +1652,13 @@ public sealed partial class UIManager
         _pauseButton = new Rectangle(716, 9, 90, 38);
         var startWaveLabel = session.IsSandbox
             ? session.SandboxWaveActive ? $"DEPLOYING W{_sandboxWaveNumber}" : $"SEND TEST W{_sandboxWaveNumber}"
-            : SoloWaveButtonLabel(session, _settings.AutoStartWaves, _settings.AutoStartDelaySeconds);
-        var startWaveEnabled = session.CanStartWave && !session.IsCoOpPaused;
-        if (session.IsCoOp && session.CanStartWave)
-        {
-            var localBit = 1 << (session.LocalPlayerId - 1);
-            var localReady = (_coOpWaveReadyMask & localBit) != 0;
-            startWaveLabel = CoOpWaveButtonLabel(session.LocalPlayerId, session.CurrentWave,
-                _coOpWaveReadyMask, _coOpWaveStartQueued, _coOpEarlyBonusQueued, session.IntermissionRemaining);
-            startWaveEnabled = !_coOpWaveStartQueued && !localReady;
-        }
-        DrawButton(batch, p, _startWaveButton, startWaveLabel, startWaveEnabled, ColorPalette.Green,
+            : WaveButtonLabel(session, _settings.AutoStartWaves, _settings.AutoStartDelaySeconds);
+        DrawButton(batch, p, _startWaveButton, startWaveLabel, session.CanStartWave, ColorPalette.Green,
             session.IsSandbox ? ColorPalette.Paper : null, "SPC");
-        DrawButton(batch, p, _speedButton, session.Speed >= 1.5f ? "2x" : "1x", !session.IsCoOpPaused, ColorPalette.Violet,
+        DrawButton(batch, p, _speedButton, session.Speed >= 1.5f ? "2x" : "1x", true, ColorPalette.Violet,
             session.IsSandbox ? ContrastAwareButtonTextColor(ColorPalette.Violet) : null, "S");
-        var pauseLabel = session.IsCoOpPaused ? "RESUME" : "PAUSE";
-        var pauseFill = session.IsCoOpPaused ? ColorPalette.Green : ColorPalette.Coral;
-        DrawButton(batch, p, _pauseButton, pauseLabel, !session.IsCoOp || _coOpPeerConnected, pauseFill,
-            session.IsSandbox ? ContrastAwareButtonTextColor(pauseFill) : null, "P");
+        DrawButton(batch, p, _pauseButton, "PAUSE", true, ColorPalette.Coral,
+            session.IsSandbox ? ContrastAwareButtonTextColor(ColorPalette.Coral) : null, "P");
 
         if (!session.IsSandbox)
         {
@@ -2199,17 +1668,6 @@ public sealed partial class UIManager
         }
 
         DrawHudRunContext(batch, p, session);
-    }
-
-    private void DrawCoOpPausedBanner(SpriteBatch batch, PrimitiveRenderer p, int pausedByPlayerId)
-    {
-        var rect = _coOpPausedBanner;
-        p.FillRect(batch, rect, ColorPalette.Navy);
-        p.FillRect(batch, new Rectangle(rect.X, rect.Y, 5, rect.Height), ColorPalette.Green);
-        p.DrawRect(batch, rect, ColorPalette.Cyan, 2);
-        var owner = pausedByPlayerId is 1 or 2 ? $"P{pausedByPlayerId}" : "PEER";
-        DrawFittedCenteredText(batch, $"{owner} PAUSED",
-            new Vector2(rect.Center.X, rect.Center.Y), ColorPalette.Paper, 0.44f, rect.Width - 20);
     }
 
     private void DrawAnnouncement(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
@@ -2230,7 +1688,6 @@ public sealed partial class UIManager
     private void DrawTacticalBar(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
     {
         _emergencyButton = _generatorButton = _overdriveButton = _autoProtocolButton = Rectangle.Empty;
-        if (session.IsCoOpPaused) return;
         var platesBounds = new Rectangle(972, 98, 296, 28);
         var forgeBounds = new Rectangle(972, 132, 296, 28);
         var protocolBounds = new Rectangle(972, 166, 218, 28);
@@ -2363,42 +1820,11 @@ public sealed partial class UIManager
         CommandSurfaceArt.Surface(batch, p, new Rectangle(GameConstants.SidebarX, GameConstants.TopBarHeight, 320, GameConstants.LogicalHeight - GameConstants.TopBarHeight), ColorPalette.Cyan, 0, false);
         p.Line(batch, new Vector2(GameConstants.SidebarX, GameConstants.TopBarHeight), new Vector2(GameConstants.SidebarX, GameConstants.LogicalHeight), ColorPalette.Divider, 2);
         p.FillRect(batch, new Rectangle(972, 56, 296, 34), ColorPalette.Navy);
-        if (session.IsCoOp && !session.IsSandbox)
-        {
-            DrawSidebarHeading(batch, "Defenses", CoOpTacticalTitleBounds.Left, CoOpTacticalTitleBounds.Center.Y, 1f);
-        }
-        else
-        {
-            DrawSidebarHeading(batch, session.IsSandbox ? "Targets" : _archivedLayoutInspection ? "Defense archive" : "Defenses",
-                980, session.IsSandbox ? 73 : 77,
-                session.IsSandbox ? .9f : _archivedLayoutInspection ? 0.88f : 1.0f);
-        }
-        if (session.IsSandbox)
-            DrawSandboxBar(batch, p, session);
-        else if (session.IsCoOp)
-        {
-            var linkLabel = CoOpSidebarLinkStatusLabel(_coOpPeerConnected, _coOpResyncing, _coOpLinkSilenceSeconds);
-            var linkColor = !_coOpPeerConnected ? ColorPalette.Coral : _coOpResyncing ? ColorPalette.Cyan :
-                _coOpLinkSilenceSeconds >= 5 ? ColorPalette.Coral : _coOpLinkSilenceSeconds >= 1.5f ? ColorPalette.Gold : ColorPalette.Green;
-            p.FillRect(batch, CoOpLinkStatusBounds, ColorPalette.WithAlpha(ColorPalette.Ink, 120));
-            p.DrawRect(batch, CoOpLinkStatusBounds, ColorPalette.WithAlpha(linkColor, 190), 1);
-            DrawFittedCenteredText(batch, linkLabel, CoOpLinkStatusBounds.Center.ToVector2(), linkColor, .56f,
-                CoOpLinkStatusBounds.Width - 6);
-            if (session.CanStartWave)
-            {
-                p.FillRect(batch, CoOpReadyStatusBounds, ColorPalette.WithAlpha(ColorPalette.Ink, 72));
-                DrawFittedCenteredText(batch, CoOpReadyStatusLabel(_coOpWaveReadyMask), CoOpReadyStatusBounds.Center.ToVector2(),
-                    ColorPalette.Gold, .56f, CoOpReadyStatusBounds.Width - 8);
-            }
-        }
-
-
-        if (!session.IsSandbox) DrawTacticalBar(batch, p, session);
-        if (session.IsCoOpPaused)
-        {
-            DrawCoOpPauseSidebar(batch, p, session);
-            return;
-        }
+        DrawSidebarHeading(batch, session.IsSandbox ? "Targets" : _archivedLayoutInspection ? "Defense archive" : "Defenses",
+            980, session.IsSandbox ? 73 : 77,
+            session.IsSandbox ? .9f : _archivedLayoutInspection ? 0.88f : 1.0f);
+        if (session.IsSandbox) DrawSandboxBar(batch, p, session);
+        else DrawTacticalBar(batch, p, session);
 
         DrawSidebarDivider(batch, p, session.IsSandbox ? 200.5f : 203.5f);
         DrawSidebarHeading(batch, "Towers", 980, session.IsSandbox ? 214.5f : 215.5f, .78f);
@@ -2536,21 +1962,6 @@ public sealed partial class UIManager
             var y = rect.Y + rect.Height * .5f - (ink.X + ink.Y) * .5f * scale * GameConstants.FontDrawScale;
             DrawText(batch, text, new Vector2(rect.X + offset, y), color, scale);
         }
-    }
-
-    private void DrawCoOpPauseSidebar(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
-    {
-        _towerCards.Clear();
-        DrawHeading(batch, "Shared pause", new Rectangle(986, CoOpTacticalTitleBounds.Bottom, 268,
-            CoOpPauseResumeBounds.Top - CoOpTacticalTitleBounds.Bottom), 1.02f,
-            "Sidebar header", "Resume");
-
-        DrawButton(batch, p, CoOpPauseResumeBounds, "RESUME", true, ColorPalette.Gold, primary: true);
-        DrawButton(batch, p, CoOpPauseRestartBounds, _restartArmed ? "CONFIRM RESTART" : "RESTART", true,
-            ColorPalette.Coral);
-        DrawButton(batch, p, CoOpPauseMenuBounds, "MAIN MENU", true, ColorPalette.Violet);
-
-        DrawFittedCenteredText(batch, PauseGameTimeLabel(session), new Vector2(1120, 408), ColorPalette.Muted, 0.42f, 268);
     }
 
     private void DrawSandboxBar(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
@@ -2696,13 +2107,10 @@ public sealed partial class UIManager
             tower.Definition.Id, tower.LevelIndex + 1, time: _settings.ReducedEffects ? 0 : _visualTimeSeconds,
             lights: !_settings.ReducedEffects, apex: tower.IsApex);
         var sandboxControls = session.IsSandbox && !_readOnlyInspection;
-        var titleWidth = sandboxControls || session.IsCoOp ? 144 : TowerProgressionWidth;
+        var titleWidth = sandboxControls ? 144 : TowerProgressionWidth;
         DrawDisplayValue(batch, tower.Definition.DisplayName, new Vector2(1036, 486), ColorPalette.Paper, .86f, titleWidth);
         DrawFittedText(batch, TowerInfo.ProgressionLabel(tower), new Vector2(1036, 508), ColorPalette.Muted,
             TowerProgressionScale, TowerProgressionWidth);
-        if (session.IsCoOp)
-            DrawTextRight(batch, $"PLACED P{tower.OwnerPlayerId}", new Vector2(TowerHeaderAction.Right, 486),
-                ColorPalette.Muted, .60f);
         _sandboxToggleTowerButton = sandboxControls ? TowerHeaderAction : Rectangle.Empty;
         if (sandboxControls)
         {
@@ -3035,8 +2443,7 @@ public sealed partial class UIManager
         NightGridArt.Tower(batch, p, TowerIntelIconCenter, IntelIconRadius(definition.Visual.Radius), definition.Id,
             (active?.LevelIndex ?? 0) + 1);
         DrawDisplayValue(batch, definition.DisplayName, new Vector2(1036, 486), ColorPalette.Paper, .86f, 228);
-        var generatorOwner = active is not null && session.IsCoOp ? $"   PLACED P{active.OwnerPlayerId}" : "";
-        DrawFittedText(batch, active is null ? $"{definition.PurchaseCost} CREDITS" : $"LEVEL {active.LevelIndex + 1}{generatorOwner}",
+        DrawFittedText(batch, active is null ? $"{definition.PurchaseCost} CREDITS" : $"LEVEL {active.LevelIndex + 1}",
             new Vector2(1036, 508), ColorPalette.Muted, 0.60f, 228);
         if (active is not null && !_readOnlyInspection)
             _upgradeButton = new Rectangle(1074, card.Bottom + 8, 92, 30);
@@ -3077,7 +2484,7 @@ public sealed partial class UIManager
         foreach (var item in MainMenuActions())
             DrawButton(batch, p, MainMenuActionBounds(item.Action), item.Label, item.Action != UiAction.LoadGame || _saveAvailable,
                 MainMenuActionAccent(item.Action),
-                primary: item.Action == UiAction.OpenSoloSetup);
+                primary: item.Action == UiAction.OpenGameSetup);
 
         DrawButton(batch, p, _mainMenuReleaseNotesButton, $"v{BuildInfo.Version}  |  WHAT'S NEW",
             true, ColorPalette.Cobalt);
@@ -3119,7 +2526,7 @@ public sealed partial class UIManager
     private void DrawGameSetup(SpriteBatch batch, PrimitiveRenderer p)
     {
         DrawMenuFrame(batch, p);
-        DrawHeading(batch, _setupForCoOp ? "Host Game" : "New Game",
+        DrawHeading(batch, "New Game",
             PageHeadingBand(SetupCardRectangle(0, 0, _maps.Count).Top - 1), lowerBoundary: "Map cards");
         var time = _settings.ReducedEffects ? 0 : _visualTimeSeconds;
         for (var index = 0; index < _maps.Count; index++)
@@ -3145,16 +2552,12 @@ public sealed partial class UIManager
             DrawSetupChoice(batch, p, SetupCardRectangle(1, index, _difficulties.Count), _difficulties[index].DisplayName,
                 ColorPalette.Cyan, index == _selectedDifficultyIndex, useMapBorder: true);
 
-        var setupChallenges = SetupChallenges();
-        DrawSetupSectionHeader(batch, "MODE", 2, setupChallenges.Count);
-        for (var index = 0; index < setupChallenges.Count; index++)
-        {
-            var challengeIndex = _challenges.IndexOf(setupChallenges[index]);
-            DrawSetupChoice(batch, p, SetupCardRectangle(2, index, setupChallenges.Count), setupChallenges[index].MenuLabel,
-                ColorPalette.Cyan, challengeIndex == _selectedChallengeIndex, useMapBorder: true);
-        }
+        DrawSetupSectionHeader(batch, "MODE", 2, _challenges.Count);
+        for (var index = 0; index < _challenges.Count; index++)
+            DrawSetupChoice(batch, p, SetupCardRectangle(2, index, _challenges.Count), _challenges[index].MenuLabel,
+                ColorPalette.Cyan, index == _selectedChallengeIndex, useMapBorder: true);
 
-        DrawButton(batch, p, _setupConfirmButton, _setupForCoOp ? "HOST" : "START", true, ColorPalette.Gold, primary: true);
+        DrawButton(batch, p, _setupConfirmButton, "START", true, ColorPalette.Gold, primary: true);
         DrawButton(batch, p, _setupBackButton, "BACK", true, ColorPalette.CardOutline);
         DrawSetupSummary(batch);
     }
@@ -3275,7 +2678,7 @@ public sealed partial class UIManager
             p.FillRect(batch, rect, selected ? ColorPalette.Panel : ColorPalette.PanelAlt);
             p.DrawRect(batch, rect, selected ? ColorPalette.Cobalt : ColorPalette.CardOutline, selected ? 3 : 1);
             p.FillRect(batch, new Rectangle(rect.X, rect.Y, 8, rect.Height),
-                !slot.IsOccupied ? ColorPalette.Disabled : slot.IsCoOp ? ColorPalette.Violet : ColorPalette.Cyan);
+                slot.IsOccupied ? ColorPalette.Cyan : ColorPalette.Disabled);
             DrawText(batch, SaveSlotLabel(slot.Slot), new Vector2(rect.X + 22, rect.Center.Y - 10), ColorPalette.Paper, .68f);
 
             if (!slot.IsOccupied)
@@ -3307,7 +2710,7 @@ public sealed partial class UIManager
             var localTime = slot.SavedAtUtc.Kind == DateTimeKind.Unspecified
                 ? DateTime.SpecifyKind(slot.SavedAtUtc, DateTimeKind.Utc).ToLocalTime()
                 : slot.SavedAtUtc.ToLocalTime();
-            DrawFittedText(batch, $"{progress} · {localTime:g}{(slot.IsCoOp ? " · CO-OP" : "")}",
+            DrawFittedText(batch, $"{progress} · {localTime:g}",
                 new Vector2(rect.X + 150, rect.Y + 36), ColorPalette.Muted, .56f, rect.Width - 224);
         }
 
@@ -3323,13 +2726,8 @@ public sealed partial class UIManager
             _saveSlotWriteMode && selectedSlot is { IsOccupied: true } ? ColorPalette.Orange : ColorPalette.Cyan, primary: true);
         var canDelete = selectedSlot is { IsOccupied: true };
         if (!_saveSlotWriteMode)
-        {
-            if (PlatformCapabilities.OnlineCoOp)
-                DrawButton(batch, p, _saveSlotHostButton, "HOST CO-OP",
-                    selectedSlot is { IsOccupied: true, Error: null }, ColorPalette.Violet);
             DrawButton(batch, p, _saveSlotDuplicateButton, "DUPLICATE",
                 selectedSlot is { IsOccupied: true, Error: null }, ColorPalette.Cobalt);
-        }
         DrawButton(batch, p, deleteButton,
             _saveSlotDeleteArmed ? $"CONFIRM DELETE {selectedLabel}" : $"DELETE {selectedLabel}",
             canDelete, _saveSlotDeleteArmed ? ColorPalette.Coral : ColorPalette.Orange);
@@ -3342,9 +2740,9 @@ public sealed partial class UIManager
 
     private void DrawRunHistory(SpriteBatch batch, PrimitiveRenderer p)
     {
-        if (_runHistoryCareerOpen)
+        if (_career is not null)
         {
-            DrawCareerProgress(batch, p);
+            DrawCareerProgress(batch, p, _career);
             return;
         }
         if (_runHistoryDetailOpen)
@@ -3388,7 +2786,7 @@ public sealed partial class UIManager
                 ? DateTime.SpecifyKind(entry.CompletedAtUtc, DateTimeKind.Utc).ToLocalTime()
                 : entry.CompletedAtUtc.ToLocalTime();
             DrawFittedText(batch,
-                $"{progress} · {localTime:g}{(entry.IsCoOp ? " · CO-OP" : "")}",
+                $"{progress} · {localTime:g}",
                 new Vector2(rect.X + 150, rect.Y + 36), ColorPalette.Muted, .56f, rect.Width - 224);
         }
 
@@ -3507,7 +2905,7 @@ public sealed partial class UIManager
         var localTime = entry.CompletedAtUtc.Kind == DateTimeKind.Unspecified
             ? DateTime.SpecifyKind(entry.CompletedAtUtc, DateTimeKind.Utc).ToLocalTime()
             : entry.CompletedAtUtc.ToLocalTime();
-        var identity = $"{entry.MapName.ToUpperInvariant()}  |  {entry.DifficultyName.ToUpperInvariant()}  |  {entry.ChallengeName.ToUpperInvariant()}  |  {(entry.IsCoOp ? "CO-OP" : "SOLO")}  |  {localTime:g}";
+        var identity = $"{entry.MapName.ToUpperInvariant()}  |  {entry.DifficultyName.ToUpperInvariant()}  |  {entry.ChallengeName.ToUpperInvariant()}  |  {localTime:g}";
         DrawHeading(batch, "Run details", PageHeadingBand(CenteredTextTop(identity, 76, .60f, 1120)), 1.34f,
             lowerBoundary: "Run identity");
         DrawFittedCenteredText(batch,
@@ -3582,99 +2980,6 @@ public sealed partial class UIManager
             : $"{duration.Minutes:00}:{duration.Seconds:00}";
     }
 
-    private void DrawCoOpMenu(SpriteBatch batch, PrimitiveRenderer p)
-    {
-        DrawMenuFrame(batch, p);
-        DrawHeading(batch, "Co-op", PageHeadingBand());
-
-        DrawButton(batch, p, _hostCoOpButton, "HOST", true, ColorPalette.Cyan, primary: true);
-
-        DrawText(batch, "HOST ADDRESS", new Vector2(500, 302), _editingJoinCode ? ColorPalette.Muted : ColorPalette.Cobalt, .61f);
-        DrawTextRight(batch, "Default port 28741", new Vector2(780, 302), ColorPalette.Muted, .61f);
-        p.FillRect(batch, _joinHostField, ColorPalette.PanelAlt);
-        p.DrawRect(batch, _joinHostField, !_editingJoinCode ? ColorPalette.Cobalt : ColorPalette.CardOutline, 2);
-        var address = VisibleHostAddress();
-        var placeholder = string.IsNullOrEmpty(address);
-        var x = _joinHostField.X + 16;
-        DrawText(batch, placeholder ? "203.0.113.10  or  friend.example" : address,
-            new Vector2(x, _joinHostField.Center.Y - 11), placeholder ? ColorPalette.Muted : ColorPalette.Paper, HostTextScale);
-        if (!_editingJoinCode)
-        {
-            var end = x + (int)MathF.Ceiling(_font.MeasureString(address).X * HostTextScale * GameConstants.FontDrawScale);
-            p.FillRect(batch, new Rectangle(end + (placeholder ? -5 : 2), _joinHostField.Center.Y - 9, 2, 18), ColorPalette.Paper);
-        }
-
-        DrawText(batch, "JOIN CODE", new Vector2(500, 371), _editingJoinCode ? ColorPalette.Cobalt : ColorPalette.Muted, .61f);
-        p.FillRect(batch, _joinCodeField, ColorPalette.PanelAlt);
-        p.DrawRect(batch, _joinCodeField, _editingJoinCode ? ColorPalette.Cobalt : _joinCodeInput.Length == 6 ? ColorPalette.Green : ColorPalette.CardOutline, 2);
-        for (var i = 0; i < 6; i++)
-        {
-            var point = new Vector2(580 + i * 24, _joinCodeField.Center.Y);
-            if (i < _joinCodeInput.Length)
-                DrawText(batch, _joinCodeInput[i].ToString(), point, ColorPalette.Paper, .94f, true);
-            else
-                p.Line(batch, point + new Vector2(-7, 9), point + new Vector2(7, 9), ColorPalette.Muted, 2);
-        }
-        if (_editingJoinCode)
-            p.FillRect(batch, new Rectangle(568 + _joinCodeInput.Length * 24, _joinCodeField.Center.Y - 10, 2, 20), ColorPalette.Paper);
-
-        DrawButton(batch, p, _joinCoOpButton, "JOIN", CanJoinOnline, ColorPalette.Cyan, primary: CanJoinOnline);
-        DrawButton(batch, p, _backButton, "BACK", true, ColorPalette.Violet);
-        if (_coOpMenuSelection != 1 || CanJoinOnline)
-            DrawKeyboardFocus(batch, p, CoOpMenuActionRectangle(_coOpMenuSelection));
-        DrawText(batch, "Two players. Shared defenses.", new Vector2(640, 590), ColorPalette.Muted, 0.56f, true);
-        DrawFittedCenteredText(batch, "Internet hosting requires TCP port 28741 forwarding.",
-            new Vector2(640, 672), ColorPalette.Gold, .58f, 900);
-    }
-
-    private void DrawCoOpLobby(SpriteBatch batch, PrimitiveRenderer p)
-    {
-        DrawMenuFrame(batch, p);
-        DrawMenuPanel(batch, p, new Rectangle(390, 150, 500, 330), ColorPalette.Cyan);
-        var hasCode = !string.IsNullOrEmpty(CoOpLobbyCode);
-        var detail = ConnectionLines(440);
-        var top = (hasCode ? 417 : 370) - (detail.Length - 1) * 11;
-        var headingBottom = hasCode ? CenteredTextTop("JOIN CODE", 260, .62f)
-            : CenteredTextTop(detail[0], top, ConnectionScale);
-        DrawHeading(batch, CoOpLobbyTitle, new Rectangle(414, 152, 452, headingBottom - 152), 1.25f,
-            lowerBoundary: string.IsNullOrEmpty(CoOpLobbyCode) ? "Connection detail" : "Join code label");
-        if (!string.IsNullOrEmpty(CoOpLobbyCode))
-        {
-            DrawText(batch, "JOIN CODE", new Vector2(640, 260), ColorPalette.Muted, 0.62f, true);
-            p.FillRect(batch, _coOpLobbyCodeButton, ColorPalette.PanelAlt);
-            p.DrawRect(batch, _coOpLobbyCodeButton, ColorPalette.Cobalt, 2);
-            DrawText(batch, CoOpLobbyCode, new Vector2(640, 302), ColorPalette.Cobalt, 1.55f, true);
-            DrawText(batch, _coOpLobbyCopyStatus, new Vector2(640, 348),
-                _coOpLobbyCopyStatus == "COPIED" ? ColorPalette.GreenText : ColorPalette.Muted, .56f, true);
-        }
-        DrawConnectionDetail(batch, detail, top);
-        DrawButton(batch, p, _backButton, "CANCEL", true, ColorPalette.Coral);
-    }
-
-    private void DrawCoOpReconnectOverlay(SpriteBatch batch, PrimitiveRenderer p)
-    {
-        p.FillRect(batch, new Rectangle(0, 0, GameConstants.LogicalWidth, GameConstants.LogicalHeight), ColorPalette.WithAlpha(ColorPalette.Navy, 205));
-        var panel = new Rectangle(370, 204, 540, 292);
-        DrawMenuPanel(batch, p, panel, _coOpPeerConnected ? ColorPalette.Cyan : ColorPalette.Coral);
-        var detail = ConnectionLines(panel.Width - 48);
-        var top = 313 - (detail.Length - 1) * 11;
-        var detailTop = CenteredTextTop(detail[0], top, ConnectionScale);
-        DrawHeading(batch, CoOpLobbyTitle, new Rectangle(panel.X + 24, panel.Top + 2, panel.Width - 48,
-            detailTop - panel.Top - 2), 1.15f,
-            lowerBoundary: "Connection detail");
-        DrawConnectionDetail(batch, detail, top);
-        if (!string.IsNullOrEmpty(CoOpLobbyCode))
-        {
-            DrawText(batch, "REJOIN CODE", new Vector2(640, 360), ColorPalette.Muted, 0.50f, true);
-            p.FillRect(batch, _coOpReconnectCodeButton, ColorPalette.PanelAlt);
-            p.DrawRect(batch, _coOpReconnectCodeButton, ColorPalette.Cobalt, 2);
-            DrawText(batch, CoOpLobbyCode, new Vector2(640, 393), ColorPalette.Cobalt, 1.2f, true);
-            DrawText(batch, _coOpLobbyCopyStatus, new Vector2(640, 432),
-                _coOpLobbyCopyStatus == "COPIED" ? ColorPalette.GreenText : ColorPalette.Muted, .56f, true);
-        }
-        DrawText(batch, "Match paused. Press Esc to leave.", new Vector2(640, 466), ColorPalette.Coral, .62f, true);
-    }
-
     private void DrawMenuPanel(SpriteBatch batch, PrimitiveRenderer p, Rectangle panel, Color accent)
     {
         p.FillRect(batch, new Rectangle(panel.X + 4, panel.Y + 5, panel.Width, panel.Height), ColorPalette.Canvas);
@@ -3724,7 +3029,7 @@ public sealed partial class UIManager
         {
             DrawButton(batch, p, _resultContinueButton, "ENDLESS", true, ColorPalette.Cyan, primary: true);
             DrawButton(batch, p, _resultRestartButton,
-                _restartArmed ? "CONFIRM RESTART" : session.IsCoOp ? "RESTART CO-OP" : "RESTART", true,
+                _restartArmed ? "CONFIRM RESTART" : "RESTART", true,
                 _restartArmed ? ColorPalette.Coral : ColorPalette.Cobalt);
             DrawButton(batch, p, _resultMenuButton, "MENU", true, ColorPalette.Violet);
         }
@@ -3734,7 +3039,7 @@ public sealed partial class UIManager
             DrawButton(batch, p, _defeatRetryButton, RetryActionLabel,
                 _retryCheckpointWave.HasValue, ColorPalette.Cyan, primary: true);
             DrawButton(batch, p, _defeatRestartButton,
-                _restartArmed ? "CONFIRM RESTART" : session.IsCoOp ? "RESTART CO-OP" : "RESTART", true,
+                _restartArmed ? "CONFIRM RESTART" : "RESTART", true,
                 _restartArmed ? ColorPalette.Coral : ColorPalette.Cobalt);
             DrawButton(batch, p, _defeatMenuButton, "MENU", true, ColorPalette.Violet);
         }
@@ -3851,6 +3156,12 @@ public sealed partial class UIManager
             ColorPalette.BalancedAccentText(ColorPalette.Text(valueColor), ColorPalette.PanelAlt), .66f);
     }
 
+    private string PauseRestartLabel(GameSession session)
+    {
+        if (session.IsSandbox) return _restartArmed ? "CONFIRM RESET" : "RESET LAB";
+        return _restartArmed ? $"RESTART WAVE {session.CurrentWave}?" : "RESTART WAVE";
+    }
+
     private void DrawPauseOverlay(SpriteBatch batch, PrimitiveRenderer p, MaximalBastion.GameSession session)
     {
         p.FillRect(batch, new Rectangle(0, 0, GameConstants.LogicalWidth, GameConstants.LogicalHeight), ColorPalette.WithAlpha(ColorPalette.Navy, 220));
@@ -3867,12 +3178,13 @@ public sealed partial class UIManager
         DrawButton(batch, p, PauseSettingsBounds, "SETTINGS", true, ColorPalette.Muted);
         DrawButton(batch, p, PauseSaveBounds, "SAVE", session.CanSaveCheckpoint, ColorPalette.Green);
         DrawButton(batch, p, PauseLoadBounds, "LOAD", _saveAvailable, ColorPalette.Cobalt);
-        DrawButton(batch, p, PauseRestartBounds, _restartArmed ? "CONFIRM RESTART" : "RESTART", true,
-            ColorPalette.Coral);
+        DrawButton(batch, p, PauseRestartBounds, PauseRestartLabel(session),
+            session.IsSandbox || session.CanRestartWave, ColorPalette.Coral);
         DrawButton(batch, p, PauseMainMenuBounds, "MAIN MENU", true, ColorPalette.Violet);
 
         if (_restartArmed)
-            DrawFittedCenteredText(batch, RestartPreservationLabel, PauseRestartConfirmationBounds.Center.ToVector2(),
+            DrawFittedCenteredText(batch, session.IsSandbox ? "Clears towers and targets." : "Undoes changes since the checkpoint.",
+                PauseRestartConfirmationBounds.Center.ToVector2(),
                 ColorPalette.Coral, 0.48f, 360);
     }
 

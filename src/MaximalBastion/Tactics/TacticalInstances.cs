@@ -9,7 +9,6 @@ public sealed class PulsePlateInstance
 {
     private readonly HashSet<int> _handledEnemyIds = new();
     public int Id { get; }
-    public int OwnerPlayerId { get; }
     public Vector2 Position { get; }
     public EmergencyDefenseDefinition Definition { get; }
     public int ChargesRemaining { get; private set; }
@@ -19,12 +18,11 @@ public sealed class PulsePlateInstance
     public int DamageSourceId => checked(-GameConstants.PulsePlateDamageSourceOffset - Id);
     public bool IsExpired => ChargesRemaining <= 0;
 
-    public PulsePlateInstance(int id, Vector2 position, EmergencyDefenseDefinition definition, int ownerPlayerId = 1)
+    public PulsePlateInstance(int id, Vector2 position, EmergencyDefenseDefinition definition)
     {
         if (id is <= 0 or > GameConstants.MaximumPulsePlateId)
             throw new ArgumentOutOfRangeException(nameof(id), "Pulse Plate identity is outside its reserved damage-source namespace.");
         Id = id;
-        OwnerPlayerId = ownerPlayerId;
         Position = position;
         Definition = definition;
         ChargesRemaining = definition.Charges;
@@ -56,7 +54,6 @@ public sealed class PulsePlateInstance
     public PulsePlateSaveData CaptureSaveData() => new()
     {
         Id = Id,
-        OwnerPlayerId = OwnerPlayerId,
         X = Position.X,
         Y = Position.Y,
         ChargesRemaining = ChargesRemaining,
@@ -67,7 +64,7 @@ public sealed class PulsePlateInstance
 
     public static PulsePlateInstance RestoreSaveData(PulsePlateSaveData data, EmergencyDefenseDefinition definition)
     {
-        var plate = new PulsePlateInstance(data.Id, new Vector2(data.X, data.Y), definition, data.OwnerPlayerId)
+        var plate = new PulsePlateInstance(data.Id, new Vector2(data.X, data.Y), definition)
         {
             ChargesRemaining = Math.Clamp(data.ChargesRemaining, 0, definition.Charges),
             ArmRemaining = MathF.Max(0, data.ArmRemaining),
@@ -80,7 +77,6 @@ public sealed class PulsePlateInstance
 
 public sealed class ChargeForgeInstance
 {
-    public int OwnerPlayerId { get; }
     public Vector2 Position { get; }
     public GeneratorDefinition Definition { get; }
     public int LevelIndex { get; private set; }
@@ -92,9 +88,8 @@ public sealed class ChargeForgeInstance
     public int SellValue => (int)MathF.Floor(InvestedCredits * Core.GameConstants.SellRatio);
     public float ProductionProgress => 1f - MathHelper.Clamp(ProductionRemaining / MathF.Max(0.01f, Level.ProductionSeconds), 0, 1);
 
-    public ChargeForgeInstance(Vector2 position, GeneratorDefinition definition, int ownerPlayerId = 1)
+    public ChargeForgeInstance(Vector2 position, GeneratorDefinition definition)
     {
-        OwnerPlayerId = ownerPlayerId;
         Position = position;
         Definition = definition;
         InvestedCredits = definition.PurchaseCost;
@@ -121,7 +116,6 @@ public sealed class ChargeForgeInstance
 
     public GeneratorSaveData CaptureSaveData() => new()
     {
-        OwnerPlayerId = OwnerPlayerId,
         X = Position.X,
         Y = Position.Y,
         LevelIndex = LevelIndex,
@@ -133,7 +127,7 @@ public sealed class ChargeForgeInstance
     {
         if (data.LevelIndex < 0 || data.LevelIndex >= definition.Levels.Count)
             throw new InvalidDataException("Saved Plate Forge level is invalid.");
-        var forge = new ChargeForgeInstance(new Vector2(data.X, data.Y), definition, data.OwnerPlayerId)
+        var forge = new ChargeForgeInstance(new Vector2(data.X, data.Y), definition)
         {
             LevelIndex = data.LevelIndex,
             InvestedCredits = Math.Max(definition.PurchaseCost, data.InvestedCredits),

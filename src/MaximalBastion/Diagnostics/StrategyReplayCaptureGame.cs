@@ -5,7 +5,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Rendering;
 using MaximalBastion.Simulation.Planning;
 using Microsoft.Xna.Framework;

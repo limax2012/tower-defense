@@ -18,7 +18,7 @@ The [Cinderworks calibration](cinderworks-calibration.md) combines two upper Amp
 
 ## Competitive matrix
 
-All 64 solo map/difficulty/directive combinations have a fresh campaign witness followed by survival through generated wave 31 at seed 1337. The selected evidence combines 60 new cases with the four Bastion/Signal Gauntlet calibrations. New cases use build `FEF75E0D921D5922B7F7E2174AE9D6CC4E9DE983A4E58E6C77357D9C3D6BC594` and content `22141FA59B9A2882876DD51B9FCC05B9B3F314B43193C6B4C5CCF3D5D3B4DC51`; reused proofs retain their own recorded build identities. All selected runs use zero combat or intermission sales and preserve their campaign towers through wave 31.
+All 64 map/difficulty/directive combinations have a fresh campaign witness followed by survival through generated wave 31 at seed 1337. The selected evidence combines 60 new cases with the four Bastion/Signal Gauntlet calibrations. New cases use build `FEF75E0D921D5922B7F7E2174AE9D6CC4E9DE983A4E58E6C77357D9C3D6BC594` and content `22141FA59B9A2882876DD51B9FCC05B9B3F314B43193C6B4C5CCF3D5D3B4DC51`; reused proofs retain their own recorded build identities. All selected runs use zero combat or intermission sales and preserve their campaign towers through wave 31.
 
 The local manifest is `.build/matrix-20261107/summary/selected-manifest.json`; its generated JSON, CSV and Markdown summaries link every campaign and Endless receipt. The [matrix auditor](strategy-solver.md#auditing-a-selected-matrix) checks the exact fresh campaign prefix, scenario, hashes, mode restrictions and retained defense. Generated evidence remains outside version control.
 
@@ -71,7 +71,7 @@ Local `.build/balance/tuned-prism-wave30-search/campaign-search.json` records an
 
 ## Current action/economy anchors
 
-All solver purchases should pass the production command processor. Tower placement, doctrine, final role, Apex, sale, targeting, Protocol, Plate, Forge, wave start and Endless continuation already have `GameCommand` forms. Pause semantics must follow the chosen execution path: co-op shared pause locks battlefield commands, and solo UI pause must not be inferred from that command alone.
+The solver submits `GameCommand` values through `GameCommandProcessor.Apply` for tower placement, doctrine, final role, Apex, sale, targeting, Protocol, Plate, Forge, wave start and Endless continuation. The planner advances only when it requests simulation ticks.
 
 Authored base/Apex prices are Needle 90/400, Shard 150/650, Watchtower 190/850, Frost 140/650, Ember 220/900, Breaker 250/1100, Arc 320/1450, Mortar 360/1600, Prism 450/2000, and Beacon 300/1250. Intermediate doctrine/final-role costs are additional. Read these from JSON for experiments rather than embedding this table into policy logic.
 

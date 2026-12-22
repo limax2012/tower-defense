@@ -7,13 +7,21 @@ internal sealed class WaveCheckpointFlow(Action<SaveGameData> writeAutosave, boo
 {
     private SaveGameData? _checkpoint;
 
+    // Wave one can be replanned before the first clear, even on platforms that
+    // leave the rolling autosave untouched until a wave has been completed.
+    public void BeginRun(GameSession session)
+    {
+        Reset(session.IsSandbox ? null : session);
+        if (saveOpening && _checkpoint is not null) writeAutosave(_checkpoint);
+    }
+
     // A loaded slot is already a complete checkpoint. Keep it available for retry
     // without replacing a rolling save from a different defense.
     public void Reset(GameSession? loaded = null) => _checkpoint = loaded?.CaptureSaveGame();
 
-    public void AfterSoloStep(GameSession session, UserSettings settings)
+    public void AfterStep(GameSession session, UserSettings settings)
     {
-        if (session.IsCoOp || !session.CanSaveCheckpoint) return;
+        if (!session.CanSaveCheckpoint) return;
         Capture(session);
         if (session.CurrentWave > 0)
             session.TryAutoStartNextWave(settings.AutoStartWaves, settings.AutoStartDelaySeconds);
@@ -38,10 +46,21 @@ internal sealed class WaveCheckpointFlow(Action<SaveGameData> writeAutosave, boo
             ? _checkpoint
             : null;
 
+    public SaveGameData? ForRestart(GameSession? session) =>
+        session is { CanRestartWave: true } && _checkpoint is not null &&
+        SaveGameStore.IsPrecedingCheckpoint(_checkpoint, session) ? _checkpoint : null;
+
+    public GameSession? RestartWave(GameContent content, GameSession session)
+    {
+        if (ForRestart(session) is not { } checkpoint) return null;
+        var restored = RestoreRetry(content, checkpoint);
+        restored.SetSpeed(session.Speed);
+        return restored;
+    }
+
     public static GameSession RestoreRetry(GameContent content, SaveGameData checkpoint)
     {
         var restored = GameSession.RestoreSaveGame(content, checkpoint);
-        restored.ConfigureSolo();
         restored.AwaitingRetryStart = true;
         return restored;
     }

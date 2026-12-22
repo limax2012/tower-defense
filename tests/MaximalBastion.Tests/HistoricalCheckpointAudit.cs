@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Persistence;
 using MaximalBastion.Simulation;
 using MaximalBastion.Simulation.Planning;
@@ -25,7 +25,7 @@ internal static class HistoricalCheckpointAudit
         var scenario = new PlanningScenario
         {
             MapId = save.MapId, DifficultyId = save.DifficultyId, ChallengeId = save.ChallengeId,
-            StartingProfile = "imported", Seed = 1337, CoOp = save.IsCoOp,
+            StartingProfile = "imported", Seed = 1337,
             Horizon = save.Waves.CurrentWaveNumber + 1, InformationProfile = "oracle", ExecutionProfile = "expert"
         };
         var initial = PlannerSession.FromSave(content, save, scenario);
@@ -42,7 +42,7 @@ internal static class HistoricalCheckpointAudit
             alternatives.Add(new()
             {
                 Id = $"apex-{tower.Id}-{tower.Definition.Id}", Family = "Apex", Cost = tower.ApexUpgradeCost,
-                Commands = [new GameCommand { PlayerId = 1, Type = GameCommandType.UpgradeTower, EntityId = tower.Id }]
+                Commands = [new GameCommand { Type = GameCommandType.UpgradeTower, EntityId = tower.Id }]
             });
         }
         var proposed = SpendingCandidateGenerator.Generate(initial.Session, new CandidateGenerationOptions
@@ -86,7 +86,7 @@ internal static class HistoricalCheckpointAudit
             policy.PrepareForWave(branch.Session);
             var startKills = branch.Session.Economy.TotalKills;
             var combatActions = branch.Actions.Count;
-            var start = branch.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.StartWave }, "same-state measured next wave");
+            var start = branch.Apply(new GameCommand { Type = GameCommandType.StartWave }, "same-state measured next wave");
             if (start.Accepted)
             {
                 while (branch.Session.Waves.IsActive && !branch.Session.IsDefeat && branch.Tick < 18_000)

@@ -93,7 +93,6 @@ public static class CareerProgression
         new("plate_ace", "Plate Ace", "Secure after Pulse Plates defeat at least 25 threats."),
         new("forge_fed", "Forge Fed", "Secure after producing at least 10 forged charges."),
         new("bastion", "Bastion", "Secure a campaign on Bastion difficulty."),
-        new("allied_hold", "Allied Hold", "Secure a campaign in online co-op."),
         new("rapid_response", "Rapid Response", "Secure a campaign within 20 defense minutes."),
         new("apex_line", "Apex Line", "Finish with at least six Apex towers."),
         new("mastery", "Apex Command", "Secure the campaign with at least one Apex tower."),
@@ -155,9 +154,6 @@ public static class CareerProgression
             RequiredMaps, RequiredDirectives);
         var wave75Maps = DistinctRequiredMaps(runs.Where(entry => entry.FarthestWave >= 75));
         var wave100Maps = DistinctRequiredMaps(runs.Where(entry => entry.FarthestWave >= 100));
-        var allied = secured.Where(entry => entry.CampaignClear?.IsCoOp == true).ToArray();
-        var coOpSecured = allied.Length;
-        var coOpMaps = DistinctRequiredMaps(allied);
         var totalProtocols = runs.Sum(entry => (long)entry.PeakProtocols);
         var totalPlateKills = runs.Sum(entry => (long)entry.PeakPlateKills);
         var totalForgedCharges = runs.Sum(entry => (long)entry.PeakForgedCharges);
@@ -257,8 +253,6 @@ public static class CareerProgression
             Tracked("Operations", "plate_corps", "Plate Corps", "Defeat 2,500 threats with Pulse Plates.", totalPlateKills, 2_500),
             Tracked("Operations", "forge_network", "Forge Network", "Produce 100 forged charges.", totalForgedCharges, 100),
             Tracked("Operations", "industrial_network", "Industrial Network", "Produce 500 forged charges.", totalForgedCharges, 500),
-            Tracked("Operations", "allied_veteran", "Allied Veteran", "Secure five online co-op campaigns.", coOpSecured, 5),
-            Tracked("Operations", "allied_circuit", "Allied Circuit", "Secure all four arenas in online co-op.", coOpMaps, 4),
 
             Tracked("Honors", "medal_collector", "Medal Collector", "Discover seven distinct run-medal types.", medalTypesUnlocked, 7),
             Tracked("Honors", "full_honors", "Full Honors", "Discover every run-medal type.", medalTypesUnlocked, MedalCatalog.Length),
@@ -315,7 +309,6 @@ public static class CareerProgression
             "plate_ace" => clear?.PlateKills >= 25,
             "forge_fed" => clear?.ForgedCharges >= 10,
             "bastion" => secured && IsBastion(entry),
-            "allied_hold" => clear?.IsCoOp == true,
             "rapid_response" => clear?.DefenseSeconds is > 0 and <= 1_200,
             "apex_line" => entry.EarnedApexLine,
             "mastery" => clear?.FinalTowers?.Any(t => t.IsApex) == true,

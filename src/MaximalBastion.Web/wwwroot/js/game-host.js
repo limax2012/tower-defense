@@ -1,7 +1,6 @@
 window.maximalBastion = (() => {
     let instance = null;
     let running = false;
-    let clipboardText = "";
     let frameCount = 0;
     let sampleStartedAt = 0;
     let accumulatedTickTime = 0;
@@ -38,8 +37,7 @@ window.maximalBastion = (() => {
         leftPressed: false,
         leftReleased: false,
         leftDown: false,
-        rightPressed: false,
-        middlePressed: false
+        rightPressed: false
     };
 
     function deliverMobile(message) {
@@ -313,16 +311,6 @@ window.maximalBastion = (() => {
             },
             suspend: setMobileSuspended
         },
-        clipboard: {
-            read() {
-                return clipboardText;
-            },
-            write(text) {
-                clipboardText = text || "";
-                navigator.clipboard?.writeText(clipboardText).catch(() => {});
-                return true;
-            }
-        },
         audio: {
             setImmediateParameters(enabled) {
                 if (enabled)
@@ -340,13 +328,11 @@ window.maximalBastion = (() => {
                     leftReleased: pointer.leftReleased,
                     leftDown: pointer.leftDown,
                     rightPressed: pointer.rightPressed,
-                    middlePressed: pointer.middlePressed,
                     active: !document.hidden
                 };
                 pointer.leftPressed = false;
                 pointer.leftReleased = false;
                 pointer.rightPressed = false;
-                pointer.middlePressed = false;
                 return snapshot;
             }
         },
@@ -401,9 +387,6 @@ window.maximalBastion = (() => {
                 resizeObserver.observe(holder);
             }
             window.addEventListener("keydown", preventBrowserShortcuts, { passive: false });
-            window.addEventListener("paste", event => {
-                clipboardText = event.clipboardData?.getData("text") || clipboardText;
-            });
             window.addEventListener("wheel", event => event.preventDefault(), { passive: false });
             document.getElementById("theCanvas")?.addEventListener("contextmenu", event => event.preventDefault());
             const canvas = document.getElementById("theCanvas");
@@ -430,7 +413,6 @@ window.maximalBastion = (() => {
                     pointer.leftPressed = true;
                     pointer.leftDown = true;
                 }
-                else if (event.button === 1) pointer.middlePressed = true;
                 else if (event.button === 2) pointer.rightPressed = true;
                 canvas.setPointerCapture?.(event.pointerId);
             });

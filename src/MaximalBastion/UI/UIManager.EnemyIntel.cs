@@ -72,7 +72,7 @@ public sealed partial class UIManager
 
     private void DrawEnemySelection(SpriteBatch batch, PrimitiveRenderer p, GameSession session)
     {
-        if (_targetPickerOpen || session.IsCoOpPaused) return;
+        if (_targetPickerOpen) return;
         var selected = SelectedEnemyIntelTarget(session);
         var enemy = selected ?? FindEnemyIntelTarget(session, _hudPointer);
         if (enemy is null) return;

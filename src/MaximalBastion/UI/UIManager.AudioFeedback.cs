@@ -11,7 +11,6 @@ internal readonly record struct UiNavigationSnapshot(
     (string? Run, int Page, int Category, int Medals, int Achievements) History,
     (bool History, bool Career, bool Results, bool TargetPicker) Details,
     (bool Save, bool History, bool Restart) Confirmation,
-    (int Menu, bool Code) CoOp,
     (int Enemy, int Group, int Rank, int Health, int Signal, int Wave) Sandbox,
     int ResultSelection);
 
@@ -23,9 +22,8 @@ public sealed partial class UIManager
         (_settingsCategory, _settingsSelection),
         (_selectedSaveSlot, _saveSlotPage),
         (SelectedRunHistoryId, _runHistoryPage, _careerCategory, _careerMedalPage, _careerAchievementPage),
-        (_runHistoryDetailOpen, _runHistoryCareerOpen, _resultDetails, _targetPickerOpen),
+        (_runHistoryDetailOpen, IsRunHistoryCareerOpen, _resultDetails, _targetPickerOpen),
         (_saveSlotDeleteArmed, _runHistoryDeleteArmed, _restartArmed),
-        (_coOpMenuSelection, _editingJoinCode),
         (_sandboxEnemyIndex, _sandboxGroupIndex, _sandboxRankIndex, _sandboxHealthIndex, _sandboxSignalIndex, _sandboxWaveNumber),
         _resultMenuSelection);
 

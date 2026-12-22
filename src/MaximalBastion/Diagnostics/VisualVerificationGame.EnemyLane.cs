@@ -4,7 +4,6 @@ using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Effects;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Rendering;
 using MaximalBastion.Simulation;
 using MaximalBastion.UI;
@@ -153,7 +152,7 @@ public sealed partial class VisualVerificationGame
         var ordinary = GameSession.RestoreSaveGame(content, execution.Session.CaptureSaveGame());
         var player = new AutoPlayer(ordinary, options.Strategy, ordinarySeed + 10_003, options);
         player.PrepareForWave(ordinary);
-        if (!ordinary.StartNextWave(true)) throw new InvalidOperationException("The ordinary-wave capture could not start wave 17.");
+        if (!ordinary.StartNextWave()) throw new InvalidOperationException("The ordinary-wave capture could not start wave 17.");
         for (var tick = 0; tick < 720; tick++) AdvanceOrdinary(tick);
         ordinary.CancelPlacement();
         ordinary.HandleInspectionInput(Pointer(0, 0) with { RightPressed = true });

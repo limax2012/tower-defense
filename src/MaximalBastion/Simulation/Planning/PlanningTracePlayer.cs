@@ -1,5 +1,5 @@
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 
 namespace MaximalBastion.Simulation.Planning;
 

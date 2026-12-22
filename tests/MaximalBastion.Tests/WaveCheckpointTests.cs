@@ -3,7 +3,6 @@ using MaximalBastion.Combat;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Mobile;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Persistence;
 using MaximalBastion.UI;
 using Microsoft.Xna.Framework;
@@ -17,7 +16,9 @@ internal static class WaveCheckpointTests
         var content = new ContentLoader(Path.Combine(AppContext.BaseDirectory, "ContentData")).Load();
         foreach (var delay in new[] { 0, 3, 5, 10 })
             AutomaticCadence(content, delay);
-        ManualAndCoOp(content);
+        ManualProgression(content);
+        RestartDuringCombat(content);
+        RestartLoadedOpening(content);
         var path = Path.Combine(Path.GetTempPath(), "MaximalBastion.CheckpointTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         try
@@ -48,7 +49,7 @@ internal static class WaveCheckpointTests
         void AfterStep(GameSession game)
         {
             if (game.CurrentWave == 1 && game.CanSaveCheckpoint && saves.Count == 1) waitingTicks++;
-            flow.AfterSoloStep(game, settings);
+            flow.AfterStep(game, settings);
         }
         session.Update(0.1, AfterStep);
         Check.True(session.CurrentWave == 0 && saves.Count == 0, "opening build time remains manual");
@@ -93,7 +94,7 @@ internal static class WaveCheckpointTests
                 "retry restores the Forge production timer");
             for (var frame = 0; frame < 24; frame++) session.Update(.25, AfterStep);
             Check.True(session.CanSaveCheckpoint && !session.TryAutoStartNextWave(true), "retry waits past the usual delay");
-            Check.Equal("START WAVE", UIManager.SoloWaveButtonLabel(session, true, delay), "retry shows a manual start");
+            Check.Equal("START WAVE", UIManager.WaveButtonLabel(session, true, delay), "retry shows a manual start");
             Check.True(session.TryPlaceTower("frost_spire", new Vector2(500, 200)), "adjust defense before retrying");
             Check.True(session.StartNextWave() && session.CurrentWave == 2, "retry starts on command");
             Check.Equal(1, saves.Count, "retry never rewrites the original checkpoint");
@@ -108,13 +109,73 @@ internal static class WaveCheckpointTests
             "one fresh checkpoint includes the new defense");
     }
 
-    private static void ManualAndCoOp(GameContent content)
+    private static void RestartDuringCombat(GameContent content)
+    {
+        var session = NewSession(content);
+        var saves = new List<SaveGameData>();
+        var flow = new WaveCheckpointFlow(saves.Add);
+        flow.BeginRun(session);
+        var runId = session.RunId;
+        var openingCredits = session.Economy.Credits;
+        Check.True(flow.RestartWave(content, session) is null && saves.Count == 0, "opening setup stays in memory");
+        Check.True(session.TryPlaceTower("needle_turret", new Vector2(240, 175)) && session.StartNextWave(),
+            "wave one starts with a placement");
+        session.Update(.25);
+        Check.True(flow.ForRetry(session) is null && session.Enemies.Count > 0, "live combat is separate from defeat");
+        session = flow.RestartWave(content, session)!;
+        Check.True(session.RunId == runId && session.CurrentWave == 0 && session.Economy.Credits == openingCredits &&
+            session.Towers.Count == 0 && session.Enemies.Count == 0 && session.CanStartWave && saves.Count == 0,
+            "restart wave one returns to the original planning budget");
+        Check.True(session.TryPlaceTower("frost_spire", new Vector2(500, 200)) && session.StartNextWave(),
+            "rebuild for the first wave");
+        while (session.Waves.IsActive)
+        {
+            session.StepFixed();
+            DefeatEnemies(session);
+        }
+        flow.Capture(session);
+        var checkpoint = saves.Single();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            Check.True(session.TrySellTower(session.Towers.Single().Id) && session.StartNextWave(),
+                "change the layout during planning");
+            session.SetSpeed(2);
+            session.Update(.25);
+            session.Economy.LoseLives(1);
+            Check.True(!SaveGameStore.IsRetryCheckpointFor(checkpoint, session), "live restart cannot use the defeat action");
+            session = flow.RestartWave(content, session)!;
+            flow.Reset(session);
+            Check.True(session.RunId == runId && session.CurrentWave == 1 && session.Speed == 2 &&
+                       session.Economy.Lives == checkpoint.Economy.Lives && session.Economy.Credits == checkpoint.Economy.Credits &&
+                       session.Economy.EarlyStartCreditsEarned == checkpoint.Economy.EarlyStartCreditsEarned &&
+                       session.Towers.Single().Definition.Id == "frost_spire" && session.Statistics.SimulatedSeconds == checkpoint.Statistics.SimulatedSeconds &&
+                       !session.TryAutoStartNextWave(true) && saves.Count == 1, "repeat restart restores the clear without replaying rewards");
+        }
+        var unrelated = NewSession(content);
+        unrelated.StartNextWave();
+        flow.BeginRun(NewSession(content));
+        Check.True(flow.RestartWave(content, unrelated) is null, "another run's opening cannot be used");
+    }
+
+    private static void RestartLoadedOpening(GameContent content)
+    {
+        var session = NewSession(content);
+        Check.True(session.TryPlaceTower("needle_turret", new Vector2(240, 175)), "place opening tower");
+        var flow = new WaveCheckpointFlow(_ => throw new InvalidOperationException("Unexpected autosave"));
+        flow.Reset(session);
+        Check.True(session.TrySellTower(session.Towers.Single().Id) && session.StartNextWave(),
+            "sell the opening tower before starting combat");
+        var restored = flow.RestartWave(content, session)!;
+        Check.True(restored.CurrentWave == 0 && restored.Towers.Single().Definition.Id == "needle_turret",
+            "restarting a loaded opening restores its saved layout");
+    }
+    private static void ManualProgression(GameContent content)
     {
         var session = NewSession(content);
         var settings = new UserSettings { AutoStartWaves = false };
         var saves = new List<SaveGameData>();
         var flow = new WaveCheckpointFlow(saves.Add);
-        void AfterStep(GameSession game) => flow.AfterSoloStep(game, settings);
+        void AfterStep(GameSession game) => flow.AfterStep(game, settings);
         Check.True(session.StartNextWave(), "manual wave starts");
         for (var frame = 0; frame < 240; frame++)
         {
@@ -123,20 +184,14 @@ internal static class WaveCheckpointTests
         }
         Check.True(session.CanSaveCheckpoint && session.CurrentWave == 1 && saves.Count == 1,
             "manual progression saves only once while waiting");
-        session.ConfigureCoOp(1);
         Check.True(session.TryPlaceTower("needle_turret", new Vector2(240, 175)) && session.TrySellTower(1),
-            "host can have recent sales pending attribution cleanup");
+            "recent sales await attribution cleanup");
         flow.Reset();
-        settings.AutoStartWaves = true;
-        AfterStep(session);
-        Check.True(session.CanSaveCheckpoint && saves.Count == 1, "solo settings never start or save a shared wave");
         var checksum = SessionChecksum.Compute(session, 0);
         flow.Capture(session);
         flow.Capture(session);
-        Check.Equal(checksum, SessionChecksum.Compute(session, 0), "host checkpoint leaves synchronized state untouched");
-        Check.True(saves.Count == 2 && saves[1].IsCoOp, "only one host checkpoint per completed wave");
-        Check.True(!WaveCheckpointFlow.RestoreRetry(content, saves[1]).IsCoOp, "retry from a shared save continues solo");
-        session.ConfigureSolo();
+        Check.Equal(checksum, SessionChecksum.Compute(session, 0), "checkpoint leaves simulation state untouched");
+        Check.Equal(2, saves.Count, "refreshing a checkpoint does not duplicate saves");
         Check.True(session.StartNextWave(), "manual start after intermission");
         for (var frame = 0; frame < 3600 && session.Waves.QueuedEnemies > 0; frame++)
         {

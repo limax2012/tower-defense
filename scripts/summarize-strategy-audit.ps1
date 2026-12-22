@@ -43,10 +43,9 @@ function Relative-Link([string]$Path) {
 
 function Scenario-Key($Scenario) {
     if ($null -eq $Scenario) { return 'synthetic fixture suite' }
-    $scope = if (Field $Scenario 'coOp' $false) { 'coop' } else { 'solo' }
     $mode = if (Field $Scenario 'endless' $false) { 'endless' } else { 'campaign' }
     $key = (@((Field $Scenario 'mapId'), (Field $Scenario 'difficultyId'), (Field $Scenario 'challengeId'),
-        $scope, $mode, (Field $Scenario 'horizon'), (Field $Scenario 'startingProfile'),
+        'solo', $mode, (Field $Scenario 'horizon'), (Field $Scenario 'startingProfile'),
         (Field $Scenario 'informationProfile'), (Field $Scenario 'executionProfile'), (Field $Scenario 'seed')) -join '/')
     if (Field $Scenario 'forbidCombatSales' $false) { $key += '/no-combat-sales' }
     return $key

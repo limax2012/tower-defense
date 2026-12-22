@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Effects;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Rendering;
 using MaximalBastion.Towers;
 using MaximalBastion.UI;

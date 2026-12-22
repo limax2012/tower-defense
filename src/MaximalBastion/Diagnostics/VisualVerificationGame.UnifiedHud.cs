@@ -1,6 +1,5 @@
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Rendering;
 using MaximalBastion.UI;
 using Microsoft.Xna.Framework;
@@ -194,10 +193,6 @@ public sealed partial class VisualVerificationGame
             if ((credits, change) is (390, 25) or (999, -99))
                 CaptureNative(change > 0 ? "hud-credit-gain.png" : "hud-credit-spend.png", creditSession);
         }
-        var coOp = new GameSession(content, "relay_divide", "normal", "standard");
-        coOp.ConfigureCoOp(1);
-        ui.SetCoOpConnectionState(true);
-        CaptureNative("hud-co-op.png", coOp);
 
         void Click(Rectangle bounds, GameSession session) =>
             ui.HandleGameplayInput(Pointer(bounds.Center.X, bounds.Center.Y, leftPressed: true), session);

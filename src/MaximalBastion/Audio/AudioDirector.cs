@@ -7,7 +7,7 @@ using Microsoft.Xna.Framework;
 
 namespace MaximalBastion.Audio;
 
-/// <summary>Maps local presentation events to sound requests without changing synchronized game state.</summary>
+/// <summary>Maps local presentation events to sound requests without changing game state.</summary>
 internal sealed class AudioDirector
 {
     private GameSession? _session;
@@ -17,7 +17,7 @@ internal sealed class AudioDirector
 
     public void Update(float deltaSeconds, bool combatEnabled = true)
     {
-        _combatEnabled = combatEnabled && _session?.IsCoOpPaused != true;
+        _combatEnabled = combatEnabled;
     }
 
     public void Attach(GameSession session)

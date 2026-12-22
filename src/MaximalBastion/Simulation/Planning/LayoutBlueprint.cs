@@ -1,5 +1,5 @@
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Towers;
 using System.Text.Json.Serialization;
 
@@ -124,8 +124,8 @@ public static class LayoutBlueprintSpending
                 if (accepted >= options.MaximumCommands || session.Economy.Credits < (long)cost + options.ReserveCredits)
                 { blocked = "generator"; break; }
                 var command = generator is null
-                    ? new GameCommand { PlayerId = 1, Type = GameCommandType.PlaceGenerator, X = generatorGoal.X, Y = generatorGoal.Y }
-                    : new GameCommand { PlayerId = 1, Type = GameCommandType.UpgradeGenerator };
+                    ? new GameCommand { Type = GameCommandType.PlaceGenerator, X = generatorGoal.X, Y = generatorGoal.Y }
+                    : new GameCommand { Type = GameCommandType.UpgradeGenerator };
                 var result = adapter.Apply(command, "ordered layout Plate Forge allocation");
                 if (!result.Accepted) { blocked = "generator"; rejection = result.Reason; break; }
                 accepted++;
@@ -151,7 +151,7 @@ public static class LayoutBlueprintSpending
                 if (tower is null)
                 {
                     cost = content.Towers[goal.TowerId].PurchaseCost;
-                    command = new() { PlayerId = 1, Type = GameCommandType.PlaceTower,
+                    command = new() { Type = GameCommandType.PlaceTower,
                         TowerDefinitionId = goal.TowerId, X = goal.X, Y = goal.Y };
                 }
                 else if (tower.LevelIndex < goal.LevelIndex)
@@ -159,25 +159,25 @@ public static class LayoutBlueprintSpending
                     if (tower.RequiresDoctrine)
                     {
                         cost = tower.Definition.Tier2Doctrines.Single(item => item.Id == goal.DoctrineId).UpgradeCost;
-                        command = new() { PlayerId = 1, Type = GameCommandType.ChooseDoctrine,
+                        command = new() { Type = GameCommandType.ChooseDoctrine,
                             EntityId = tower.Id, DoctrineId = goal.DoctrineId! };
                     }
                     else if (tower.RequiresSpecialization)
                     {
                         cost = tower.Definition.Specializations.Single(item => item.Id == goal.SpecializationId).UpgradeCost;
-                        command = new() { PlayerId = 1, Type = GameCommandType.SpecializeTower,
+                        command = new() { Type = GameCommandType.SpecializeTower,
                             EntityId = tower.Id, SpecializationId = goal.SpecializationId! };
                     }
                     else
                     {
                         cost = tower.UpgradeCost;
-                        command = new() { PlayerId = 1, Type = GameCommandType.UpgradeTower, EntityId = tower.Id };
+                        command = new() { Type = GameCommandType.UpgradeTower, EntityId = tower.Id };
                     }
                 }
                 else if (options.AllowApexUpgrades && goal.ApexFromWave > 0 && wave >= goal.ApexFromWave && !tower.IsApex)
                 {
                     cost = tower.ApexUpgradeCost;
-                    command = new() { PlayerId = 1, Type = GameCommandType.UpgradeTower, EntityId = tower.Id };
+                    command = new() { Type = GameCommandType.UpgradeTower, EntityId = tower.Id };
                 }
                 else { completed++; assignedTowers.Add(tower.Id); break; }
                 if (accepted >= options.MaximumCommands || session.Economy.Credits < (long)cost + options.ReserveCredits)
@@ -194,7 +194,7 @@ public static class LayoutBlueprintSpending
             var tower = FindTower(session, goal, options.PositionTolerance);
             if (tower is null || tower.IsApex) continue;
             if (session.AutoOverdriveTowerId != tower.Id && accepted < options.MaximumCommands &&
-                adapter.Apply(new() { PlayerId = 1, Type = GameCommandType.ToggleAutoProtocol, EntityId = tower.Id },
+                adapter.Apply(new() { Type = GameCommandType.ToggleAutoProtocol, EntityId = tower.Id },
                     "layout automatic Protocol preference").Accepted) accepted++;
             break;
         }

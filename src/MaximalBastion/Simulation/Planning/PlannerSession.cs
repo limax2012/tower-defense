@@ -1,6 +1,6 @@
 using System.Text.Json;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Persistence;
 
 namespace MaximalBastion.Simulation.Planning;
@@ -67,10 +67,8 @@ public sealed class PlannerSession
             ? new GameSession(content, scenario.MapId, scenario.DifficultyId, scenario.ChallengeId)
             : GameSession.RestoreSaveGame(content, PlanningFingerprint.Deserialize<SaveGameData>(saveJson));
         if (session.Map.Definition.Id != scenario.MapId || session.DifficultyId != scenario.DifficultyId ||
-            session.ChallengeId != scenario.ChallengeId || saveJson is not null && session.IsCoOp != scenario.CoOp)
+            session.ChallengeId != scenario.ChallengeId)
             throw new InvalidDataException("Imported checkpoint differs from the declared scenario.");
-        if (scenario.CoOp) session.ConfigureCoOp(1);
-        else session.ConfigureSolo();
         if (session.Speed != 1f)
             session.SetSpeed(1f);
         return session;
@@ -108,10 +106,6 @@ public sealed class PlannerSession
     {
         if (command.Speed != 1f || command.Type == GameCommandType.SetSpeed)
             return GameCommandResult.Reject("Planning uses fixed 60 Hz steps at speed one.");
-        if (command.Type == GameCommandType.StartWave && command.EarlyStartEligible is not null)
-            return GameCommandResult.Reject("Early-call eligibility is derived from the live intermission.");
-        if (!scenario.CoOp && command.PlayerId != 1)
-            return GameCommandResult.Reject("Solo commands belong to player one.");
         if (!scenario.Endless && command.Type == GameCommandType.ContinueEndless)
             return GameCommandResult.Reject("The scenario does not request Endless continuation.");
         if (scenario.ForbidsSale(command.Type, session.Waves.IsActive))
@@ -136,7 +130,7 @@ public sealed class PlannerSession
         Scenario = Scenario,
         BuildHash = PlanningFingerprint.Build(),
         ContentHash = _contentHash,
-        SnapshotJson = JsonSerializer.Serialize(Session.CaptureCoOpState(Tick, 0, false), PlanningFingerprint.JsonOptions),
+        SnapshotJson = JsonSerializer.Serialize(Session.CaptureRuntimeState(Tick), PlanningFingerprint.JsonOptions),
         DetachedProjectileTargetsJson = JsonSerializer.Serialize(PlanningFingerprint.CaptureDetachedProjectileTargets(Session),
             PlanningFingerprint.JsonOptions),
         OriginSaveJson = _originSaveJson,
@@ -158,17 +152,16 @@ public sealed class PlannerSession
             throw new InvalidDataException("Checkpoint contains an active-wave sale forbidden by its scenario.");
         try
         {
-            var snapshot = PlanningFingerprint.Deserialize<CoOpStateSnapshot>(checkpoint.SnapshotJson);
-            if (snapshot.Tick != checkpoint.Tick || snapshot.PendingCommands.Count != 0)
-                throw new InvalidDataException("Planning checkpoints must end at a resolved command boundary.");
+            var snapshot = PlanningFingerprint.Deserialize<RuntimeStateSnapshot>(checkpoint.SnapshotJson);
+            if (snapshot.Tick != checkpoint.Tick)
+                throw new InvalidDataException("Snapshot tick differs from the planning checkpoint.");
             // A projectile can outlive a target removed at the end of the previous update.
             // Its detached target remains part of the projectile's runtime state.
             var detached = PlanningFingerprint.Deserialize<List<EnemyRuntimeState>>(checkpoint.DetachedProjectileTargetsJson);
             var detachedIds = detached.Select(enemy => enemy.Id).ToHashSet();
             snapshot.Enemies.AddRange(detached);
-            var session = GameSession.RestoreCoOpState(content, snapshot, 1);
+            var session = GameSession.RestoreRuntimeState(content, snapshot);
             session.Enemies.RemoveAll(enemy => detachedIds.Contains(enemy.Id));
-            if (!checkpoint.Scenario.CoOp) session.ConfigureSolo();
             var restored = new PlannerSession(content, session, checkpoint.Scenario, checkpoint.Tick,
                 checkpoint.OriginSaveJson, checkpoint.OriginSignature, checkpoint.ContentHash, checkpoint.Actions)
                 { RestorationMethod = detached.Count == 0 ? "snapshot" : "snapshot-with-detached-projectile-targets" };

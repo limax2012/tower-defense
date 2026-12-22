@@ -9,7 +9,6 @@ public sealed class SaveGameData
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public DateTime SavedAtUtc { get; set; } = DateTime.UtcNow;
     public string RunId { get; set; } = "";
-    public bool IsCoOp { get; set; }
     public string MapId { get; set; } = "";
     public string DifficultyId { get; set; } = "";
     public string ChallengeId { get; set; } = "standard";
@@ -55,7 +54,6 @@ public sealed class WaveSaveData
 public sealed class TowerSaveData
 {
     public int Id { get; set; }
-    public int OwnerPlayerId { get; set; } = 1;
     public string DefinitionId { get; set; } = "";
     public float X { get; set; }
     public float Y { get; set; }
@@ -85,7 +83,6 @@ public sealed class TowerSaveData
 public sealed class PulsePlateSaveData
 {
     public int Id { get; set; }
-    public int OwnerPlayerId { get; set; } = 1;
     public float X { get; set; }
     public float Y { get; set; }
     public int ChargesRemaining { get; set; }
@@ -96,7 +93,6 @@ public sealed class PulsePlateSaveData
 
 public sealed class GeneratorSaveData
 {
-    public int OwnerPlayerId { get; set; } = 1;
     public float X { get; set; }
     public float Y { get; set; }
     public int LevelIndex { get; set; }

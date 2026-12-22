@@ -19,9 +19,7 @@ public sealed partial class VisualVerificationGame
         if (ui.LastMenuHeading is not { } heading)
         {
             if (state is GameState.MainMenu or GameState.ReleaseNotes or GameState.GameSetup or GameState.LoadingTransition or
-                GameState.Settings or GameState.SaveSlots or GameState.RunHistory or GameState.CoOpMenu or
-                GameState.CoOpLobby or GameState.CoOpReconnect or GameState.Paused or GameState.Victory or GameState.Defeat ||
-                state == GameState.Playing && session?.IsCoOpPaused == true)
+                GameState.Settings or GameState.SaveSlots or GameState.RunHistory or GameState.Paused or GameState.Victory or GameState.Defeat)
                 _menuHeadingMeasurements.Add(new MenuHeadingMeasurement(fileName, $"Missing {state} heading", renderScale,
                     "unreported", "unreported", 0, 0, null, 0, null, null, null, false));
             return;
@@ -111,7 +109,7 @@ public sealed partial class VisualVerificationGame
         }, options));
         foreach (var item in pauseMenus)
             Require(item.TopMargin >= 0 && item.BottomMargin >= 0 && item.Difference <= 1,
-                $"{item.File}: solo pause outer margins are balanced ({item.TopMargin:0.###} / {item.BottomMargin:0.###} logical pixels).",
+                $"{item.File}: pause outer margins are balanced ({item.TopMargin:0.###} / {item.BottomMargin:0.###} logical pixels).",
                 assertions);
 
         var failures = _menuHeadingMeasurements.Where(item => !item.Passed).ToArray();

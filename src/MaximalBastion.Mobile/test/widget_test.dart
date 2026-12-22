@@ -51,6 +51,41 @@ EngineBridge playing([EngineBridge? bridge]) => (bridge ?? EngineBridge())
   };
 
 void main() {
+  testWidgets('Restart wave requires a checkpoint and confirmation in pause', (
+    tester,
+  ) async {
+    final bridge = _DragBridge();
+    playing(bridge);
+    await tester.pumpWidget(
+      BastionApp(bridge: bridge, surface: const SizedBox()),
+    );
+    await tester.tap(find.byTooltip('Pause'));
+    await tester.pumpAndSettle();
+    expect(find.text('Defense paused'), findsOneWidget);
+    expect(find.text('Restart wave'), findsNothing);
+
+    bridge.state['canRestartWave'] = true;
+    bridge.receive(
+      jsonEncode({'type': 'state', 'protocol': 1, 'state': bridge.state}),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Restart wave'));
+    await tester.pumpAndSettle();
+    expect(find.text('Restart wave 12?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(bridge.actions, ['pause']);
+    expect(find.text('Defense paused'), findsOneWidget);
+
+    await tester.tap(find.text('Restart wave'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Restart wave'));
+    await tester.pumpAndSettle();
+    expect(bridge.actions, ['pause', 'restartWave']);
+    expect(find.text('Defense paused'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Retry wave is offered only with a matching checkpoint', (
     tester,
   ) async {

@@ -150,7 +150,7 @@ internal static class PlannerCli
             try
             {
                 var seeds = (Value(args, "--seeds") ?? Value(args, "--seed") ?? "1337").Split(',').Select(int.Parse).ToArray();
-                var discovery = PlanningScenarioRegistry.Discover(content, seeds, Has(args, "--include-coop"),
+                var discovery = PlanningScenarioRegistry.Discover(content, seeds,
                     Has(args, "--endless") ? Integer(args, "--max-wave", 35) : null);
                 if (Has(args, "--no-combat-sales"))
                     discovery = discovery with { Scenarios = discovery.Scenarios.Select(item => item with { ForbidCombatSales = true }).ToArray() };
@@ -166,7 +166,7 @@ internal static class PlannerCli
                 {
                     MapId = Value(args, "--map") ?? content.Map.Id, DifficultyId = Value(args, "--difficulty") ?? "normal",
                     ChallengeId = Value(args, "--challenge") ?? "standard", Seed = seeds[0],
-                    Horizon = Integer(args, "--max-wave", 30), Endless = Has(args, "--endless"), CoOp = Has(args, "--coop"),
+                    Horizon = Integer(args, "--max-wave", 30), Endless = Has(args, "--endless"),
                     ForbidCombatSales = Has(args, "--no-combat-sales"),
                     InformationProfile = Value(args, "--information") ?? "oracle", ExecutionProfile = Value(args, "--execution") ?? "expert"
                 };
@@ -221,7 +221,7 @@ internal static class PlannerCli
         var save = document.RootElement.EnumerateObject().Any(property => property.Name.Equals("checkpoint", StringComparison.OrdinalIgnoreCase))
             ? StrategyArtifactStore.LoadCheckpoint(path, content).Checkpoint : PlannerStore.Read<SaveGameData>(path);
         scenario = scenario with { MapId = save.MapId, DifficultyId = save.DifficultyId, ChallengeId = save.ChallengeId,
-            CoOp = save.IsCoOp, StartingProfile = "imported" };
+            StartingProfile = "imported" };
         return PlannerSession.FromSave(content, save, scenario).Capture();
     }
 

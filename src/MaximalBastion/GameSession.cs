@@ -6,7 +6,6 @@ using MaximalBastion.Economy;
 using MaximalBastion.Effects;
 using MaximalBastion.Enemies;
 using MaximalBastion.Maps;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Persistence;
 using MaximalBastion.Rendering;
 using MaximalBastion.Towers;
@@ -17,7 +16,7 @@ using EconomyService = MaximalBastion.Economy.Economy;
 
 namespace MaximalBastion;
 
-/// <summary>Presentation context emitted at activation; it is not retained in synchronized state.</summary>
+/// <summary>Presentation context emitted at activation; it is not retained in simulation state.</summary>
 public enum ProtocolActivationOrigin { Manual, ArmedAutomatic, ApexAutomatic, Sandbox }
 
 public sealed class GameSession
@@ -115,10 +114,6 @@ public sealed class GameSession
     public bool IsVictory { get; private set; }
     public CampaignCompletion? CampaignClear { get; private set; }
     public bool IsDefeat { get; private set; }
-    public bool IsCoOp { get; private set; }
-    public bool IsCoOpPaused { get; private set; }
-    public int CoOpPausePlayerId { get; private set; }
-    public int LocalPlayerId { get; private set; } = 1;
     public string? AnnouncementTitle { get; private set; }
     public string? AnnouncementSubtitle { get; private set; }
     public float AnnouncementRemaining { get; private set; }
@@ -138,6 +133,7 @@ public sealed class GameSession
         CurrentWave + (Waves.IsActive ? 0 : 1) >= GameConstants.ApexUnlockWave &&
         CurrentWave <= TotalWaves;
     public bool CanStartWave => IsSandbox ? _sandboxActiveWave is null : Waves.CanStartNextWave;
+    public bool CanRestartWave => !IsSandbox && Waves.IsActive && !IsVictory && !IsDefeat;
     internal bool AwaitingRetryStart { get; set; }
     public float IntermissionRemaining => Waves.IntermissionRemaining;
     public int EnemiesRemaining => IsSandbox
@@ -189,28 +185,28 @@ public sealed class GameSession
         EmergencyInventory = TacticalSystemsEnabled ? Math.Max(0, content.Tactics.EmergencyDefense.StartingInventory) : 0;
     }
 
-    private SimulationClock _soloClock;
-    public float PresentationLeadSeconds => _soloClock.RemainderSeconds;
+    private SimulationClock _clock;
+    public float PresentationLeadSeconds => _clock.RemainderSeconds;
 
     /// <summary>Consume local elapsed time. Input is sampled once per frame, wave transitions once per step.</summary>
     public void Update(double unscaledDeltaSeconds, Action<GameSession>? afterStep = null)
     {
         if (IsVictory || IsDefeat || !double.IsFinite(unscaledDeltaSeconds) || unscaledDeltaSeconds < 0) return;
-        if (IsCoOpPaused || unscaledDeltaSeconds == 0)
+        if (unscaledDeltaSeconds == 0)
         {
             _buffSystem.Update(Towers);
             return;
         }
 
         // Bound catch-up after a stall. Speed changes never rescale time already accumulated.
-        var steps = _soloClock.Accumulate(Math.Min(unscaledDeltaSeconds, .25) * Speed);
+        var steps = _clock.Accumulate(Math.Min(unscaledDeltaSeconds, .25) * Speed);
         for (var i = 0; i < steps; i++)
         {
             StepFixed();
             afterStep?.Invoke(this);
             if (IsVictory || IsDefeat)
             {
-                _soloClock = default;
+                _clock = default;
                 break;
             }
         }
@@ -224,11 +220,6 @@ public sealed class GameSession
     private void Simulate(float deltaSeconds)
     {
         if (IsVictory || IsDefeat) return;
-        if (IsCoOpPaused)
-        {
-            _buffSystem.Update(Towers);
-            return;
-        }
         Statistics.Advance(deltaSeconds);
         AnnouncementRemaining = MathF.Max(0, AnnouncementRemaining - deltaSeconds);
         OverdriveCooldownRemaining = MathF.Max(0, OverdriveCooldownRemaining - deltaSeconds);
@@ -257,7 +248,7 @@ public sealed class GameSession
         }
     }
 
-    public void HandleWorldInput(InputSnapshot input, Action<GameCommand>? commandSink = null, int playerId = 1)
+    public void HandleWorldInput(InputSnapshot input)
     {
         PlacementPosition = input.MousePosition;
         PlacementPreviewPosition = PlacementPosition;
@@ -288,21 +279,8 @@ public sealed class GameSession
             }
             if (input.LeftPressed && PlacementFailure == PlacementFailure.None && HasPlacementPreview)
             {
-                if (commandSink is null)
-                {
-                    if (TacticalPlacement == TacticalPlacementKind.PulsePlate) TryDeployEmergencyDefense(tacticalPosition);
-                    else if (TacticalPlacement == TacticalPlacementKind.ChargeForge) TryPlaceGenerator(tacticalPosition);
-                }
-                else
-                {
-                    commandSink(new GameCommand
-                    {
-                        PlayerId = playerId,
-                        Type = TacticalPlacement == TacticalPlacementKind.PulsePlate ? GameCommandType.DeployEmergencyDefense : GameCommandType.PlaceGenerator,
-                        X = tacticalPosition.X,
-                        Y = tacticalPosition.Y
-                    });
-                }
+                if (TacticalPlacement == TacticalPlacementKind.PulsePlate) TryDeployEmergencyDefense(tacticalPosition);
+                else if (TacticalPlacement == TacticalPlacementKind.ChargeForge) TryPlaceGenerator(tacticalPosition);
                 CancelPlacement();
             }
             return;
@@ -321,15 +299,7 @@ public sealed class GameSession
             }
             if (input.LeftPressed && PlacementFailure == PlacementFailure.None && HasPlacementPreview)
             {
-                if (commandSink is null) TryPlaceTower(PlacementTowerId, towerPosition);
-                else commandSink(new GameCommand
-                {
-                    PlayerId = playerId,
-                    Type = GameCommandType.PlaceTower,
-                    TowerDefinitionId = PlacementTowerId,
-                    X = towerPosition.X,
-                    Y = towerPosition.Y
-                });
+                TryPlaceTower(PlacementTowerId, towerPosition);
                 CancelPlacement();
             }
             return;
@@ -451,29 +421,13 @@ public sealed class GameSession
         HasPlacementPreview = false;
     }
 
-    public void ConfigureCoOp(int localPlayerId)
+    public bool TryPlaceTower(string towerId, Vector2 position, bool selectPlaced = true)
     {
-        if (localPlayerId is < 1 or > 2) throw new ArgumentOutOfRangeException(nameof(localPlayerId));
-        IsCoOp = true;
-        LocalPlayerId = localPlayerId;
-    }
-
-    public void ConfigureSolo()
-    {
-        IsCoOp = false;
-        IsCoOpPaused = false;
-        CoOpPausePlayerId = 0;
-        LocalPlayerId = 1;
-    }
-
-    public bool TryPlaceTower(string towerId, Vector2 position, int ownerPlayerId = 1, bool selectPlaced = true)
-    {
-        if (ownerPlayerId is < 1 or > 2) return false;
         var failure = ValidatePlacement(towerId, position);
         if (failure != PlacementFailure.None) return false;
         var definition = _content.Towers[towerId];
         if (!Economy.TrySpend(definition.PurchaseCost)) return false;
-        var tower = new TowerInstance(_nextTowerId++, definition, position, ownerPlayerId);
+        var tower = new TowerInstance(_nextTowerId++, definition, position);
         Towers.Add(tower);
         if (selectPlaced) SelectedTower = tower;
         TowerPlaced?.Invoke(tower);
@@ -666,7 +620,7 @@ public sealed class GameSession
 
     /// <summary>
     /// Resolves a cursor near the road to the closest legal pulse-plate slot. This keeps
-    /// the visible preview, local deployment, and network command on the same position.
+    /// the visible preview and final deployment on the same position.
     /// Endpoint clearance and nearby plates are handled as snap constraints rather than
     /// asking the player to estimate an invisible boundary.
     /// </summary>
@@ -737,9 +691,8 @@ public sealed class GameSession
     internal static bool IsInteractiveBattlefieldPosition(Vector2 position) =>
         IsBattlefieldPosition(position) && position.Y >= GameConstants.TopBarHeight;
 
-    public bool TryDeployEmergencyDefense(Vector2 position, int ownerPlayerId = 1)
+    public bool TryDeployEmergencyDefense(Vector2 position)
     {
-        if (ownerPlayerId is < 1 or > 2) return false;
         if (ValidateTacticalPlacement(TacticalPlacementKind.PulsePlate, position) != PlacementFailure.None) return false;
         var definition = _content.Tactics.EmergencyDefense;
         var purchased = !IsSandbox && EmergencyInventory <= 0;
@@ -752,19 +705,18 @@ public sealed class GameSession
         {
             EmergencyInventory--;
         }
-        var plate = new PulsePlateInstance(_nextEmergencyDefenseId++, Map.Path.Project(position).Position, definition, ownerPlayerId);
+        var plate = new PulsePlateInstance(_nextEmergencyDefenseId++, Map.Path.Project(position).Position, definition);
         EmergencyDefenses.Add(plate);
         EmergencyDefenseDeployed?.Invoke(plate, purchased);
         return true;
     }
 
-    public bool TryPlaceGenerator(Vector2 position, int ownerPlayerId = 1, bool selectPlaced = true)
+    public bool TryPlaceGenerator(Vector2 position, bool selectPlaced = true)
     {
-        if (ownerPlayerId is < 1 or > 2) return false;
         if (ValidateTacticalPlacement(TacticalPlacementKind.ChargeForge, position) != PlacementFailure.None) return false;
         var definition = _content.Tactics.Generator;
         if (!Economy.TrySpend(definition.PurchaseCost)) return false;
-        Generator = new ChargeForgeInstance(position, definition, ownerPlayerId);
+        Generator = new ChargeForgeInstance(position, definition);
         if (selectPlaced) SelectedGenerator = Generator;
         GeneratorPlaced?.Invoke(Generator);
         return true;
@@ -790,10 +742,10 @@ public sealed class GameSession
         return SelectedTower is not null ? TrySellTower(SelectedTower.Id) : TrySellGenerator();
     }
 
-    public bool TryUpgradeTower(int towerId, int requestingPlayerId = 1)
+    public bool TryUpgradeTower(int towerId)
     {
         var tower = Towers.FirstOrDefault(x => x.Id == towerId);
-        if (requestingPlayerId is < 1 or > 2 || tower is null) return false;
+        if (tower is null) return false;
         var apex = CanApexUpgrade(tower);
         if (!tower.CanUpgrade && !apex) return false;
         var cost = apex ? tower.ApexUpgradeCost : tower.UpgradeCost;
@@ -803,30 +755,30 @@ public sealed class GameSession
         return true;
     }
 
-    public bool TryChooseTowerDoctrine(int towerId, string doctrineId, int requestingPlayerId = 1)
+    public bool TryChooseTowerDoctrine(int towerId, string doctrineId)
     {
         var tower = Towers.FirstOrDefault(x => x.Id == towerId);
-        if (requestingPlayerId is < 1 or > 2 || tower is null || !tower.RequiresDoctrine) return false;
+        if (tower is null || !tower.RequiresDoctrine) return false;
         var doctrine = tower.Definition.Tier2Doctrines.FirstOrDefault(x => x.Id.Equals(doctrineId, StringComparison.OrdinalIgnoreCase));
         if (doctrine is null || !Economy.TrySpend(doctrine.UpgradeCost) || !tower.TryChooseDoctrine(doctrine.Id)) return false;
         TowerUpgraded?.Invoke(tower, doctrine.UpgradeCost);
         return true;
     }
 
-    public bool TrySpecializeTower(int towerId, string specializationId, int requestingPlayerId = 1)
+    public bool TrySpecializeTower(int towerId, string specializationId)
     {
         var tower = Towers.FirstOrDefault(x => x.Id == towerId);
-        if (requestingPlayerId is < 1 or > 2 || tower is null || !tower.RequiresSpecialization) return false;
+        if (tower is null || !tower.RequiresSpecialization) return false;
         var specialization = tower.Definition.Specializations.FirstOrDefault(x => x.Id.Equals(specializationId, StringComparison.OrdinalIgnoreCase));
         if (specialization is null || !Economy.TrySpend(specialization.UpgradeCost) || !tower.TrySpecialize(specialization.Id)) return false;
         TowerUpgraded?.Invoke(tower, specialization.UpgradeCost);
         return true;
     }
 
-    public bool TrySellTower(int towerId, int requestingPlayerId = 1)
+    public bool TrySellTower(int towerId)
     {
         var tower = Towers.FirstOrDefault(x => x.Id == towerId);
-        if (!SellingEnabled || requestingPlayerId is < 1 or > 2 || tower is null) return false;
+        if (!SellingEnabled || tower is null) return false;
         var value = tower.SellValue;
         Economy.RecoverSale(value);
         Towers.Remove(tower);
@@ -836,10 +788,10 @@ public sealed class GameSession
         return true;
     }
 
-    public bool TrySetTargetMode(int towerId, TargetMode mode, int requestingPlayerId = 1)
+    public bool TrySetTargetMode(int towerId, TargetMode mode)
     {
         var tower = Towers.FirstOrDefault(x => x.Id == towerId);
-        if (requestingPlayerId is < 1 or > 2 || tower is null || tower.IsSupport || !IsTargetModeAvailable(mode))
+        if (tower is null || tower.IsSupport || !IsTargetModeAvailable(mode))
             return false;
         tower.TargetMode = mode;
         return true;
@@ -848,13 +800,13 @@ public sealed class GameSession
     public bool IsTargetModeAvailable(TargetMode mode) =>
         Enum.IsDefined(mode) && (mode != TargetMode.Support || SupportTargetingEnabled);
 
-    public bool TryOverdriveTower(int towerId, int requestingPlayerId = 1) =>
-        TryOverdriveTower(towerId, requestingPlayerId, ProtocolActivationOrigin.Manual);
+    public bool TryOverdriveTower(int towerId) =>
+        TryOverdriveTower(towerId, ProtocolActivationOrigin.Manual);
 
-    private bool TryOverdriveTower(int towerId, int requestingPlayerId, ProtocolActivationOrigin origin)
+    private bool TryOverdriveTower(int towerId, ProtocolActivationOrigin origin)
     {
         var tower = Towers.FirstOrDefault(x => x.Id == towerId);
-        if (!ProtocolsEnabled || requestingPlayerId is < 1 or > 2 || tower is null ||
+        if (!ProtocolsEnabled || tower is null ||
             OverdriveCooldownRemaining > 0)
             return false;
         if (!ActivateProtocol(tower, origin)) return false;
@@ -884,9 +836,9 @@ public sealed class GameSession
         return true;
     }
 
-    public bool TryToggleAutoProtocol(int towerId, int requestingPlayerId = 1)
+    public bool TryToggleAutoProtocol(int towerId)
     {
-        if (!ProtocolsEnabled || requestingPlayerId is < 1 or > 2) return false;
+        if (!ProtocolsEnabled) return false;
         if (AutoOverdriveTowerId == towerId)
         {
             AutoOverdriveTowerId = 0;
@@ -915,7 +867,7 @@ public sealed class GameSession
         }
 
         if (!ShouldActivateAutomaticProtocol(tower)) return;
-        TryOverdriveTower(tower.Id, 1, ProtocolActivationOrigin.ArmedAutomatic);
+        TryOverdriveTower(tower.Id, ProtocolActivationOrigin.ArmedAutomatic);
     }
 
     private void TryActivateApexProtocols()
@@ -1066,18 +1018,18 @@ public sealed class GameSession
         tower.TargetMode = modes[(currentIndex + 1 + modes.Count) % modes.Count];
     }
 
-    public bool TryUpgradeGenerator(int requestingPlayerId = 1)
+    public bool TryUpgradeGenerator()
     {
-        if (requestingPlayerId is < 1 or > 2 || Generator is not { CanUpgrade: true } generator) return false;
+        if (Generator is not { CanUpgrade: true } generator) return false;
         var cost = generator.UpgradeCost;
         if (!Economy.TrySpend(cost) || !generator.TryUpgrade()) return false;
         GeneratorUpgraded?.Invoke(generator, cost);
         return true;
     }
 
-    public bool TrySellGenerator(int requestingPlayerId = 1)
+    public bool TrySellGenerator()
     {
-        if (!SellingEnabled || requestingPlayerId is < 1 or > 2 || Generator is not { } generator) return false;
+        if (!SellingEnabled || Generator is not { } generator) return false;
         var value = generator.SellValue;
         Economy.RecoverSale(value);
         Generator = null;
@@ -1087,15 +1039,12 @@ public sealed class GameSession
         return true;
     }
 
-    public bool StartNextWave(bool? earlyStartEligible = null) =>
-        !IsSandbox && Waves.TryStartNextWave(this, earlyStartEligible);
+    public bool StartNextWave() => !IsSandbox && Waves.TryStartNextWave(this);
 
     public bool TryAutoStartNextWave(bool enabled, int delaySeconds = 0)
     {
-        // Co-op readiness is a shared player decision and must never be
-        // bypassed by one peer's local preference. Wave one also remains
-        // manual so enabling this option cannot erase opening build time.
-        if (!enabled || AwaitingRetryStart || IsCoOp || CurrentWave <= 0 || !CanSaveCheckpoint || !CanStartWave)
+        // Opening setup and retries always wait for a manual start.
+        if (!enabled || AwaitingRetryStart || CurrentWave <= 0 || !CanSaveCheckpoint || !CanStartWave)
             return false;
         var boundedDelay = Math.Clamp(delaySeconds, 0, (int)GameConstants.IntermissionSeconds);
         var elapsedIntermission = GameConstants.IntermissionSeconds - IntermissionRemaining;
@@ -1104,7 +1053,7 @@ public sealed class GameSession
         // Selecting an automatic cadence is an advance commitment, so every
         // configured delay earns the early-call reward. Manual calls continue
         // to derive eligibility from the live intermission timer.
-        return StartNextWave(true);
+        return Waves.TryStartNextWave(this, automatic: true);
     }
 
     public void SetSpeed(float speed) => Speed = speed >= 1.5f ? 2f : 1f;
@@ -1319,15 +1268,6 @@ public sealed class GameSession
         _sandboxGroupTimer = 0;
         _sandboxDelayRemaining = 0;
         _sandboxQueuedEnemies = 0;
-    }
-
-    public bool SetCoOpPaused(bool paused, int playerId = 1)
-    {
-        if (!IsCoOp || playerId is < 1 or > 2) return false;
-        IsCoOpPaused = paused;
-        CoOpPausePlayerId = paused ? playerId : 0;
-        if (paused) CancelPlacement();
-        return true;
     }
 
     public bool BeginEndlessMode()
@@ -1646,7 +1586,6 @@ public sealed class GameSession
         return new SaveGameData
         {
             RunId = RunId,
-            IsCoOp = IsCoOp,
             MapId = Map.Definition.Id,
             DifficultyId = DifficultyId,
             ChallengeId = ChallengeId,
@@ -1668,18 +1607,13 @@ public sealed class GameSession
         };
     }
 
-    public CoOpStateSnapshot CaptureCoOpState(long tick, int readyMask, bool waveStartQueued, bool waveEarlyBonusQueued = false) => new()
+    public RuntimeStateSnapshot CaptureRuntimeState(long tick) => new()
     {
         RunId = RunId,
         MapId = Map.Definition.Id,
         DifficultyId = DifficultyId,
         ChallengeId = ChallengeId,
         Tick = Math.Max(0, tick),
-        ReadyMask = readyMask,
-        WaveStartQueued = waveStartQueued,
-        WaveEarlyBonusQueued = waveEarlyBonusQueued,
-        IsPaused = IsCoOpPaused,
-        PausedByPlayerId = CoOpPausePlayerId,
         Speed = Speed,
         OverdriveCooldownRemaining = OverdriveCooldownRemaining,
         AutoOverdriveTowerId = AutoOverdriveTowerId,
@@ -1695,31 +1629,27 @@ public sealed class GameSession
         AnnouncementRemaining = AnnouncementRemaining,
         AnnouncementPositive = AnnouncementPositive,
         Economy = Economy.CaptureSaveData(),
-        Waves = Waves.CaptureCoOpState(),
+        Waves = Waves.CaptureRuntimeState(),
         Towers = Towers.Select(tower => tower.CaptureSaveData()).ToList(),
-        Enemies = Enemies.Select(enemy => enemy.CaptureCoOpState()).ToList(),
-        Projectiles = Projectiles.CaptureCoOpState(),
+        Enemies = Enemies.Select(enemy => enemy.CaptureRuntimeState()).ToList(),
+        Projectiles = Projectiles.CaptureRuntimeState(),
         PulsePlates = EmergencyDefenses.Select(defense => defense.CaptureSaveData()).ToList(),
         Generator = Generator?.CaptureSaveData(),
         Statistics = Statistics.CaptureSaveData(),
         CampaignClear = CampaignClear
     };
 
-    public static GameSession RestoreCoOpState(GameContent content, CoOpStateSnapshot data, int localPlayerId)
+    public static GameSession RestoreRuntimeState(GameContent content, RuntimeStateSnapshot data)
     {
-        CoOpSnapshotValidator.Validate(data);
-        if (localPlayerId is < 1 or > 2) throw new ArgumentOutOfRangeException(nameof(localPlayerId));
+        RuntimeSnapshotValidator.Validate(data);
         var knownMap = content.Maps.ContainsKey(data.MapId) || content.Map.Id.Equals(data.MapId, StringComparison.OrdinalIgnoreCase);
-        if (!knownMap) throw new InvalidDataException($"Network map '{data.MapId}' is not available.");
+        if (!knownMap) throw new InvalidDataException($"Snapshot map '{data.MapId}' is not available.");
 
         var session = new GameSession(content, data.MapId, data.DifficultyId, data.ChallengeId);
         ValidateRestoredHeaderState(session, data.Speed, data.Economy, false);
         session.RunId = NormalizeRunId(data.RunId, session.RunId);
-        session.ConfigureCoOp(localPlayerId);
-        session.IsCoOpPaused = data.IsPaused;
-        session.CoOpPausePlayerId = data.IsPaused ? data.PausedByPlayerId : 0;
         session.Economy.RestoreSaveData(data.Economy);
-        session.Waves.RestoreCoOpState(data.Waves);
+        session.Waves.RestoreRuntimeState(data.Waves);
         session.Speed = data.Speed >= 1.5f ? 2f : 1f;
         session.OverdriveCooldownRemaining = session.ProtocolsEnabled ? MathF.Max(0, data.OverdriveCooldownRemaining) : 0;
         session.AutoOverdriveTowerId = session.ProtocolsEnabled && data.Towers.Any(tower =>
@@ -1732,10 +1662,10 @@ public sealed class GameSession
         foreach (var savedTower in data.Towers)
         {
             if (!content.Towers.TryGetValue(savedTower.DefinitionId, out var definition))
-                throw new InvalidDataException($"Network tower '{savedTower.DefinitionId}' is not available.");
+                throw new InvalidDataException($"Snapshot tower '{savedTower.DefinitionId}' is not available.");
             if (savedTower.InvestedCredits < definition.PurchaseCost)
-                throw new InvalidDataException($"Network tower '{savedTower.DefinitionId}' has impossible investment state.");
-            var tower = TowerInstance.RestoreCoOpState(savedTower, definition);
+                throw new InvalidDataException($"Snapshot tower '{savedTower.DefinitionId}' has impossible investment state.");
+            var tower = TowerInstance.RestoreRuntimeState(savedTower, definition);
             session.NormalizeTargetMode(tower);
             if (!session.ProtocolsEnabled && !tower.IsApex) tower.ClearOverdrive();
             session.Towers.Add(tower);
@@ -1744,9 +1674,9 @@ public sealed class GameSession
         foreach (var savedEnemy in data.Enemies)
         {
             if (!content.Enemies.TryGetValue(savedEnemy.DefinitionId, out var definition))
-                throw new InvalidDataException($"Network enemy '{savedEnemy.DefinitionId}' is not available.");
+                throw new InvalidDataException($"Snapshot enemy '{savedEnemy.DefinitionId}' is not available.");
             if (savedEnemy.DistanceAlongPath > session.Map.Path.TotalLength + 0.01f)
-                throw new InvalidDataException("Network enemy progress is outside the selected map path.");
+                throw new InvalidDataException("Snapshot enemy progress is outside the selected map path.");
             var rankHealthMultiplier = savedEnemy.Rank switch { EnemyRank.Elite => 1.85f, EnemyRank.Boss => 4.5f, _ => 1f };
             var maximumHealth = definition.MaxHealth * savedEnemy.HealthMultiplier * rankHealthMultiplier;
             var shieldCapacityFraction = savedEnemy.Rank == EnemyRank.Boss ? 0.12f : 0;
@@ -1755,8 +1685,8 @@ public sealed class GameSession
             var maximumShield = definition.Shield + maximumHealth * shieldCapacityFraction;
             if (!float.IsFinite(maximumHealth) || savedEnemy.Health > maximumHealth + 0.01f ||
                 savedEnemy.Shield > maximumShield + 0.01f)
-                throw new InvalidDataException("Network enemy health or shield exceeds its allowed maximum.");
-            session.Enemies.Add(EnemyInstance.RestoreCoOpState(savedEnemy, definition, session.Map.Path));
+                throw new InvalidDataException("Snapshot enemy health or shield exceeds its allowed maximum.");
+            session.Enemies.Add(EnemyInstance.RestoreRuntimeState(savedEnemy, definition, session.Map.Path));
         }
 
         ValidateRestoredTacticalState(session, data.PulsePlates, data.Generator);
@@ -1770,7 +1700,7 @@ public sealed class GameSession
         session._nextTowerId = Math.Max(data.NextTowerId, session.Towers.Select(tower => tower.Id).DefaultIfEmpty(0).Max() + 1);
         session._nextEmergencyDefenseId = Math.Max(data.NextEmergencyDefenseId, session.EmergencyDefenses.Select(defense => defense.Id).DefaultIfEmpty(0).Max() + 1);
         session.Statistics.RestoreSaveData(data.Statistics, session.Towers);
-        session.Projectiles.RestoreCoOpState(data.Projectiles, session.Enemies.ToDictionary(enemy => enemy.Id));
+        session.Projectiles.RestoreRuntimeState(data.Projectiles, session.Enemies.ToDictionary(enemy => enemy.Id));
         session._buffSystem.Update(session.Towers);
         session.SelectedTower = null;
         session.SelectedGenerator = null;
@@ -1796,7 +1726,6 @@ public sealed class GameSession
         // Difficulty life limits are balance data. Clamp older checkpoints when those limits change.
         ValidateRestoredHeaderState(session, data.Speed, data.Economy, true);
         session.RunId = NormalizeRunId(data.RunId, session.RunId);
-        if (data.IsCoOp) session.ConfigureCoOp(1);
         session.Economy.RestoreSaveData(data.Economy);
         session.Waves.RestoreSaveData(NormalizeCampaignWaveState(data.Waves, session.TotalWaves));
         data.CampaignClear?.ValidateCheckpoint(session.Waves.IsFinalWaveCleared, session.Waves.EndlessModeEnabled);

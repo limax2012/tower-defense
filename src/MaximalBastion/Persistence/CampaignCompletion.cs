@@ -5,7 +5,6 @@ namespace MaximalBastion.Persistence;
 /// <summary>Career evidence frozen after the final campaign reward, independent of later defenses.</summary>
 public sealed record CampaignCompletion
 {
-    public required bool IsCoOp { get; init; }
     public required int Lives { get; init; }
     public required int Leaks { get; init; }
     public required int CreditsRemaining { get; init; }
@@ -23,7 +22,6 @@ public sealed record CampaignCompletion
 
     internal static CampaignCompletion Capture(GameSession session) => new()
     {
-        IsCoOp = session.IsCoOp,
         Lives = session.Economy.Lives,
         Leaks = session.Economy.EscapedEnemies,
         CreditsRemaining = session.Economy.Credits,
@@ -47,7 +45,6 @@ public sealed record CampaignCompletion
     internal static CampaignCompletion? ForHistory(RunHistoryEntry entry) =>
         entry.CampaignClear ?? (!entry.Victory ? null : new CampaignCompletion
         {
-            IsCoOp = entry.IsCoOp,
             Lives = entry.Lives,
             Leaks = entry.Leaks,
             CreditsRemaining = entry.CreditsRemaining,

@@ -1,5 +1,5 @@
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Simulation.Planning;
 using MaximalBastion.Towers;
 using Microsoft.Xna.Framework;
@@ -26,11 +26,11 @@ internal static class PlanningCandidateTests
     {
         var content = Content();
         var competitive = content.Challenges.Values.Count(challenge => !challenge.IsSandbox);
-        var registry = PlanningScenarioRegistry.Discover(content, [1337, 7331], includeCoOp: true, endlessHorizon: 40);
-        Check.Equal(content.Maps.Count * content.Difficulties.Count * competitive * 2 * 2 * 2, registry.Scenarios.Count,
-            "registry includes every competitive map/difficulty/directive, seed, participation and horizon");
-        Check.True(registry.Exclusions.Any(exclusion => exclusion.ChallengeId == "sandbox_lab" && exclusion.Scope == "coop"),
-            "invalid sandbox co-op is explained");
+        var registry = PlanningScenarioRegistry.Discover(content, [1337, 7331], endlessHorizon: 40);
+        Check.Equal(content.Maps.Count * content.Difficulties.Count * competitive * 2 * 2, registry.Scenarios.Count,
+            "registry includes every competitive map/difficulty/directive, seed and horizon");
+        Check.True(registry.Exclusions.Any(exclusion => exclusion.ChallengeId == "sandbox_lab"),
+            "sandbox exclusion is explained");
         Check.True(registry.Scenarios.All(scenario => scenario.StartingProfile == "fresh"), "registry does not assume purchased unlocks");
         content.Maps.Add("future-fixture", new MapDefinition { Id = "future-fixture", Path = content.Map.Path,
             BuildableRegions = content.Map.BuildableRegions, WaveSet = content.Map.WaveSet });

@@ -1,6 +1,5 @@
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Simulation.Planning;
 
 namespace MaximalBastion.Tests;
@@ -79,7 +78,7 @@ internal static class PlanningTracePlayerTests
         var player = PlanningTracePlayer.Create(content, PartialTrace(content));
         player.AdvanceTo(player.FinalTick);
         Check.True(GameCommandProcessor.Apply(player.Session, new GameCommand
-            { PlayerId = 1, Type = GameCommandType.SetTargetMode, EntityId = 1, TargetMode = TargetMode.Last }).Accepted,
+            { Type = GameCommandType.SetTargetMode, EntityId = 1, TargetMode = TargetMode.Last }).Accepted,
             "the mutation control changes a real simulation order after playback");
         Check.Throws<InvalidDataException>(() => player.VerifyFinalState(),
             "final playback verification catches simulation mutations from a presentation caller");
@@ -118,7 +117,7 @@ internal static class PlanningTracePlayerTests
         new() { MapId = content.Map.Id, DifficultyId = "fixture", ChallengeId = "fixture", Horizon = 1 });
 
     private static void Apply(PlannerSession adapter, GameCommand command) =>
-        Check.True(adapter.Apply(command with { PlayerId = 1 }).Accepted, "playback fixture command is legal");
+        Check.True(adapter.Apply(command).Accepted, "playback fixture command is legal");
 
     private static GameContent Content()
     {

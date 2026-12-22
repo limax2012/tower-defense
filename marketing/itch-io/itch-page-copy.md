@@ -2,7 +2,7 @@
 
 ## Short description or tagline
 
-A colorful tactical tower-defense game with branching upgrades, four campaigns, endless play, and direct two-player online co-op.
+Build and specialize ten towers across four 30-wave campaigns, then test your defense in Endless mode.
 
 ## Description
 
@@ -26,18 +26,14 @@ Choose from four difficulty levels and several directives:
 
 - **Standard** — the complete tower roster and every tactical system.
 - **Signal Gauntlet** — support and disruption carriers strengthen enemies or interfere with towers.
-- **Core Six** — a focused six-tower roster with a different economy and tighter strategic limits.
-- **Entrenched** — permanent commitments with no Plates, Forge, Protocols, or selling.
+- **Core Six** — a focused six-tower roster with the standard opening budget.
+- **Entrenched** — commit to each placement without Plates, Forge, manual Protocols, or selling.
 - **Sandbox Lab** — unlimited resources and precise controls for testing towers, upgrades, enemies, and waves.
 
-### Play solo or defend together
+### Refine your strategy
 
-Play alone or host a private two-player online co-op match. Credits, lives, defenses, upgrades, targeting, and tactical systems are shared, and both players can operate every tower. Reconnect support restores a guest to the host's authoritative match state after a temporary disconnect.
+Pause during a wave and choose **Restart Wave** to return to the last checkpoint. Try a different placement or upgrade and start the wave when you're ready.
 
-Online co-op uses a direct TCP connection on port `28741`. Internet hosts may need to allow the game through their firewall and forward that port, or use a peer VPN such as Tailscale or ZeroTier.
+Run History lets you revisit your final layout and see how each tower performed. Earn medals and achievements across campaigns, directives, and Endless runs.
 
-### Learn, refine, and push farther
-
-The Tactical Library provides a complete reference for towers, upgrades, enemies, status effects, maps, waves, and systems before a run. Run History preserves detailed results and final defense layouts, while medals, achievements, and career records provide new goals across difficulties, directives, Apex development, and Endless play.
-
-This release is a free public playtest. Feedback on balance, clarity, co-op reliability, and the strategies that emerge is welcome.
+This release is a free public playtest. Feedback on balance, clarity, and the strategies that emerge is welcome.

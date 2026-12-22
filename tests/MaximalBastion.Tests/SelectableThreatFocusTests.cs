@@ -2,7 +2,6 @@ using System.Text.Json;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Simulation.Planning;
 
 namespace MaximalBastion.Tests;
@@ -109,9 +108,9 @@ internal static class SelectableThreatFocusTests
         };
         var adapter = PlannerSession.Create(content, new() { MapId = map.Id, DifficultyId = "fixture", ChallengeId = "fixture", Horizon = 1 });
         foreach (var (definition, index) in towers.Values.Select((definition, index) => (definition, index)))
-            Check.True(adapter.Apply(new() { PlayerId = 1, Type = GameCommandType.PlaceTower,
+            Check.True(adapter.Apply(new() { Type = GameCommandType.PlaceTower,
                 TowerDefinitionId = definition.Id, X = 250 + index * 80, Y = 230 }).Accepted, "focus fixture placement is legal");
-        Check.True(adapter.Apply(new() { PlayerId = 1, Type = GameCommandType.StartWave }).Accepted, "focus fixture starts legally");
+        Check.True(adapter.Apply(new() { Type = GameCommandType.StartWave }).Accepted, "focus fixture starts legally");
         return (content, adapter);
     }
 }

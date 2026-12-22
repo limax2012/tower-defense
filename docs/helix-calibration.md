@@ -1,6 +1,6 @@
 # Helix / Bastion / Signal calibration
 
-The current production rules admit a replay-verified solo campaign victory on `relay_divide / bastion / close_quarters` from the ordinary empty starting board. Gameplay, content values and player saves are unchanged.
+The current production rules admit a replay-verified campaign victory on `relay_divide / bastion / close_quarters` from the ordinary empty starting board. Gameplay, content values and player saves are unchanged.
 
 | Certificate | Result |
 | --- | --- |

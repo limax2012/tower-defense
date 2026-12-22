@@ -18,42 +18,39 @@ The main-menu defense lanes run fixed 60 Hz simulations. Rendering advances enem
 
 The interface uses the 1280×720 logical canvas and the same coordinate conversion as the battlefield. `ColorPalette` owns dark surfaces, ice-white text, muted secondary text, and functional accent colors. Output resolution does not change these values.
 
-`UIManager.Presentation.cs` centralizes menu margins, heading and control text scales, surface tints, and navigation geometry. Full-screen menus use a 24-unit outer margin. `DrawMenuPanel` provides a dark surface, fine border, and corner brackets. Play, Start, Host in setup, and Resume have a solid gold contact, a warmer face, and larger text. Secondary actions have thin edge accents. Disabled controls use muted labels and ignore input. Hover brackets and pressed feedback respond immediately. Reduced Effects suppresses the moving accent.
+`UIManager.Presentation.cs` centralizes menu margins, heading and control text scales, surface tints, and navigation geometry. Full-screen menus use a 24-unit outer margin. `DrawMenuPanel` provides a dark surface, fine border, and corner brackets. Play, Start, and Resume have a solid gold contact, a warmer face, and larger text. Secondary actions have thin edge accents. Disabled controls use muted labels and ignore input. Hover brackets and pressed feedback respond immediately. Reduced Effects suppresses the moving accent.
 
 `DrawSetupChoice` marks the active category tab with a tinted surface and underline. Selected maps, difficulties, and modes use a continuous cyan frame, corner brackets, and a check mark. Selection remains visible after the pointer leaves. Hotkey badges are optional through Gameplay settings.
 
 Page titles occupy a measured band between the frame's inner edge and the first visible element below: the upper wire, map cards, category controls, or a caption. `DrawHeading` centers glyph ink bounds and the two-unit depth shadow in that band, independent of the font's line spacing or the title's descenders. Modal titles use their own panel edges and content; secondary header buttons share the band's midpoint. Infrastructure geometry supplies the wire boundary. The complete home crest, lettering, and divider are centered as one composition.
 
-Tower Intel shows the complete upgrade path below the tower name. The Sandbox Enable or Disable button and the co-op owner label share the space to the right of the name. Achievements use completion insignia and progress rails. Medals place a symbol for the feat inside a hexagonal rim, with a green check on earned medals. Records distinguish absent and qualifying runs. The result overview projects the route, build regions, and color-coded tower positions beside a district seal or a breached gate.
+Tower Intel shows the complete upgrade path below the tower name. Sandbox places the Enable or Disable button to the right of the name. Achievements use completion insignia and progress rails. Medals place a symbol for the feat inside a hexagonal rim, with a green check on earned medals. Records distinguish absent and qualifying runs. The result overview projects the route, build regions, and color-coded tower positions beside a district seal or a breached gate.
 
 ## Navigation and information hierarchy
 
 | Screen | Default information and primary action | Additional information |
 | --- | --- | --- |
-| Home | Play, Co-op, Load, History, Settings, and Quit where supported | Decorative live defense feeds and a link to What's New |
+| Home | Play, Load, History, Settings, and Quit where supported | Decorative live defense feeds and a link to What's New |
 | Run setup | Map, difficulty, mode, Start | The rule summary shows the hovered difficulty or mode in cyan semibold text |
 | Settings | Display, Audio, Gameplay tabs | Switches, volume sliders, and Auto waves delay arrows |
 | Achievements | Name, completion state, progress, short requirement | Medals and Records tabs; independent pages |
 | History | Map, result, difficulty, mode, wave, date | Selectable tower statistics and read-only final layout |
 | Saves | Slot, map, difficulty, mode, wave, timestamp | Overwrite, duplicate, and delete controls |
-| Pause | One evenly spaced column of Resume, Settings, Save, Load, Restart, and Main Menu | Saved run's game time and an armed restart confirmation |
+| Pause | One evenly spaced column of Resume, Settings, Save, Load, Restart Wave, and Main Menu | Game time and a second click to confirm the wave number |
 | Results | Outcome, run identity, key totals, continuation/retry | Statistics and battlefield inspection |
-| Co-op | Host or Join; address and code when needed | Copyable host code, connection status, reconnect controls |
 | Loading | Loading state and activity indicator | No implementation diagnostics |
 
-Home actions share a 12-unit gap and are centered inside the connecting wire enclosure, including their drop shadows. What's New is centered in the service strip below it. Its screen pairs each of the three most recent changelog entries with a tower, version number, and release date or an Unreleased label.
+Home actions use 12-unit gaps. The complete column, including its drop shadows, is centered inside the wire enclosure on platforms with and without Quit. What's New is centered in the service strip below it. Its screen pairs each of the three most recent changelog entries with a tower, version number, and release date or an Unreleased label.
 
-Solo and co-op pause menus use the same 12-unit vertical spacing. Resume is taller than the remaining actions, with a gold accent distinct from Restart's coral. The solo menu keeps every action at a shared width; the compact co-op menu follows the same structure within the sidebar.
+Pause actions use a consistent width and 12-unit vertical gaps. Resume is taller than the remaining actions, with a gold accent distinct from the coral Restart Wave button. Restart Wave is disabled between waves. Sandbox Lab offers Reset Lab instead.
 
-Play opens run setup. Selecting a map changes the route preview. Start commits the selected map, difficulty, and mode. Difficulty and Mode use 12-unit Oxanium SemiBold lettering centered in the gaps between rows. A single line above Start summarizes the rules. Hovering a difficulty or mode previews its rules in the same space. Moving away restores the selected rules. Hosting uses the same structure with the supported modes.
+Play opens run setup. Selecting a map changes the route preview. Start commits the selected map, difficulty, and mode. Difficulty and Mode use 12-unit Oxanium SemiBold lettering centered in the gaps between rows. A single line above Start summarizes the rules. Hovering a difficulty or mode previews its rules in the same space. Moving away restores the selected rules.
 
 Settings shows a switch for each binary choice. The previous and next arrows cycle the Auto waves delay through Off, 0, 3, 5, and 10 seconds. A volume drag begins on the rail or thumb with a small margin. Dragging beyond the rail reaches the corresponding endpoint.
 
-Co-op uses a blue border and caret for the active text field. Tab changes fields. Addresses scroll to keep the end visible. A separate pale outline marks the action Enter will activate. Connection details wrap within the dialog.
+A pale outline on the results screen marks the action Enter will activate. Tab and the arrow keys reach Statistics as well as the action row. Escape dismisses Statistics before leaving results. In History, select a tower by clicking its row or using Up and Down to see purchases, upgrades, sales, Protocol activations, and control time.
 
-Results use the same focus outline. Tab and the arrow keys reach Statistics as well as the action row. Escape dismisses Statistics before leaving results. In History, select a tower by clicking its row or using Up and Down to see purchases, upgrades, sales, Protocol activations, and control time.
-
-Save and retry controls convey availability. Save screens retain explicit action feedback and storage errors. Automatic checkpoint updates are silent. Deleting a record or restarting requires a second activation. While deletion is armed, Cancel replaces Back and receives focus. Retry Solo identifies a co-op checkpoint that continues as a single-player run.
+Save and retry controls convey availability. Save screens retain explicit action feedback and storage errors. Automatic checkpoint updates are silent. Deleting a record or restarting requires a second activation. While deletion is armed, Cancel replaces Back and receives focus.
 
 ## Battlefield hierarchy
 
@@ -67,7 +64,7 @@ The tower catalog uses the same two-column grid in play and field inspection. Ea
 
 Selected and placement-preview towers show their complete stat grid. Each tower type has a fixed stat order based on its starting level. Initially nonzero stats come first, then initially zero stats, preserving damage, rate, range, projectile speed, and specialized-effect order within each group. Upgrades, previews, and temporary modifiers update values without moving their cells. Shield bypass follows its starting availability. Placed towers show lifetime contribution below the grid. Target priority temporarily occupies the stat area, keeping the selected tower, current priority and management actions visible.
 
-A snapped preview uses the pad's live Beacon coverage and node bonuses for both the range ring and the stat comparison. The strongest source for each bonus wins. Hovering an upgrade that changes range adds a dashed edge at the prospective radius. In co-op the remote selection tag tries adjacent and diagonal positions to clear neighboring towers and Auto indicators.
+A snapped preview uses the pad's live Beacon coverage and node bonuses for both the range ring and the stat comparison. The strongest source for each bonus wins. Hovering an upgrade that changes range adds a dashed edge at the prospective radius.
 
 The Intel heading stays visible beneath the tower catalog. When no details are open, a small, centered hint invites the player to select or hover for details.
 
@@ -75,10 +72,10 @@ The Pulse Plate and Plate Forge use the same grid. Plate damage includes the cur
 
 In modes with manual Protocols, the controls show active Protocol names and remaining duration, the shared cooldown or readiness, and whether Auto is armed. Active status uses a restrained accent and a shrinking duration strip. With no tower selected, ARMED selects the armed tower. Selecting a tower allows Auto to be armed, disarmed, or transferred. Entrenched keeps the unavailable controls in place and grays them out. Its Protocol slot shows an Apex tower's readiness, active duration, or cooldown, giving priority to the selected Apex. Tactical device and node explanations appear in Intel. Sandbox's Plates control sits beside the Towers heading and shares the normal Q shortcut.
 
-While carrying a defense over a control, Intel prompts for a build pad or road segment. The model and tooltip appear only over the battlefield. The tooltip identifies the action, exact credit shortfall or reason the spot is blocked. For towers, Plates, and the Forge, the model and tooltip move together to the green placement footprint. A blocked preview follows the pointer with the same footprint in red. On a compatible node the tower tooltip includes its bonus. The map, difficulty, and mode remain visible. Pulse Plate and Plate Forge controls highlight the active placement. Announcements appear below the top bar in competitive play when placement and co-op pause are inactive. Entering a game and starting waves leave the battlefield clear.
+While carrying a defense over a control, Intel prompts for a build pad or road segment. The model and tooltip appear only over the battlefield. The tooltip identifies the action, exact credit shortfall or reason the spot is blocked. For towers, Plates, and the Forge, the model and tooltip move together to the green placement footprint. A blocked preview follows the pointer with the same footprint in red. On a compatible node the tower tooltip includes its bonus. The map, difficulty, and mode remain visible. Pulse Plate and Plate Forge controls highlight the active placement. Announcements appear below the top bar in competitive play when no placement is active. Entering a game and starting waves leave the battlefield clear.
 
 ## Verification
 
-`scripts/verify.ps1` runs deterministic tests and hidden visual captures. Interface coverage includes menu navigation, setup selection, category visibility, overview/detail transitions, Escape behavior, settings, achievements, saves and confirmations, history, pause, results, co-op connection/reconnect, placement, tower upgrades, and battlefield cues. Rendered screenshots require inspection in addition to pixel and interaction assertions.
+`scripts/verify.ps1` runs deterministic tests and hidden visual captures. Interface coverage includes menu navigation, setup selection, category visibility, overview/detail transitions, Escape behavior, settings, achievements, saves and confirmations, history, pause, results, placement, tower upgrades, and battlefield cues. Rendered screenshots require inspection in addition to pixel and interaction assertions.
 
-Each captured menu includes a raster measurement of its title's upper and lower gaps. Verification writes `heading-measurements.json`, a Markdown table, and annotated copies under `heading-guides`. Missing headings, clipped titles, and asymmetric gaps fail verification. The coverage includes long connection-state labels, dialogs with and without codes, and the higher-resolution Settings render.
+Each captured menu includes a raster measurement of its title's upper and lower gaps. Verification writes `heading-measurements.json`, a Markdown table, and annotated copies under `heading-guides`. Missing headings, clipped titles, and asymmetric gaps fail verification. The checks also cover the higher-resolution Settings render.

@@ -1,7 +1,7 @@
 using MaximalBastion.Combat;
 using MaximalBastion.Data;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Rendering;
 
 namespace MaximalBastion.Tests;

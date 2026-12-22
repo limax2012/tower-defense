@@ -1,7 +1,6 @@
 using System.Text.Json;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Simulation.Planning;
 
 namespace MaximalBastion.Tests;
@@ -69,7 +68,7 @@ internal static class TacticalForecastTests
     {
         var (content, scenario) = Fixture("beam", 1000, 1);
         var initial = PlannerSession.Create(content, scenario);
-        initial.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.StartWave });
+        initial.Apply(new GameCommand { Type = GameCommandType.StartWave });
         initial.Advance(37);
         var spendingTicks = new List<long>();
         TacticalForecastSearch.Evaluate(content, initial.Capture(),
@@ -81,7 +80,7 @@ internal static class TacticalForecastTests
 
     private static GameCommand Place() => new()
     {
-        PlayerId = 1, Type = GameCommandType.PlaceTower, TowerDefinitionId = "forecast_fixture_tower", X = 250, Y = 230
+        Type = GameCommandType.PlaceTower, TowerDefinitionId = "forecast_fixture_tower", X = 250, Y = 230
     };
 
     private static (GameContent Content, PlanningScenario Scenario) Fixture(string behavior, float damage, int waves)

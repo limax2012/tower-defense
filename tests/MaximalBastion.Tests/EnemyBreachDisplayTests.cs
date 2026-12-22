@@ -3,7 +3,6 @@ using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Enemies;
 using MaximalBastion.Mobile;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.UI;
 
 namespace MaximalBastion.Tests;

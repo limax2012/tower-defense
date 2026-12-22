@@ -4,7 +4,6 @@ using System.Text.Json;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Rendering;
 using MaximalBastion.Simulation;
 using MaximalBastion.UI;
@@ -38,7 +37,7 @@ public sealed partial class VisualVerificationGame
         var session = GameSession.RestoreSaveGame(content, execution.Session.CaptureSaveGame());
         var player = new AutoPlayer(session, options.Strategy, fixture.Seed + 10_003, options);
         player.PrepareForWave(session);
-        if (!session.StartNextWave(true))
+        if (!session.StartNextWave())
             throw new InvalidOperationException($"{fixture.Id}: the requested authored wave did not start.");
         session.CancelPlacement();
         session.HandleInspectionInput(Pointer(0, 0) with { RightPressed = true });
@@ -178,7 +177,7 @@ public sealed partial class VisualVerificationGame
         GraphicsDevice.Clear(ColorPalette.Paper);
         _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
             null, null, null, Matrix.CreateScale(GameConstants.RenderScale));
-        _renderer.Draw(_batch, _primitives, session, foregroundTowerId: ui.RemoteCoOpSelectedTowerId);
+        _renderer.Draw(_batch, _primitives, session);
         ui.Draw(_batch, _primitives, GameState.Playing, session, Matrix.CreateScale(GameConstants.RenderScale));
         _batch.End();
         GraphicsDevice.SetRenderTarget(null);

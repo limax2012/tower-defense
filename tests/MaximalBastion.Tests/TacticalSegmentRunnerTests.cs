@@ -1,5 +1,5 @@
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Simulation.Planning;
 
 namespace MaximalBastion.Tests;
@@ -45,7 +45,7 @@ internal static class TacticalSegmentRunnerTests
         {
             spendingTicks.Add(adapter.Tick);
             if (adapter.Session.Towers.Count == 0)
-                adapter.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.PlaceTower,
+                adapter.Apply(new GameCommand { Type = GameCommandType.PlaceTower,
                     TowerDefinitionId = tower.Id, X = 250, Y = 230 }, "segment fixture construction");
         }
         TacticalPolicySegment[] schedule = [new(0, 37, policy), new(37, 38, policy)];

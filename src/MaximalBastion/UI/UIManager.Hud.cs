@@ -1,5 +1,4 @@
 using MaximalBastion.Core;
-using MaximalBastion.Towers;
 using MaximalBastion.Rendering;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -25,50 +24,6 @@ public sealed partial class UIManager
 
     internal static string PauseGameTimeLabel(GameSession session) =>
         $"GAME TIME  {FormatRunDuration(session.Statistics.SimulatedSeconds)}";
-
-    internal static Rectangle RemoteSelectionTag(GameSession session, TowerInstance owner)
-    {
-        const int width = 34, height = 18;
-        var origin = owner.Position.ToPoint();
-        var edge = owner.Definition.Visual.Radius + 7;
-        var best = Rectangle.Empty;
-        var bestScore = int.MaxValue;
-        // Try the adjacent edges first. A crowded grid may only have room in a diagonal gap.
-        for (var offset = edge; offset <= edge + 60; offset += 12)
-        {
-            Check(origin.X - width / 2, origin.Y - offset - height);
-            Check(origin.X - width / 2, origin.Y + offset);
-            Check(origin.X + offset, origin.Y - height / 2);
-            Check(origin.X - offset - width, origin.Y - height / 2);
-            foreach (var dx in new[] { -width - offset, offset })
-            {
-                Check(origin.X + dx, origin.Y - offset - height);
-                Check(origin.X + dx, origin.Y + offset);
-            }
-            if (bestScore < 1000) break;
-        }
-        return best;
-
-        void Check(int x, int y)
-        {
-            var tag = new Rectangle(x, y, width, height);
-            if (tag.Top < GameConstants.TopBarHeight + 3 || tag.Left < 3 || tag.Bottom > GameConstants.LogicalHeight - 3 ||
-                tag.Right > GameConstants.SidebarX - 3) return;
-            var score = (int)Vector2.Distance(owner.Position, tag.Center.ToVector2());
-            foreach (var tower in session.Towers)
-            {
-                if (tower == owner) continue;
-                var radius = tower.Definition.Visual.Radius + 4;
-                var chassis = new Rectangle((int)tower.Position.X - radius, (int)tower.Position.Y - radius,
-                    radius * 2, radius * 2 + (tower.Id == session.AutoOverdriveTowerId ? 10 : 0));
-                var overlap = Rectangle.Intersect(tag, chassis);
-                if (!overlap.IsEmpty) score += 1000 + 10 * overlap.Width * overlap.Height;
-            }
-            if (score >= bestScore) return;
-            best = tag;
-            bestScore = score;
-        }
-    }
 
     private void DrawHudMetrics(SpriteBatch batch, PrimitiveRenderer p, GameSession session)
     {
@@ -122,8 +77,7 @@ public sealed partial class UIManager
         DrawContext(0, "MAP", session.Map.Definition.DisplayName,
             ColorPalette.Environment(session.Map.Definition.PathVisual.Style).Accent);
         DrawContext(1, "DIFFICULTY", session.Difficulty.DisplayName, session.Difficulty.AccentColor);
-        DrawContext(2, session.IsCoOp ? "MODE · CO-OP" : "MODE", session.Challenge.DisplayName,
-            session.Challenge.AccentColor);
+        DrawContext(2, "MODE", session.Challenge.DisplayName, session.Challenge.AccentColor);
 
         void DrawContext(int column, string label, string value, Color accent)
         {

@@ -1,6 +1,6 @@
 using MaximalBastion.Analytics;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Persistence;
 using Microsoft.Xna.Framework;
 
@@ -30,21 +30,21 @@ internal static class CampaignProgressionTests
             Check.Equal(5000, restored.CampaignClear!.CreditsRemaining, "save retains post-reward treasury");
             Check.True(restored.IsEndlessMode && restored.CampaignClear.FinalTowers?.Length == 1,
                 "save separates the campaign layout from the empty Endless field");
-            var snapshot = restored.CaptureCoOpState(180, 0, false);
+            var snapshot = restored.CaptureRuntimeState(180);
             snapshot.Waves.CurrentWaveNumber = 75;
-            var peer = GameSession.RestoreCoOpState(content, snapshot, 2);
-            var checksum = SessionChecksum.Compute(peer, 180);
+            var reconstructed = GameSession.RestoreRuntimeState(content, snapshot);
+            var checksum = SessionChecksum.Compute(reconstructed, 180);
             snapshot.CampaignClear = snapshot.CampaignClear! with { Leaks = 1 };
-            Check.True(checksum != SessionChecksum.Compute(GameSession.RestoreCoOpState(content, snapshot, 2), 180),
-                "campaign state participates in reconnect checksums");
+            Check.True(checksum != SessionChecksum.Compute(GameSession.RestoreRuntimeState(content, snapshot), 180),
+                "campaign state participates in snapshot checksums");
             snapshot.CampaignClear = snapshot.CampaignClear with { Leaks = -1 };
-            Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(content, snapshot, 2),
-                "invalid reconnect campaign data");
+            Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(content, snapshot),
+                "invalid campaign snapshot data");
 
-            peer.Economy.LoseLives(peer.Economy.Lives);
-            peer.StepFixed();
-            var loss = RunHistoryEntry.FromSession(peer);
-            Check.True(peer.IsDefeat && loss.Leaks == 1 && loss.CreditsRemaining == 0 && loss.DefenseSeconds > 1200,
+            reconstructed.Economy.LoseLives(reconstructed.Economy.Lives);
+            reconstructed.StepFixed();
+            var loss = RunHistoryEntry.FromSession(reconstructed);
+            Check.True(reconstructed.IsDefeat && loss.Leaks == 1 && loss.CreditsRemaining == 0 && loss.DefenseSeconds > 1200,
                 "terminal report reflects the Endless breach");
             CheckProgress(loss);
             Check.Throws<ArgumentException>(() => history.Upsert(loss with { CampaignClear = snapshot.CampaignClear }),
@@ -72,13 +72,12 @@ internal static class CampaignProgressionTests
     {
         var initial = new GameSession(content, "foundry_loop", "normal");
         Check.True(initial.TryPlaceTower("needle_turret", new Vector2(45, 200)), "campaign tower");
-        var snapshot = initial.CaptureCoOpState(0, 0, false);
+        var snapshot = initial.CaptureRuntimeState(0);
         snapshot.Waves.CurrentWaveNumber = snapshot.Waves.ActiveWaveNumber = initial.TotalWaves;
         snapshot.Waves.GroupIndex = content.WaveSets[initial.Map.Definition.WaveSet].Waves[^1].Groups.Count;
         snapshot.Statistics.SimulatedSeconds = 1199;
         snapshot.Economy.Credits = 5000 - Economy.Economy.EffectiveWaveReward(initial.TotalWaves);
-        var session = GameSession.RestoreCoOpState(content, snapshot, 1);
-        session.ConfigureSolo();
+        var session = GameSession.RestoreRuntimeState(content, snapshot);
         session.StepFixed();
         Check.True(session.IsVictory && session.CampaignClear is { CreditsRemaining: 5000, Leaks: 0 },
             "victory captures the final wave reward and breach count");
@@ -100,7 +99,6 @@ internal static class CampaignProgressionTests
             Check.True(medals.Contains(id), $"run retains {id}");
             Check.Equal(1, career.Medals.Single(m => m.Definition.Id == id).EarnedCount, $"one {id} credit");
         }
-        Check.True(!medals.Contains("allied_hold"), "connecting after victory does not change solo campaign credit");
     }
 
     private static void ArchiveEndless(RunHistoryRepository history, RunHistoryEntry loss, RunHistoryEntry retry)
@@ -149,7 +147,7 @@ internal static class CampaignProgressionTests
         var career = CareerProgression.Analyze([entry]);
         Check.True(career.CampaignsSecured == 1 && career.FastestClear is null && career.LeanestClear is null &&
             career.HighestReserveClear is null, "legacy Endless result proves completion without campaign records");
-        Check.True(!CareerProgression.MedalsFor(entry).Any(m => m.Id is "flawless" or "war_chest" or "rapid_response" or "allied_hold"),
+        Check.True(!CareerProgression.MedalsFor(entry).Any(m => m.Id is "flawless" or "war_chest" or "rapid_response"),
             "legacy Endless statistics cannot supply missing campaign evidence");
         var original = win with { CampaignClear = null };
         Check.True(CareerProgression.MedalsFor(original).Any(m => m.Id == "flawless"),

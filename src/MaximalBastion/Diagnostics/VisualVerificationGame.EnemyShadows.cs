@@ -1,5 +1,4 @@
 using MaximalBastion.Core;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Rendering;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;

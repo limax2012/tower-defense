@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Rendering;
 using MaximalBastion.Towers;
 using MaximalBastion.UI;

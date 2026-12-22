@@ -20,7 +20,6 @@ public sealed class TowerInstance
     private const float RecoilAnimationDuration = 0.12f;
     private TowerLevelDefinition? _effectiveLevel;
     public int Id { get; }
-    public int OwnerPlayerId { get; }
     public TowerDefinition Definition { get; }
     public Vector2 Position { get; }
     public int LevelIndex { get; private set; }
@@ -65,10 +64,9 @@ public sealed class TowerInstance
     public TowerLevelDefinition Level => _effectiveLevel ??= IsApex ? BaseLevel.WithApex(Definition.Apex) : BaseLevel;
     public TowerLevelDefinition ApexPreviewLevel => BaseLevel.WithApex(Definition.Apex);
 
-    public TowerInstance(int id, TowerDefinition definition, Vector2 position, int ownerPlayerId = 1)
+    public TowerInstance(int id, TowerDefinition definition, Vector2 position)
     {
         Id = id;
-        OwnerPlayerId = ownerPlayerId;
         Definition = definition;
         Position = position;
         LevelIndex = 0;
@@ -241,7 +239,6 @@ public sealed class TowerInstance
     public TowerSaveData CaptureSaveData() => new()
     {
         Id = Id,
-        OwnerPlayerId = OwnerPlayerId,
         DefinitionId = Definition.Id,
         X = Position.X,
         Y = Position.Y,
@@ -286,7 +283,7 @@ public sealed class TowerInstance
                            definition.Specializations.Count > 0 && data.SpecializationId is null))
             throw new InvalidDataException($"Saved Apex progression is invalid for {definition.Id}.");
 
-        var tower = new TowerInstance(data.Id, definition, new Vector2(data.X, data.Y), data.OwnerPlayerId)
+        var tower = new TowerInstance(data.Id, definition, new Vector2(data.X, data.Y))
         {
             LevelIndex = data.LevelIndex,
             DoctrineId = data.DoctrineId,
@@ -315,11 +312,11 @@ public sealed class TowerInstance
         return tower;
     }
 
-    public static TowerInstance RestoreCoOpState(TowerSaveData data, TowerDefinition definition)
+    public static TowerInstance RestoreRuntimeState(TowerSaveData data, TowerDefinition definition)
     {
         var tower = RestoreSaveData(data, definition);
         // Negative cooldown means the weapon is already ready. Preserve the exact
-        // host value so future target acquisition stays fixed-tick deterministic.
+        // timer so target acquisition occurs on the same simulation tick after restoration.
         tower.CooldownRemaining = data.CooldownRemaining;
         return tower;
     }

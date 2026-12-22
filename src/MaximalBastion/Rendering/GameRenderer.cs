@@ -42,7 +42,7 @@ public sealed class GameRenderer
     internal int LastEnemyAttackCount => _enemyAttacks.Count;
 
     public void Draw(SpriteBatch batch, PrimitiveRenderer primitives, MaximalBastion.GameSession session,
-        bool showTransientCombat = true, float presentationLeadSeconds = 0, int foregroundTowerId = 0,
+        bool showTransientCombat = true, float presentationLeadSeconds = 0,
         bool? protocolVisualOverride = null, EnemyInstance? pinnedEnemy = null)
     {
         var presentation = PresentationFrame.Create(session, presentationLeadSeconds);
@@ -69,7 +69,7 @@ public sealed class GameRenderer
         }
         DrawEnemyLayer(batch, primitives, session, presentation, signalCarriers: false, pinnedEnemy);
         if (showTransientCombat) DrawEffects(batch, primitives, session, presentation, foreground: true);
-        DrawForegroundTowerOverlays(batch, primitives, session, presentation, foregroundTowerId, protocolVisualOverride);
+        DrawForegroundTowerOverlays(batch, primitives, session, presentation, protocolVisualOverride);
         if (showTransientCombat) DrawShardDischarges(batch, primitives, session, presentation);
         // Each signal carrier, including its gem, is one complete foreground unit.
         DrawEnemyLayer(batch, primitives, session, presentation, signalCarriers: true, pinnedEnemy);
@@ -206,9 +206,6 @@ public sealed class GameRenderer
                 generator.Definition.Id, generator.LevelIndex + 1, false, ColorPalette.Gold, 1, true, !ReducedEffects);
         NightGridArt.Tower(batch, p, generator.Position, visual.Radius, generator.Definition.Id,
             generator.LevelIndex + 1, time: ReducedEffects ? 0 : presentation.TimeSeconds, lights: !ReducedEffects);
-        if (session.IsCoOp)
-            BattlefieldInteractionArt.DrawOwnerContact(batch, p, generator.Position, visual.Radius,
-                generator.Definition.Id, generator.OwnerPlayerId == 1 ? ColorPalette.Cyan : ColorPalette.Coral);
         var track = new Rectangle((int)generator.Position.X - 22, (int)generator.Position.Y + visual.Radius + 8, 44, 5);
         p.FillRect(batch, track, ColorPalette.HealthTrack);
         p.FillRect(batch, new Rectangle(track.X, track.Y, (int)(track.Width * generator.ProductionProgress), track.Height), ColorPalette.Green);
@@ -335,7 +332,7 @@ public sealed class GameRenderer
             power: tower.IsDisrupted ? .18f : 1);
         if (tower.IsSandboxDisabled)
         {
-            BattlefieldInteractionArt.DrawOwnerContact(batch, p, tower.Position, tower.Definition.Visual.Radius,
+            BattlefieldInteractionArt.DrawDisabledContact(batch, p, tower.Position, tower.Definition.Visual.Radius,
                 tower.Definition.Id, ColorPalette.Coral);
             return;
         }
@@ -356,25 +353,13 @@ public sealed class GameRenderer
         else if (tower.IsSuppressed)
             TowerStatusArt.DrawSuppressed(batch, p, tower.Position, radius, tower.Definition.Id,
                 tower.LevelIndex + 1, tower.IsApex, aim, time, ReducedEffects);
-        if (session.IsCoOp)
-            BattlefieldInteractionArt.DrawOwnerContact(batch, p, tower.Position, tower.Definition.Visual.Radius,
-                tower.Definition.Id, tower.OwnerPlayerId == 1 ? ColorPalette.Cyan : ColorPalette.Coral);
     }
 
     private void DrawForegroundTowerOverlays(SpriteBatch batch, PrimitiveRenderer p,
-        MaximalBastion.GameSession session, PresentationFrame presentation, int foregroundTowerId,
+        MaximalBastion.GameSession session, PresentationFrame presentation,
         bool? protocolVisualOverride = null)
     {
         var autoTower = session.Towers.FirstOrDefault(tower => tower.Id == session.AutoOverdriveTowerId);
-        var remoteSelectedTower = foregroundTowerId > 0
-            ? session.Towers.FirstOrDefault(tower => tower.Id == foregroundTowerId)
-            : null;
-
-        if (remoteSelectedTower is not null && !remoteSelectedTower.IsSandboxDisabled)
-            BattlefieldInteractionArt.DrawFootprint(batch, p, remoteSelectedTower.Position,
-                remoteSelectedTower.Definition.Visual.Radius, remoteSelectedTower.Definition.Id,
-                remoteSelectedTower.LevelIndex + 1, remoteSelectedTower.IsApex, ColorPalette.Cobalt,
-                .75f, true, glow: false);
 
         // Towers carrying temporary interaction state remain readable above dense
         // units and attack effects. Once the state moves or clears, normal authored
@@ -382,10 +367,7 @@ public sealed class GameRenderer
         if (autoTower is not null && !autoTower.IsSandboxDisabled)
             DrawTower(batch, p, session, presentation, autoTower, presentation.TimeSeconds, groundEffects: false,
                 protocolVisualOverride: protocolVisualOverride);
-        if (remoteSelectedTower is not null && remoteSelectedTower != autoTower && !remoteSelectedTower.IsSandboxDisabled)
-            DrawTower(batch, p, session, presentation, remoteSelectedTower, presentation.TimeSeconds, groundEffects: false,
-                protocolVisualOverride: protocolVisualOverride);
-        if (session.SelectedTower is { IsSandboxDisabled: false } selected && selected != autoTower && selected != remoteSelectedTower)
+        if (session.SelectedTower is { IsSandboxDisabled: false } selected && selected != autoTower)
             DrawTower(batch, p, session, presentation, selected, presentation.TimeSeconds, groundEffects: false,
                 protocolVisualOverride: protocolVisualOverride);
 
@@ -773,15 +755,13 @@ public sealed class GameRenderer
     {
         foreach (var effect in session.Effects.Effects)
         {
-            var overlay = effect.Signal.IsKnown || effect.Kind == EffectKind.Ping ||
+            var overlay = effect.Signal.IsKnown ||
                 effect.Purpose == EffectPurpose.ForgeCharge ||
                 effect.Purpose == EffectPurpose.ProtocolActivation && effect.Kind != EffectKind.Splash;
             if (overlay != foreground) continue;
             var remaining = presentation.EffectRemaining(effect);
             if (remaining <= 0) continue;
             var progress = MathHelper.Clamp(remaining / MathF.Max(effect.Duration, 0.001f), 0, 1);
-            var alpha = (byte)(100 + 155 * progress);
-            var effectColor = effect.Color * progress;
             if (effect.Signal.IsKnown)
             {
                 DrawSignalEffect(batch, p, session, presentation, effect, progress);
@@ -833,21 +813,7 @@ public sealed class GameRenderer
                     appearance.Level, appearance.IsApex, pellets);
                 continue;
             }
-            if (effect.Kind == EffectKind.Ping)
-            {
-                var expansion = 1f - progress;
-                var radius = effect.Radius + (ReducedEffects ? 0 : expansion * 34f);
-                p.DashedRing(batch, effect.Start, radius, effectColor, 18, 3);
-                if (ReducedEffects)
-                    p.DrawPolygonOutline(batch, effect.Start, 5, 4, false, ColorPalette.Paper * progress, 0, 1.5f);
-                else
-                {
-                    p.Ring(batch, effect.Start, Math.Max(7, effect.Radius * progress), ColorPalette.WithAlpha(ColorPalette.Paper, alpha), 2);
-                    p.DrawShape(batch, effect.Start, 8, "diamond", effectColor, ColorPalette.Paper, 1, false);
-                }
-            }
-            else
-                TransientBurstArt.DrawGeneric(batch, p, effect, progress, ReducedEffects);
+            TransientBurstArt.DrawGeneric(batch, p, effect, progress, ReducedEffects);
         }
     }
 

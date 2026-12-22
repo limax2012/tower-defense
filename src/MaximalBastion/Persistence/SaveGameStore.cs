@@ -7,7 +7,6 @@ namespace MaximalBastion.Persistence;
 public sealed record SaveSlotInfo(
     int Slot,
     bool IsOccupied,
-    bool IsCoOp = false,
     string MapId = "",
     string DifficultyId = "",
     string ChallengeId = "standard",
@@ -197,7 +196,6 @@ public sealed class SaveSlotRepository
             return new SaveSlotInfo(
                 slot,
                 true,
-                data.IsCoOp,
                 data.MapId,
                 string.IsNullOrWhiteSpace(data.DifficultyId) ? DifficultyCatalog.LegacyId : data.DifficultyId,
                 string.IsNullOrWhiteSpace(data.ChallengeId) ? ChallengeCatalog.DefaultId : data.ChallengeId,
@@ -301,7 +299,7 @@ public sealed class SaveSlotRepository
             throw new InvalidDataException("Save data is structurally invalid.");
 
         if (data.Towers.Any(tower => tower is null) || data.Towers.Select(tower => tower.Id).Distinct().Count() != data.Towers.Count ||
-            data.Towers.Any(tower => tower.Id <= 0 || tower.OwnerPlayerId is < 1 or > 2 || string.IsNullOrWhiteSpace(tower.DefinitionId) ||
+            data.Towers.Any(tower => tower.Id <= 0 || string.IsNullOrWhiteSpace(tower.DefinitionId) ||
                 tower.DefinitionId.Length > 128 || tower.DoctrineId is { Length: > 128 } ||
                 tower.SpecializationId is { Length: > 128 } ||
                 !float.IsFinite(tower.X) || !float.IsFinite(tower.Y) || tower.LevelIndex < 0 ||
@@ -327,15 +325,15 @@ public sealed class SaveSlotRepository
         if (data.PulsePlates.Any(plate => plate is null) ||
             data.PulsePlates.Select(plate => plate.Id).Distinct().Count() != data.PulsePlates.Count ||
             data.PulsePlates.Any(plate => plate.Id <= 0 || plate.Id > GameConstants.MaximumPulsePlateId ||
-                plate.OwnerPlayerId is < 1 or > 2 || plate.HandledEnemyIds is null ||
                 !float.IsFinite(plate.X) || !float.IsFinite(plate.Y) || plate.ChargesRemaining < 0 ||
                 !IsNonnegativeFinite(plate.ArmRemaining) || !IsNonnegativeFinite(plate.CooldownRemaining) ||
-                plate.HandledEnemyIds.Count > MaximumHandledEnemiesPerPlate || plate.HandledEnemyIds.Any(enemyId => enemyId <= 0)) ||
+                plate.HandledEnemyIds is null || plate.HandledEnemyIds.Count > MaximumHandledEnemiesPerPlate ||
+                plate.HandledEnemyIds.Any(enemyId => enemyId <= 0)) ||
             data.PulsePlates.Any(plate => plate.Id >= data.NextEmergencyDefenseId))
             throw new InvalidDataException("Save Pulse Plate data is structurally invalid.");
 
-        if (data.Generator is { } generator && (generator.OwnerPlayerId is < 1 or > 2 || generator.LevelIndex < 0 ||
-            generator.InvestedCredits < 0 || !float.IsFinite(generator.X) || !float.IsFinite(generator.Y) ||
+        if (data.Generator is { } generator && (generator.LevelIndex < 0 || generator.InvestedCredits < 0 ||
+            !float.IsFinite(generator.X) || !float.IsFinite(generator.Y) ||
             !IsNonnegativeFinite(generator.ProductionRemaining)))
             throw new InvalidDataException("Save Plate Forge data is structurally invalid.");
 
@@ -423,14 +421,17 @@ public static class SaveGameStore
     {
         ArgumentNullException.ThrowIfNull(checkpoint);
         ArgumentNullException.ThrowIfNull(session);
-        return session.IsDefeat && !session.IsSandbox && session.CurrentWave > 0 && checkpoint.Waves is not null &&
-            !string.IsNullOrWhiteSpace(checkpoint.RunId) &&
-            string.Equals(checkpoint.RunId, session.RunId, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(checkpoint.MapId, session.Map.Definition.Id, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(checkpoint.DifficultyId, session.DifficultyId, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(checkpoint.ChallengeId, session.ChallengeId, StringComparison.OrdinalIgnoreCase) &&
-            checkpoint.Waves.CurrentWaveNumber == session.CurrentWave - 1;
+        return session.IsDefeat && IsPrecedingCheckpoint(checkpoint, session);
     }
+
+    internal static bool IsPrecedingCheckpoint(SaveGameData checkpoint, GameSession session) =>
+        !session.IsSandbox && session.CurrentWave > 0 && checkpoint.Waves is not null &&
+        !string.IsNullOrWhiteSpace(checkpoint.RunId) &&
+        string.Equals(checkpoint.RunId, session.RunId, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(checkpoint.MapId, session.Map.Definition.Id, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(checkpoint.DifficultyId, session.DifficultyId, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(checkpoint.ChallengeId, session.ChallengeId, StringComparison.OrdinalIgnoreCase) &&
+        checkpoint.Waves.CurrentWaveNumber == session.CurrentWave - 1;
 
     public static int Duplicate(int sourceSlot)
     {

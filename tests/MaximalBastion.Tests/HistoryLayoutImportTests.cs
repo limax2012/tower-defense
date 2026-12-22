@@ -60,7 +60,7 @@ internal static class HistoryLayoutImportTests
         foreach (var change in new Action<SaveGameData>[]
         {
             save => save.RunId = "another", save => save.MapId = "another", save => save.DifficultyId = "another",
-            save => save.ChallengeId = "another", save => save.IsCoOp = true, save => save.Waves.EndlessModeEnabled = true
+            save => save.ChallengeId = "another", save => save.Waves.EndlessModeEnabled = true
         })
         {
             var save = MatchingSave();

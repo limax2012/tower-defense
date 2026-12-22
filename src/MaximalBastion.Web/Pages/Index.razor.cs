@@ -22,8 +22,6 @@ public partial class Index
             files,
             (path, contents) => browser.InvokeVoid("maximalBastion.storage.write", path, contents),
             path => browser.InvokeVoid("maximalBastion.storage.remove", path));
-        PlatformServices.ClipboardReader = () => browser.Invoke<string?>("maximalBastion.clipboard.read");
-        PlatformServices.ClipboardWriter = text => browser.Invoke<bool>("maximalBastion.clipboard.write", text);
         PlatformServices.FullscreenSetter = enabled => browser.InvokeVoid("maximalBastion.setFullscreen", enabled);
         PlatformServices.RuntimeStageSetter = stage => browser.InvokeVoid("maximalBastion.setRuntimeStage", stage);
         PlatformServices.LoadingTransitionSetter = (title, status) =>

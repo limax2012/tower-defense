@@ -13,7 +13,6 @@ Documentation and code comments must describe the current implementation and sur
 - `TOWER_DEFENSE_DESIGN.md`: current architecture and invariants.
 - `AUTONOMOUS_BALANCE.md`: simulation CLI, metrics, and measured baselines.
 - `BALANCE_REPORT.md`: current balance interpretation and validation priorities.
-- `docs/co-op-architecture.md`: online synchronization and reconnect design.
 
 Implementation and JSON content are the source of truth when documentation disagrees.
 
@@ -50,11 +49,11 @@ Use `-SkipVisuals` only when a change cannot affect layout, rendering, data-load
 - Preserve the 1280×720 logical layout, 2560×1440 internal scene, clipped 16:9 viewport, and shared coordinate conversion.
 - Keep theme colors in `Rendering/ColorPalette.cs`; output resolution must not alter palette values.
 - Runtime behavior belongs in mutable instances/systems; authored values belong in validated JSON definitions.
-- Maintain `GameSession.Update` order unless the change includes deterministic regression and co-op review.
-- Do not use non-deterministic random/time sources inside synchronized gameplay. Use seeded/session-owned state.
-- Networked actions must flow through validated `GameCommand` values and host sequencing.
-- Any synchronized state addition must be represented in snapshots, validation, reconstruction, and checksums.
-- Presentation-only state such as interpolation, cursor ghosts, and pings must not affect simulation checksums.
+- Maintain `GameSession.Update` order and cover any timing changes with deterministic regression tests.
+- Do not use non-deterministic random/time sources in gameplay. Use seeded/session-owned state.
+- Mobile and automated play use validated `GameCommand` values and the same game rules as desktop input.
+- Any simulation state addition must be represented in snapshots, validation, reconstruction, and checksums.
+- Presentation-only state such as interpolation and placement previews must not affect simulation checksums.
 - Persistence writes must remain bounded, validated, atomic, and recoverable.
 - Input must remain inactive when the game window is not focused.
 - Keep content IDs stable where saves/history/discovery rely on them. UI display names may differ from internal IDs.
@@ -66,23 +65,23 @@ Use `-SkipVisuals` only when a change cannot affect layout, rendering, data-load
 - Generated Endless: wave 31 onward.
 - Difficulties: Easy, Medium (`normal` internally), Hard, Bastion.
 - Competitive directives: Standard, Signal Gauntlet (`close_quarters`), Core Six, Entrenched (`no_reserves`).
-- Sandbox Lab is noncompetitive and solo-only.
+- Sandbox Lab is noncompetitive.
 - Maps: Cinderworks, Rainline Heights, Prism Nullspace, Helix Reactor (`relay_divide`).
-- Co-op: direct TCP 28741, two players, shared defenses, host-command authority, deterministic 60 Hz simulation.
+- Gameplay advances at a fixed 60 Hz per simulated second.
 
 ## Editing guidance
 
 - Use `rg`/`rg --files` for discovery.
 - Preserve unrelated user changes in a dirty worktree.
 - Make focused edits; avoid large mechanical rewrites unless the task requires them.
-- Update documentation when behavior, commands, profiles, persistence paths, networking requirements, or authored progression changes.
+- Update documentation when behavior, commands, profiles, persistence paths, or authored progression changes.
 - Do not hand-edit generated balance reports or verification artifacts.
 
 ## Validation by change type
 
 - Gameplay/content: regression suite plus focused headless simulations.
 - UI/rendering/text: full hidden visual verification and screenshot inspection.
-- Co-op: command, checksum, snapshot, reconnect, direction-validation, and deterministic runner tests.
+- Simulation: command, checksum, snapshot, replay, and deterministic runner tests.
 - Persistence: save/history/discovery/settings round-trip, bounds, validation, backup, and deletion tests.
 - Balance: matched seeds and controls first; broad matrix after focused results stabilize.
 

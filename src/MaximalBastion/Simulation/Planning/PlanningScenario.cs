@@ -1,7 +1,6 @@
 using System.Text.Json.Serialization;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 
 namespace MaximalBastion.Simulation.Planning;
 
@@ -11,7 +10,6 @@ public sealed record PlanningScenario
     public string DifficultyId { get; init; } = DifficultyCatalog.DefaultId;
     public string ChallengeId { get; init; } = ChallengeCatalog.DefaultId;
     public int Seed { get; init; } = 1337;
-    public bool CoOp { get; init; }
     public int Horizon { get; init; } = GameConstants.CampaignWaveCount;
     public bool Endless { get; init; }
     public string StartingProfile { get; init; } = "fresh";
@@ -20,7 +18,7 @@ public sealed record PlanningScenario
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ForbidCombatSales { get; init; }
     [JsonIgnore]
-    public string Key => $"{MapId}/{DifficultyId}/{ChallengeId}/{(CoOp ? "coop" : "solo")}/{(Endless ? "endless" : "campaign")}/{Horizon}/{StartingProfile}/{InformationProfile}/{ExecutionProfile}/{Seed}" +
+    public string Key => $"{MapId}/{DifficultyId}/{ChallengeId}/solo/{(Endless ? "endless" : "campaign")}/{Horizon}/{StartingProfile}/{InformationProfile}/{ExecutionProfile}/{Seed}" +
         (ForbidCombatSales ? "/no-combat-sales" : "");
 
     internal static bool IsSale(GameCommandType type) =>
@@ -50,7 +48,7 @@ public sealed record PlanningScenarioDiscovery(IReadOnlyList<PlanningScenario> S
 public static class PlanningScenarioRegistry
 {
     public static PlanningScenarioDiscovery Discover(GameContent content, IEnumerable<int>? seeds = null,
-        bool includeCoOp = false, int? endlessHorizon = null)
+        int? endlessHorizon = null)
     {
         if (endlessHorizon is <= GameConstants.CampaignWaveCount)
             throw new ArgumentOutOfRangeException(nameof(endlessHorizon), "Endless evaluation needs an explicit horizon after the campaign.");
@@ -70,14 +68,12 @@ public static class PlanningScenarioRegistry
             if (challenge.IsSandbox)
             {
                 exclusions.Add(new(map.Id, difficulty.Id, challenge.Id, "solo", "Sandbox has unlimited resources and no campaign victory; excluded from competitive completion denominator."));
-                exclusions.Add(new(map.Id, difficulty.Id, challenge.Id, "coop", "Sandbox is solo-only."));
                 continue;
             }
             foreach (var seed in seedSet)
-            foreach (var coOp in includeCoOp ? new[] { false, true } : new[] { false })
             {
                 var scenario = new PlanningScenario { MapId = map.Id, DifficultyId = difficulty.Id,
-                    ChallengeId = challenge.Id, Seed = seed, CoOp = coOp };
+                    ChallengeId = challenge.Id, Seed = seed };
                 scenarios.Add(scenario);
                 if (endlessHorizon is { } horizon)
                     scenarios.Add(scenario with { Endless = true, Horizon = horizon });
@@ -88,8 +84,6 @@ public static class PlanningScenarioRegistry
             "The fresh profile is the GameSession constructor: authored starting credits/lives/inventory, empty board, challenge exclusions and wave-gated Apex. Persistent discovery does not change this economy.",
             "Seeds label matched experiments and candidate exploration; authored campaign wave generation is deterministic and repeated seeds are not independent generalization evidence.",
             "Endless outcomes are survival through the declared horizon, never full completion of an infinite mode.",
-            includeCoOp ? "Co-op scenarios are separately labeled shared-economy command simulations; network latency and two-human coordination require separate measurements."
-                : "Co-op is valid competitive content outside this solo audit scope, not an invalid combination.",
             "Maps are discovered from GameContent.Maps. Candidate geometry uses authored paths, build regions, restrictions, and power nodes; no map names or coordinate build orders."
         ]);
     }

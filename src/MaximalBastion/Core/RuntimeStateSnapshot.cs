@@ -1,12 +1,11 @@
 using System.Text.Json.Serialization;
-using MaximalBastion.Core;
 using MaximalBastion.Effects;
 using MaximalBastion.Enemies;
 using MaximalBastion.Persistence;
 
-namespace MaximalBastion.Multiplayer;
+namespace MaximalBastion.Core;
 
-public sealed class CoOpStateSnapshot
+public sealed class RuntimeStateSnapshot
 {
     public const int CurrentSchemaVersion = 8;
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
@@ -15,11 +14,6 @@ public sealed class CoOpStateSnapshot
     public string DifficultyId { get; set; } = "";
     public string ChallengeId { get; set; } = "standard";
     public long Tick { get; set; }
-    public int ReadyMask { get; set; }
-    public bool WaveStartQueued { get; set; }
-    public bool WaveEarlyBonusQueued { get; set; }
-    public bool IsPaused { get; set; }
-    public int PausedByPlayerId { get; set; }
     public float Speed { get; set; } = 1f;
     public float OverdriveCooldownRemaining { get; set; }
     public int AutoOverdriveTowerId { get; set; }
@@ -44,7 +38,6 @@ public sealed class CoOpStateSnapshot
     public RunStatisticsSaveData Statistics { get; set; } = new();
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CampaignCompletion? CampaignClear { get; set; }
-    public List<ScheduledCommandState> PendingCommands { get; set; } = new();
 }
 
 public sealed class WaveRuntimeState
@@ -105,10 +98,4 @@ public sealed class ProjectileRuntimeState
     public int SourceTowerId { get; set; }
     public uint PackedColor { get; set; }
     public float Radius { get; set; }
-}
-
-public sealed class ScheduledCommandState
-{
-    public long Tick { get; set; }
-    public GameCommand Command { get; set; } = new();
 }

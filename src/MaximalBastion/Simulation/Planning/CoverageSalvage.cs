@@ -1,4 +1,4 @@
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using Microsoft.Xna.Framework;
 
 namespace MaximalBastion.Simulation.Planning;
@@ -65,7 +65,7 @@ public static class CoverageSalvage
                      last + options.PathSafetyMargin < minimum).OrderByDescending(tower => tower.SellValue).ThenBy(tower => tower.Id).ToArray())
         {
             if (sales >= options.MaximumSales || session.Economy.Credits >= options.ReserveCredits) break;
-            if (!adapter.Apply(new() { PlayerId = 1, Type = GameCommandType.SellTower, EntityId = tower.Id },
+            if (!adapter.Apply(new() { Type = GameCommandType.SellTower, EntityId = tower.Id },
                     "reclaim passed tower coverage").Accepted) continue;
             sales++; accepted++;
         }

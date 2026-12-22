@@ -2,7 +2,6 @@ using System.Text.Json;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.UI;
 using MaximalBastion.Waves;
 
@@ -45,7 +44,7 @@ internal static class EnemyRosterTests
             "Regenerator Boss retains its authored health multiplier");
 
         var ordered = content.Enemies.Values.OrderBy(enemy => enemy.MaxHealth).ThenBy(enemy => enemy.Id).ToArray();
-        var input = default(InputSnapshot) with { IsMouseOverLogicalCanvas = true, TextEntered = "" };
+        var input = default(InputSnapshot) with { IsMouseOverLogicalCanvas = true };
         for (var index = 0; index < ordered.Length; index++)
         {
             var ui = new UIManager(null!);
@@ -101,18 +100,17 @@ internal static class EnemyRosterTests
 
     private static void LegacySnapshotRanks(GameContent content)
     {
-        var host = new GameSession(content, "foundry_loop", "normal", "standard");
-        host.ConfigureCoOp(1);
+        var original = new GameSession(content, "foundry_loop", "normal", "standard");
         foreach (var definition in content.Enemies.Values.Where(enemy => enemy.Id != "t5_regenerator"))
         {
-            host.SpawnEnemy(definition.Id, 1, 1, "Boss");
-            host.Enemies[^1].ApplyHealthDamage(host.Enemies[^1].MaxHealth * .6f);
+            original.SpawnEnemy(definition.Id, 1, 1, "Boss");
+            original.Enemies[^1].ApplyHealthDamage(original.Enemies[^1].MaxHealth * .6f);
         }
-        var snapshot = JsonSerializer.Deserialize<CoOpStateSnapshot>(JsonSerializer.Serialize(host.CaptureCoOpState(12, 0, false)))!;
-        var peer = GameSession.RestoreCoOpState(content, snapshot, 2);
-        Check.True(peer.Enemies.All(enemy => enemy.IsBoss && enemy.BossPhaseActive),
+        var snapshot = JsonSerializer.Deserialize<RuntimeStateSnapshot>(JsonSerializer.Serialize(original.CaptureRuntimeState(12)))!;
+        var reconstructed = GameSession.RestoreRuntimeState(content, snapshot);
+        Check.True(reconstructed.Enemies.All(enemy => enemy.IsBoss && enemy.BossPhaseActive),
             "Existing snapshots preserve every Boss rank and its active phase");
-        Check.Equal(SessionChecksum.Compute(host, 12), SessionChecksum.Compute(peer, 12),
+        Check.Equal(SessionChecksum.Compute(original, 12), SessionChecksum.Compute(reconstructed, 12),
             "Existing snapshots preserve exact rank-adjusted combat state");
     }
 }

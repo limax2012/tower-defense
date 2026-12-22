@@ -1,7 +1,7 @@
 using MaximalBastion.Combat;
 using MaximalBastion.Data;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Rendering;
 using MaximalBastion.Towers;
 
@@ -25,7 +25,7 @@ internal static class SimulationCadenceTests
                 Check.True(combat.SequenceEqual(Combat(content, fps, speed)), $"Combat at {fps} fps and {speed}x");
             }
             Check.True(combat.SequenceEqual(Combat(content, fps, 0)), $"Mid-wave speed changes at {fps} fps");
-            Network(content, fps);
+            RunnerCadence(content, fps);
         }
         FrameBoundaries(content);
     }
@@ -76,7 +76,7 @@ internal static class SimulationCadenceTests
         session.EnemySpawned += _ => spawns++;
         session.WeaponImpacted += _ => impacts++;
         void Apply(GameCommand command) =>
-            Check.True(GameCommandProcessor.Apply(session, command with { PlayerId = 1 }).Accepted, command.Type.ToString());
+            Check.True(GameCommandProcessor.Apply(session, command).Accepted, command.Type.ToString());
         Apply(new() { Type = GameCommandType.PlaceTower, TowerDefinitionId = "ember_coil", X = 45, Y = 200 });
         Apply(new() { Type = GameCommandType.PlaceTower, TowerDefinitionId = "frost_spire", X = 190, Y = 190 });
         Apply(new() { Type = GameCommandType.PlaceGenerator, X = 220, Y = 350 });
@@ -100,7 +100,7 @@ internal static class SimulationCadenceTests
                 Check.Equal((block + 1) * 2 * Hz, ticks, "one transition callback per game step");
             }
 
-            // Speed is transport metadata for this comparison, retained by the real co-op checksum.
+            // Speed participates in the checksum. Compare all runs at the same playback setting.
             session.SetSpeed(1);
             var stats = session.Statistics;
             boundaries.Add(new(SessionChecksum.Compute(session, (block + 1) * 2 * Hz), attacks, spawns, impacts,
@@ -112,30 +112,25 @@ internal static class SimulationCadenceTests
         return boundaries;
     }
 
-    private static void Network(GameContent content, int fps)
+    private static void RunnerCadence(GameContent content, int fps)
     {
         var session = new GameSession(content);
-        session.ConfigureCoOp(1);
         var runner = new DeterministicSessionRunner(session);
         var applied = 0;
         session.WaveStarted += _ => applied++;
-        void Schedule(int tick, GameCommand command) => Check.True(runner.Schedule(tick, command with
-            { Sequence = tick + 1, PlayerId = 1 }), "schedule synchronized command");
-        Schedule(0, new() { Type = GameCommandType.StartWave });
-        Schedule(60, new() { Type = GameCommandType.SetSpeed, Speed = 2 });
-        Schedule(120, new() { Type = GameCommandType.SetPaused, Paused = true });
-        Schedule(180, new() { Type = GameCommandType.SetPaused, Paused = false });
-        Schedule(240, new() { Type = GameCommandType.SetSpeed, Speed = 1 });
+        Check.True(session.StartNextWave(), "start the runner comparison");
         for (var second = 0; second < 5; second++)
+        {
+            session.SetSpeed(second == 1 ? 2 : 1);
             foreach (var frame in Seconds(fps)) runner.Advance(frame);
+        }
         var expected = new GameSession(content);
-        expected.ConfigureCoOp(2);
         expected.StartNextWave();
         new DeterministicSessionRunner(expected).RunTicks(360);
-        Check.Equal(300L, runner.Tick, "one network tick per real 60th including pause");
-        Check.Equal(1, applied, "a queued wave command is consumed once");
+        Check.Equal(300L, runner.Tick, "one runner tick per 60th of a second");
+        Check.Equal(1, applied, "speed changes do not repeat the wave start");
         Check.Equal(SessionChecksum.Compute(expected, 300), SessionChecksum.Compute(session, runner.Tick),
-            "each double-speed network tick simulates two ordinary steps");
+            "each double-speed runner tick simulates two ordinary steps");
     }
 
     private static void FrameBoundaries(GameContent content)

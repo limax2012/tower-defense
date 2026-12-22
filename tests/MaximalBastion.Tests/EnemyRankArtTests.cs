@@ -1,6 +1,6 @@
 using MaximalBastion.Data;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Rendering;
 using Microsoft.Xna.Framework;
 

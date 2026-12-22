@@ -31,18 +31,21 @@ public sealed partial class UIManager
     internal static Rectangle SettingsCategoryBounds(int index) => new(350 + index * 196, 164, 188, 38);
     internal static Rectangle CareerCategoryBounds(int index) => new(330 + index * 210, 105, 200, 36);
     internal bool ResultDetailsVisible => _resultDetails;
-    internal string RetryActionLabel => _retryContinuesSolo ? "RETRY SOLO" : "RETRY WAVE";
+    internal const string RetryActionLabel = "RETRY WAVE";
 
-    internal IReadOnlyList<(UiAction Action, string Label)> MainMenuActions()
-    {
-        var actions = new List<(UiAction, string)> { (UiAction.OpenSoloSetup, "PLAY") };
-        if (PlatformCapabilities.OnlineCoOp) actions.Add((UiAction.CoOp, "CO-OP"));
-        actions.Add((UiAction.LoadGame, "LOAD"));
-        actions.Add((UiAction.RunHistory, "HISTORY"));
-        actions.Add((UiAction.Settings, "SETTINGS"));
-        if (PlatformCapabilities.ExitCommand) actions.Add((UiAction.Exit, "QUIT"));
-        return actions;
-    }
+    private static readonly (UiAction Action, string Label)[] HomeActions =
+    [
+        (UiAction.OpenGameSetup, "PLAY"),
+        (UiAction.LoadGame, "LOAD"),
+        (UiAction.RunHistory, "HISTORY"),
+        (UiAction.Settings, "SETTINGS"),
+        (UiAction.Exit, "QUIT")
+    ];
+
+    private static readonly (UiAction Action, string Label)[] VisibleHomeActions =
+        PlatformCapabilities.ExitCommand ? HomeActions : HomeActions[..^1];
+
+    internal IReadOnlyList<(UiAction Action, string Label)> MainMenuActions() => VisibleHomeActions;
 
     internal Rectangle MainMenuActionBounds(UiAction action)
     {
@@ -59,13 +62,12 @@ public sealed partial class UIManager
         }
         return Rectangle.Empty;
 
-        static int MenuActionHeight(UiAction item) => item == UiAction.OpenSoloSetup ? 50 : 42;
+        static int MenuActionHeight(UiAction item) => item == UiAction.OpenGameSetup ? 56 : 48;
     }
 
     private static Color MainMenuActionAccent(UiAction action) => action switch
     {
-        UiAction.OpenSoloSetup => ColorPalette.Gold,
-        UiAction.CoOp => ColorPalette.Violet,
+        UiAction.OpenGameSetup => ColorPalette.Gold,
         UiAction.LoadGame => ColorPalette.Cobalt,
         UiAction.RunHistory => ColorPalette.Green,
         UiAction.Exit => ColorPalette.Coral,
@@ -100,10 +102,9 @@ public sealed partial class UIManager
             for (var i = 0; i < _difficulties.Count; i++)
                 if (SetupCardRectangle(1, i, _difficulties.Count).Contains(point))
                     return (_difficulties[i].DisplayName, FormatFieldSeparators(_difficulties[i].Description));
-            var modes = SetupChallenges();
-            for (var i = 0; i < modes.Count; i++)
-                if (SetupCardRectangle(2, i, modes.Count).Contains(point))
-                    return (modes[i].MenuLabel, ModeSummary(modes[i].Id));
+            for (var i = 0; i < _challenges.Count; i++)
+                if (SetupCardRectangle(2, i, _challenges.Count).Contains(point))
+                    return (_challenges[i].MenuLabel, ModeSummary(_challenges[i].Id));
             return (null, mode.IsSandbox ? ModeSummary(mode.Id)
                 : $"{FormatFieldSeparators(difficulty.Description)}  ·  {ModeSummary(mode.Id)}");
         }
@@ -206,63 +207,6 @@ public sealed partial class UIManager
         p.DrawRect(b, bounds, ColorPalette.Paper, 2);
     }
 
-    private const float HostTextScale = .70f;
-    private const float ConnectionScale = .66f;
-
-    private string? _wrappedConnectionDetail;
-    private int _wrappedConnectionWidth;
-    private string[] _wrappedConnectionLines = [];
-
-    private string _addressSource = "";
-    private string _visibleAddress = "";
-
-    internal string VisibleHostAddress()
-    {
-        if (_addressSource == _joinHostInput) return _visibleAddress;
-        var visible = _joinHostInput;
-        for (var start = 1; start < _joinHostInput.Length &&
-             _font.MeasureString(visible).X * GameConstants.FontDrawScale * HostTextScale > _joinHostField.Width - 32; start++)
-            visible = "..." + _joinHostInput[start..];
-        _addressSource = _joinHostInput;
-        return _visibleAddress = visible;
-    }
-
-    internal string[] ConnectionLines(int width)
-    {
-        if (width == _wrappedConnectionWidth && CoOpLobbyDetail == _wrappedConnectionDetail)
-            return _wrappedConnectionLines;
-
-        var lines = new List<string>();
-        var text = CoOpLobbyDetail.Trim();
-        while (text.Length > 0)
-        {
-            if (lines.Count == 3)
-            {
-                lines.Add(Ellipsize(text, ConnectionScale, width));
-                break;
-            }
-            var count = 0;
-            while (count < text.Length &&
-                   _font.MeasureString(text[..(count + 1)]).X * GameConstants.FontDrawScale * ConnectionScale <= width)
-                count++;
-            if (count < text.Length && text.LastIndexOf(' ', count) is var space && space > 0)
-                count = space;
-            count = Math.Max(1, count);
-            lines.Add(text[..count]);
-            text = text[count..].TrimStart();
-        }
-        _wrappedConnectionDetail = CoOpLobbyDetail;
-        _wrappedConnectionWidth = width;
-        _wrappedConnectionLines = lines.Count > 0 ? lines.ToArray() : [""];
-        return _wrappedConnectionLines;
-    }
-
-    private void DrawConnectionDetail(SpriteBatch batch, string[] lines, int top)
-    {
-        for (var i = 0; i < lines.Length; i++)
-            DrawText(batch, lines[i], new Vector2(640, top + 22 * i), ColorPalette.Paper, ConnectionScale, true);
-    }
-
     private void DrawMenuStatus(SpriteBatch b, string status, Color color)
     {
         if (string.IsNullOrWhiteSpace(status) ||
@@ -270,7 +214,7 @@ public sealed partial class UIManager
         DrawFittedCenteredText(b, status, new Vector2(640, 666), color, .56f, 1120);
     }
 
-    private void DrawCareerProgress(SpriteBatch b, PrimitiveRenderer p)
+    private void DrawCareerProgress(SpriteBatch b, PrimitiveRenderer p, CareerProgress career)
     {
         DrawMenuFrame(b, p, ColorPalette.Gold);
         DrawHeading(b, "Achievements", PageHeadingBand(CareerCategoryBounds(0).Top - 1),
@@ -278,7 +222,6 @@ public sealed partial class UIManager
         var categories = new[] { "ACHIEVEMENTS", "MEDALS", "RECORDS" };
         for (var i = 0; i < 3; i++)
             DrawSetupChoice(b, p, CareerCategoryBounds(i), categories[i], ColorPalette.Cyan, i == _careerCategory);
-        var career = CareerProgression.Analyze(_runHistory);
         if (_careerCategory == 2 && career.DeepestRun is null)
         {
             DrawText(b, "NO RECORDS YET", new Vector2(640, 350), ColorPalette.Muted, .62f, true);
@@ -304,36 +247,36 @@ public sealed partial class UIManager
         {
             var achievements = _careerCategory == 0;
             var page = achievements ? _careerAchievementPage : _careerMedalPage;
-            var size = achievements ? 8 : 7;
-            var count = achievements ? career.Achievements.Count : career.Medals.Count;
-            var pages = Math.Max(1, (count + size - 1) / size);
-            for (var i = 0; i < Math.Min(size, count - page * size); i++)
+            var pages = achievements ? _achievementPages.Length : _medalPages.Length;
+            var rows = achievements ? _achievementPages[page].Length : _medalPages[page].Length;
+            var rowHeight = 408 / rows;
+            for (var i = 0; i < rows; i++)
             {
-                var index = page * size + i;
-                var y = 164 + i * 51;
-                var name = achievements ? career.Achievements[index].DisplayName : career.Medals[index].Definition.DisplayName;
-                var description = achievements ? career.Achievements[index].Description : career.Medals[index].Definition.Description;
-                var complete = achievements ? career.Achievements[index].IsUnlocked : career.Medals[index].IsUnlocked;
-                var progress = complete ? "COMPLETE" : achievements ? career.Achievements[index].Progress : "LOCKED";
+                var top = 161 + i * rowHeight;
+                var y = top + 3 + (rowHeight - 51) / 2;
+                var name = achievements ? _achievementPages[page][i].DisplayName : _medalPages[page][i].Definition.DisplayName;
+                var description = achievements ? _achievementPages[page][i].Description : _medalPages[page][i].Definition.Description;
+                var complete = achievements ? _achievementPages[page][i].IsUnlocked : _medalPages[page][i].IsUnlocked;
+                var progress = complete ? "COMPLETE" : achievements ? _achievementPages[page][i].Progress : "LOCKED";
                 var accent = achievements ? ColorPalette.Cyan : ColorPalette.Gold;
-                p.FillRect(b, new Rectangle(84, y - 3, 1112, 47), complete
+                p.FillRect(b, new Rectangle(84, top, 1112, rowHeight - 4), complete
                     ? ColorPalette.Surface(accent, .045f) : ColorPalette.Panel * .88f);
                 if (achievements)
                     DrawCompletionInsignia(b, p, new Vector2(110, y + 20), 15, complete, accent);
                 else
-                    DrawMedal(b, p, new Vector2(108, y + 20), career.Medals[index].Definition.Id, complete);
-                p.Line(b, new Vector2(134, y + 47), new Vector2(1196, y + 47), ColorPalette.Divider);
+                    DrawMedal(b, p, new Vector2(108, y + 20), _medalPages[page][i].Definition.Id, complete);
+                p.Line(b, new Vector2(134, top + rowHeight - 1), new Vector2(1196, top + rowHeight - 1), ColorPalette.Divider);
                 DrawText(b, name, new Vector2(140, y), ColorPalette.Paper, .72f);
                 DrawFittedText(b, description, new Vector2(140, y + 23), ColorPalette.Muted, .56f, 800);
                 DrawTextRight(b, progress, new Vector2(1186, y + 2), complete ? ColorPalette.GreenText : ColorPalette.Muted, .56f);
                 DrawAchievementProgress(b, p, new Rectangle(1048, y + 30, 138, 3),
-                    complete ? 1 : achievements ? AchievementProgressFraction(career.Achievements[index].Progress) : 0, accent);
+                    complete ? 1 : achievements ? AchievementProgressFraction(_achievementPages[page][i].Progress) : 0, accent);
             }
             if (pages > 1)
             {
-                DrawButton(b, p, _careerAchievementPreviousButton, "<", page > 0, ColorPalette.CardOutline);
+                DrawButton(b, p, _careerPreviousButton, "<", page > 0, ColorPalette.CardOutline);
                 DrawText(b, $"{page + 1}/{pages}", new Vector2(1120, 606), ColorPalette.Muted, .46f, true);
-                DrawButton(b, p, _careerAchievementNextButton, ">", page + 1 < pages, ColorPalette.CardOutline);
+                DrawButton(b, p, _careerNextButton, ">", page + 1 < pages, ColorPalette.CardOutline);
             }
         }
         DrawButton(b, p, _runHistoryCareerBackButton, "BACK", true, ColorPalette.CardOutline);

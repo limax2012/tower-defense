@@ -59,7 +59,6 @@ public sealed partial class UIManager
                     groundEffects: false, lights: earned, opacity: earned ? 1 : .76f);
                 break;
             case "protocol_chain":
-            case "allied_hold":
                 p.Ring(b, center + new Vector2(-4, 2), 6, mark);
                 p.Ring(b, center + new Vector2(4, -2), 6, mark);
                 break;

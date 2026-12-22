@@ -1,23 +1,22 @@
 # Maximal Bastion
 
-Maximal Bastion is an industrial cyberpunk tower-defense game built with C# and .NET 10. Windows uses MonoGame DesktopGL; the browser and Flutter mobile application use the same C# engine through WebAssembly and WebGL. The Flutter app adds a touch interface for phones. The game combines 30-wave campaigns, Endless play, branching tower upgrades, tactical devices, persistent progression, and deterministic balance tools. The Windows build also supports direct two-player online co-op.
+Maximal Bastion is an industrial cyberpunk tower-defense game built with C# and .NET 10. Windows uses MonoGame DesktopGL. The browser and Flutter mobile app run the same C# engine through WebAssembly and WebGL. The Flutter app adds a touch interface for phones. The game combines 30-wave campaigns, Endless play, branching tower upgrades, tactical devices, persistent progression, and deterministic balance tools.
 
 ## Current feature set
 
 - Four arenas with distinct route geometry, build areas, visual treatments, starting economies, and 30 campaign waves each.
 - Easy, Medium, Hard, and Bastion difficulty profiles.
-- Standard, Signal Gauntlet, Core Six, and Entrenched modes, plus a solo Sandbox Lab.
+- Standard, Signal Gauntlet, Core Six, and Entrenched modes, plus Sandbox Lab.
 - Ten towers. Every tower has two tier-two doctrines, two compatible tier-three roles, a unique Protocol, and an Apex promotion with independent automatic Protocol activation.
 - Seven general targeting modes: First, Last, Strongest, Weakest, Nearest, Fastest, and Armored. Signal Gauntlet adds Support targeting for its signal enemies, and Sandbox exposes it for signal testing.
 - Pulse Plates, a three-level Plate Forge, Surge Nodes, automatic Protocol activation, and configurable wave auto-start.
 - One rolling autosave, expandable manual save slots, save duplication/deletion, recovery generations, run history, final-layout inspection, medals, achievements, and career records.
 - Contextual Tower Intel with complete live statistics, upgrade comparisons, Protocol controls, and lifetime contributions.
 - Soft colored fog summarizes Burn, Slow, Armor Break, and Expose, with exact values available by hovering or selecting an enemy. Stun has fine branching blue discharges, brief contact sparks, and a restrained chassis shudder over planted feet or tracks. Reduced Effects keeps steady electrical contacts without vibration. Support carriers show their application radius; recipients do not receive redundant buff auras. Health bars remain visible from entry, shields retain a quiet shell and capacity meter, and family-specific grounded movement reinforces enemy scale.
-- Direct two-player Windows co-op with host-authoritative commands, deterministic local simulation, reconnect repair, shared defenses, and visible remote cursor/placement state.
 - Night Grid art direction: furnace works, rain-soaked rooftop skybridges, virtual hard-light platforms, reactor infrastructure, mechanical defense hardware, hostile drones, dark tactical panels, and bounded energy effects. All art is generated at runtime; no external asset downloads are required. A shuffled gameplay soundtrack and menu music accompany effects that combine harmonic glow, concise arcade gestures, and tactile contacts through embedded, offline-authored samples.
 - Headless deterministic agents, isolated regression tests, and a hidden UI renderer for verification without taking desktop focus. Verified strategy traces can be [exported as timelapse replay videos](docs/strategy-solver.md#timelapse-replay-videos).
 
-Play opens one run setup containing illustrated map selection, difficulty, mode, and Start Run. The main menu presents Play, Co-op, Load, History, Settings, and Quit where supported in one evenly spaced column, with a taller Play control. Two framed live defense feeds flank its action list. Menus share graphite command surfaces, peripheral service infrastructure, Barlow/Oxanium typography, and restrained ambient motion. Action buttons use subdued accents; cyan highlights identify selected run options. Solo and co-op pause controls follow the same evenly spaced column structure. The animated title uses an armored prism tower emblem. Mode and difficulty explanations appear consistently on hover. Settings use Display, Audio, and Gameplay tabs. Selected towers show complete current statistics with optional lifetime details, and results offer overview and statistics views; achievements, medals, and records have separate tabs. See the [interface design system](docs/interface-design.md). Reduced Effects freezes decorative menu motion and suppresses decorative combat lighting in the feeds.
+The main menu centers Play, Load, History, Settings, and Quit (where supported) in one evenly spaced column. The taller Play button opens the arena, difficulty, and mode choices. Select Start to begin the run. Two framed live defense feeds flank its action list. Menus share graphite command surfaces, peripheral service infrastructure, Barlow/Oxanium typography, and restrained ambient motion. Action buttons use subdued accents, with cyan highlights for selected run options. The pause menu uses the same evenly spaced column. The animated title uses an armored prism tower emblem. Mode and difficulty explanations appear consistently on hover. Settings use Display, Audio, and Gameplay tabs. Selected towers show complete current statistics with optional lifetime details, and results offer overview and statistics views. Achievements, medals, and records have separate tabs. See the [interface design system](docs/interface-design.md). Reduced Effects freezes decorative menu motion and suppresses decorative combat lighting in the feeds.
 
 ## Build and run
 
@@ -55,7 +54,7 @@ Install the WebAssembly build tools once for optimized Release packages:
 dotnet workload install wasm-tools
 ```
 
-Run the solo WebAssembly version locally with:
+Start the local WebAssembly build using the included server script.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\serve-browser.ps1
@@ -91,11 +90,11 @@ The combined release script also creates matching release notes and SHA-256 chec
 
 [Releases.json](src/MaximalBastion/ContentData/Releases.json) supplies the in-game What's New screen and [changelog](CHANGELOG.md). Keep one short player-facing sentence per version, newest first. A `null` date marks an upcoming version at the top. The latest dated version must match the build and supplies the standalone release notes. Run `powershell -ExecutionPolicy Bypass -File scripts\export-release-notes.ps1` to regenerate the changelog.
 
-The browser build contains the complete solo campaign, Endless, Sandbox, persistence, Tower Intel, records, audio, settings, and fullscreen flow. Online co-op remains a Windows feature.
+The browser build includes all campaigns, Endless, Sandbox, saves, Tower Intel, records, audio, settings, and fullscreen controls.
 
 ### Flutter mobile application
 
-The mobile app shares C# gameplay, authored JSON, save schemas, statistics and battlefield rendering with the existing game. Flutter owns the adaptive phone interface: an icon-and-price tower dock, touch placement, contextual tower controls, readable upgrade comparisons, zoom, and scrollable reference screens. It bundles the runtime for offline solo play.
+The mobile app shares C# gameplay, authored JSON, save schemas, statistics and battlefield rendering with the existing game. Flutter owns the adaptive phone interface: an icon-and-price tower dock, touch placement, contextual tower controls, readable upgrade comparisons, zoom, and scrollable reference screens. It bundles the runtime for offline play.
 
 With Flutter and Android SDK/JDK tools installed, build a development APK from the repository root:
 
@@ -154,7 +153,7 @@ Tower statistics do not change with difficulty, wave number, map, or elapsed tim
 | Siege Mortar | 360 | First | Predictive capped splash damage |
 | Prism Beam | 450 | Strongest | Durable-target pressure and Expose |
 
-Each tower family progresses from compact T1 hardware to larger T2, specialized T3, and expanded Apex assemblies. Fitted tier lights supplement these structural silhouettes. Tower Intel contains the exact current values, preview deltas, lifetime damage/kills/control, active boosts, node state, owner in co-op, and Apex state. A colored coupler marks node coverage beneath the snapped preview. Intel shows the active node and Beacon bonuses before purchase. The dashed edge on upgrade hover shows the new reach when it differs from the current solid edge.
+Each tower family progresses from compact T1 hardware to larger T2, specialized T3, and expanded Apex assemblies. Fitted tier lights supplement these structural silhouettes. Tower Intel contains the exact current values, preview deltas, lifetime damage/kills/control, active boosts, node state, and Apex state. A colored coupler marks node coverage beneath the snapped preview. Intel shows the active node and Beacon bonuses before purchase. The dashed edge on upgrade hover shows the new reach when it differs from the current solid edge.
 
 Pulse Plates begin with one stored charge, support up to 16 deployed plates, and carry two pulses. A direct active-wave purchase starts at 60 credits and rises by 15 for each additional direct purchase during that wave; the price resets on the next wave. Plates deal fixed area damage, stun and slow their blast, and use bounded knockback with reduced displacement against elites and bosses.
 
@@ -177,9 +176,8 @@ Combat advances in 1/60-second steps on desktop, browser and mobile. At 2× the 
 - `Delete` or numpad `Del` (with Num Lock on or off) sells the selected tower or Forge where selling is permitted, or removes the selected tower in Sandbox.
 - `D` enables or disables a selected tower in Sandbox.
 - Hover over Remaining to see how many enemies are on the field and how many are queued.
-- `Space` starts/readies a wave. `S` toggles 1x/2x speed.
-- `Escape` clears enemy selection or cancels placement first; otherwise it pauses solo play or requests a shared pause in co-op. `P` also pauses when placement is inactive.
-- Middle click sends a co-op location ping.
+- `Space` starts the next wave. `S` toggles 1×/2× speed.
+- `Escape` clears enemy selection or cancels placement first. Otherwise it pauses play. `P` also pauses when placement is inactive.
 - `F11` toggles borderless desktop fullscreen. `F4` toggles the debug overlay in Debug builds.
 
 Settings can hide hotkey badges without disabling any keyboard shortcuts. Sandbox adds compact hotkeys for enemy selection, group/rank/health selection, spawning, test reset, tower clearing, campaign-wave selection, and the `L` wave-signal toggle; the active controls are shown in its interface.
@@ -200,27 +198,15 @@ Persistent data lives under `%LocalAppData%\MaximalBastion`:
 
 Save and settings writes are atomic and retain one bounded `.bak` recovery generation. Saves can be duplicated into a manual slot, including the autosave, and deleted with confirmation.
 
-Each eligible wave clear creates a checkpoint before the next solo wave can start, even with a zero-second delay. After a defeat, **Retry Wave** restores the preceding checkpoint and waits for you to start the wave. You can adjust the defense first. Your automatic start preference applies again after the retry.
+Each eligible wave clear creates a checkpoint before the next wave can start, even with a zero-second delay. During combat, pause and confirm **Restart Wave** to undo changes since that checkpoint, including placements made before the wave. Wave 1 returns to your opening setup. The game keeps your speed and waits for you to adjust the defense and start the wave manually. Automatic starts resume after you clear it.
 
-In the desktop Load menu, click a save to select it or double-click to load it. Double-clicking a co-op save continues it solo. Choose **Host Co-op** to reopen it for two players. The game records who placed each tower, and both players can control it.
+After a defeat, **Retry Wave** also restores the preceding checkpoint. **Restart** on the results screen starts a new run.
+
+In the desktop Load menu, click a save to select it or double-click to load it.
 
 Run History keeps one record per defense. Wave 30 locks in campaign medals, clear time, remaining credits and the winning tower choices. Continuing into Endless updates the latest result and inspectable field while preserving those accomplishments and the deepest wave reached. A saved or recorded victory provides evidence of the clear. Older Endless results alone cannot establish the exact wave-30 build or balance.
 
-Records include tower contributions, economy, tactical-system use, the complete enemy field remaining at defeat and an inspectable final layout. Career tracks 28 run medals, 56 achievements and best results by profile.
-
-## Online co-op
-
-Online co-op uses direct TCP on port `28741` for a private two-player match. The host PC is the server; there is no matchmaking, hosted relay, automatic UPnP, or encrypted transport. Internet hosting normally requires forwarding TCP `28741` and allowing the application through the host firewall. A peer VPN such as Tailscale or ZeroTier can provide the reachable network path instead.
-
-To play:
-
-1. Choose **Online Co-op**.
-2. The host chooses **Host Online Game**, configures the arena, difficulty, and mode, then shares the displayed address and six-character code.
-3. The guest enters the host address or DNS name and code. Port `28741` is added automatically when no port is supplied.
-
-The handshake validates the compiled build and recursive gameplay-content fingerprint. Both peers simulate deterministic fixed ticks locally while the host sequences commands and repairs divergence with bounded compressed snapshots. Shared state includes enemies, waves, credits, lives, towers, upgrades, targeting, sales, Plates, Forge, Protocols, speed, pause, and ready state. Both players may operate every tower regardless of who placed it.
-
-If Player 2 disconnects, the host preserves and pauses the match. Rejoining with the same address and code restores the authoritative state. Co-op restart keeps the connection and initializes a fresh match; Main Menu ends the session. See [docs/co-op-architecture.md](docs/co-op-architecture.md) for protocol and synchronization details.
+Records include tower contributions, economy, tactical-system use, the complete enemy field remaining at defeat and an inspectable final layout. Career tracks 27 run medals, 54 achievements and best results by profile.
 
 ## Verification and balance tools
 
@@ -294,6 +280,5 @@ Reports are written under `.build\balance`. Filters include strategy, seed, run 
 - [AUTONOMOUS_BALANCE.md](AUTONOMOUS_BALANCE.md): simulation harness, commands, metrics, and measured baselines.
 - [BALANCE_REPORT.md](BALANCE_REPORT.md): current balance assessment and human-testing priorities.
 - [STRATEGY_GUIDE.md](STRATEGY_GUIDE.md): tower roles, upgrade use cases, targeting, map planning, and expert-agent assumptions.
-- [docs/co-op-architecture.md](docs/co-op-architecture.md): transport, authority, synchronization, reconnect, and co-op UI.
 - [docs/tower-defense-research.md](docs/tower-defense-research.md): durable design principles used by the project.
 - [docs/enemy-condition-rendering.md](docs/enemy-condition-rendering.md): condition sources, color ownership, physical cues, and visibility rules.

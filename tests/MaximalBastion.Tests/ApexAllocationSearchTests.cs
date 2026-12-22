@@ -1,5 +1,5 @@
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Simulation.Planning;
 
 namespace MaximalBastion.Tests;
@@ -39,7 +39,7 @@ internal static class ApexAllocationSearchTests
         var scenario = new PlanningScenario { MapId = map.Id, DifficultyId = "fixture", ChallengeId = "fixture", Horizon = 21 };
         var setup = PlannerSession.Create(content, scenario);
         for (var index = 0; index < 3; index++)
-            Check.True(setup.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.PlaceTower,
+            Check.True(setup.Apply(new GameCommand { Type = GameCommandType.PlaceTower,
                 TowerDefinitionId = rifle.Id, X = 250 + 80 * index, Y = 230 }).Accepted, "allocation fixture tower purchase");
         var options = new ApexAllocationOptions { MaximumFundingSales = 2, MaximumTrials = 32, MaximumWallSeconds = 20 };
         Check.True(ApexAllocationSearch.Generate(setup.Session, options).All(plan => plan.ApexTowerIds.Count == 0),

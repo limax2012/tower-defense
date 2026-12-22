@@ -2,7 +2,7 @@
 .SYNOPSIS
 Audits selected campaign and Endless31 replay proofs and writes a matrix report.
 .DESCRIPTION
-The JSON manifest contains Rows with Map, Difficulty, Challenge, Seed, CoOp,
+The JSON manifest contains Rows with Map, Difficulty, Challenge, Seed,
 Reused, CampaignTrace, CampaignReceipt, Endless31Trace and Endless31Receipt.
 Paths are absolute or relative to the manifest. Optional CampaignCheckpoint and
 Endless31Checkpoint paths add checkpoint signature and standing-board checks.
@@ -68,8 +68,8 @@ function Assert-Trace($Trace, $Receipt, $Row, [int]$Horizon, [string]$Label, $Pr
     foreach ($pair in @(@('mapId','Map'), @('difficultyId','Difficulty'), @('challengeId','Challenge'))) {
         if ((Field $scenario $pair[0]) -ne (Field $Row $pair[1])) { $Problems.Add("${Label}: scenario $($pair[0]) differs from manifest.") }
     }
-    if ((Field $scenario 'seed') -ne (Field $Row 'Seed' 1337) -or [bool](Field $scenario 'coOp' $false) -ne [bool](Field $Row 'CoOp' $false)) {
-        $Problems.Add("${Label}: seed or solo/co-op scope differs from manifest.")
+    if ((Field $scenario 'seed') -ne (Field $Row 'Seed' 1337)) {
+        $Problems.Add("${Label}: seed differs from manifest.")
     }
     if ((Field $scenario 'horizon') -ne $Horizon -or [bool](Field $scenario 'endless' $false) -ne ($Horizon -gt 30)) {
         $Problems.Add("${Label}: declared horizon differs from requested campaign/Endless horizon.")
@@ -128,7 +128,7 @@ $rows = [Collections.Generic.List[object]]::new()
 $keys = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $matrixProblems = [Collections.Generic.List[string]]::new()
 foreach ($item in $selected) {
-    $key = (@((Field $item 'Map'), (Field $item 'Difficulty'), (Field $item 'Challenge'), (Field $item 'Seed' 1337), [bool](Field $item 'CoOp' $false)) -join '/')
+    $key = (@((Field $item 'Map'), (Field $item 'Difficulty'), (Field $item 'Challenge'), (Field $item 'Seed' 1337)) -join '/')
     $problems = [Collections.Generic.List[string]]::new()
     $missing = [Collections.Generic.List[string]]::new()
     if (-not $keys.Add($key)) { $problems.Add('Duplicate scenario in selected manifest.') }
@@ -139,7 +139,7 @@ foreach ($item in $selected) {
     }
     $record = [ordered]@{
         Map = Field $item 'Map'; Difficulty = Field $item 'Difficulty'; Challenge = Field $item 'Challenge'
-        Seed = Field $item 'Seed' 1337; CoOp = [bool](Field $item 'CoOp' $false); Reused = [bool](Field $item 'Reused' $false)
+        Seed = Field $item 'Seed' 1337; Reused = [bool](Field $item 'Reused' $false)
         Status = 'pending'; CampaignVerified = $false; Endless31Verified = $false; FreshPrefixPreserved = $false
         BuildHash = $null; ContentHash = $null; InformationProfile = $null; ExecutionProfile = $null
         CampaignLives = $null; Endless31Lives = $null; CampaignCredits = $null; Endless31Credits = $null
@@ -206,7 +206,7 @@ $report = [ordered]@{
     Problems = @($matrixProblems.ToArray()); Rows = @($rows.ToArray())
 }
 ConvertTo-Json -InputObject $report -Depth 60 | Set-Content -LiteralPath (Join-Path $outputRoot 'matrix-summary.json') -Encoding utf8
-$rows | Select-Object Map,Difficulty,Challenge,Seed,CoOp,Reused,Status,CampaignLives,Endless31Lives,CampaignCredits,Endless31Credits,CampaignTowers,Endless31Towers,CombatSales,IntermissionSales,BuildHash,ContentHash,CampaignTrace,CampaignReceipt,Endless31Trace,Endless31Receipt,@{Name='Problems';Expression={$_.Problems -join '; '}},@{Name='Missing';Expression={$_.Missing -join '; '}} | Export-Csv -LiteralPath (Join-Path $outputRoot 'matrix-summary.csv') -NoTypeInformation -Encoding utf8
+$rows | Select-Object Map,Difficulty,Challenge,Seed,Reused,Status,CampaignLives,Endless31Lives,CampaignCredits,Endless31Credits,CampaignTowers,Endless31Towers,CombatSales,IntermissionSales,BuildHash,ContentHash,CampaignTrace,CampaignReceipt,Endless31Trace,Endless31Receipt,@{Name='Problems';Expression={$_.Problems -join '; '}},@{Name='Missing';Expression={$_.Missing -join '; '}} | Export-Csv -LiteralPath (Join-Path $outputRoot 'matrix-summary.csv') -NoTypeInformation -Encoding utf8
 $lines = [Collections.Generic.List[string]]::new()
 $lines.Add('# Strategy matrix evidence')
 $lines.Add('')

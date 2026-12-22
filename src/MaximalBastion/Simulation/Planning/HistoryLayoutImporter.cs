@@ -7,7 +7,7 @@ using Microsoft.Xna.Framework;
 namespace MaximalBastion.Simulation.Planning;
 
 public sealed record HistoryLayoutProvenance(string RunId, DateTime CompletedAtUtc, string MapId, string DifficultyId,
-    string ChallengeId, bool IsCoOp, bool IsEndless, bool HistoricalVictory, int HistoricalWave, string LayoutSource,
+    string ChallengeId, bool IsEndless, bool HistoricalVictory, int HistoricalWave, string LayoutSource,
     int SourceWave, DateTime? SaveTimeUtc, IReadOnlyList<int> SourceTowerIds, IReadOnlyList<int> SourceApexTowerIds,
     int AutomaticProtocolTowerId, IReadOnlyDictionary<string, TargetMode> RecordedTargetModes,
     bool SourceHadForge, int SourcePlateCount, int ChosenApexFromWave)
@@ -40,9 +40,9 @@ public static class HistoryLayoutImporter
             SaveSlotRepository.ValidateSaveStructure(fallback);
             if (!string.Equals(entry.RunId, fallback.RunId, StringComparison.OrdinalIgnoreCase) ||
                 entry.MapId != fallback.MapId || entry.DifficultyId != fallback.DifficultyId ||
-                entry.ChallengeId != fallback.ChallengeId || entry.IsCoOp != fallback.IsCoOp ||
+                entry.ChallengeId != fallback.ChallengeId ||
                 entry.IsEndless != fallback.Waves.EndlessModeEnabled)
-                throw new InvalidDataException("Fallback save must match the run ID, map, difficulty, directive, co-op and Endless modes.");
+                throw new InvalidDataException("Fallback save must match the run ID, map, difficulty, directive and Endless mode.");
         }
         var recorded = entry.FinalLayout;
         if (recorded is null && fallback is null)
@@ -63,7 +63,7 @@ public static class HistoryLayoutImporter
         };
         layout.Validate(content);
         var provenance = new HistoryLayoutProvenance(entry.RunId, entry.CompletedAtUtc, entry.MapId, entry.DifficultyId,
-            entry.ChallengeId, entry.IsCoOp, entry.IsEndless, entry.Victory, entry.CurrentWave,
+            entry.ChallengeId, entry.IsEndless, entry.Victory, entry.CurrentWave,
             recorded is null ? "matching-raw-save" : "history-final-layout",
             recorded is null ? fallback!.Waves.CurrentWaveNumber : entry.CurrentWave, recorded is null ? fallback!.SavedAtUtc : null,
             towers.Select(t => t.Id).ToArray(), towers.Where(t => t.IsApex).Select(t => t.Id).ToArray(), automatic,
@@ -74,7 +74,7 @@ public static class HistoryLayoutImporter
         {
             Id = layout.Id, Layout = layout,
             Scenario = new() { MapId = entry.MapId, DifficultyId = entry.DifficultyId, ChallengeId = entry.ChallengeId,
-                CoOp = entry.IsCoOp, ForbidCombatSales = forbidCombatSales },
+                ForbidCombatSales = forbidCombatSales },
             Waves = [new() { FirstWave = 1, LastWave = GameConstants.ApexUnlockWave - 1, Policy = StarterPolicy(false) },
                 new() { FirstWave = GameConstants.ApexUnlockWave, LastWave = GameConstants.CampaignWaveCount, Policy = StarterPolicy(true) }]
         };

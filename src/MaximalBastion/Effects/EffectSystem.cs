@@ -10,7 +10,6 @@ public enum EffectKind
     Impact,
     Splash,
     Shatter,
-    Ping,
     Ricochet
 }
 
@@ -40,7 +39,7 @@ public sealed class EffectInstance
     public float TravelDuration { get; init; }
     public float ImpactRadius { get; init; }
     public BeamStyle BeamStyle { get; init; }
-    // Transient presentation ownership; effects are not part of synchronized snapshots or checksums.
+    // Transient presentation ownership; effects are not part of simulation snapshots or checksums.
     public int SourceTowerId { get; init; }
     public EnemyInstance? SourceEnemy { get; init; }
     public EnemyInstance? TargetEnemy { get; init; }
@@ -52,9 +51,7 @@ public sealed class EffectInstance
 
 public sealed class EffectSystem
 {
-    public const int MaximumTransientEffects = 384;
-    public const int MaximumPings = 8;
-    public const int MaximumEffects = MaximumTransientEffects + MaximumPings;
+    public const int MaximumEffects = 384;
     private readonly List<EffectInstance> _effects = new();
     public IReadOnlyList<EffectInstance> Effects => _effects;
 
@@ -161,16 +158,6 @@ public sealed class EffectSystem
         });
     }
 
-    public void AddPing(Vector2 position, Color color)
-    {
-        const float duration = 1.4f;
-        var oldestPing = _effects.FindIndex(effect => effect.Kind == EffectKind.Ping);
-        if (_effects.Count(effect => effect.Kind == EffectKind.Ping) >= MaximumPings && oldestPing >= 0)
-            _effects.RemoveAt(oldestPing);
-        if (_effects.Count >= MaximumEffects) RemoveOldestTransient();
-        _effects.Add(new EffectInstance { Kind = EffectKind.Ping, Start = position, End = position, Color = color, Duration = duration, Remaining = duration, Radius = 24 });
-    }
-
     public void Update(float deltaSeconds)
     {
         foreach (var effect in _effects) effect.Remaining -= deltaSeconds;
@@ -195,14 +182,7 @@ public sealed class EffectSystem
             _effects.RemoveAt(oldestBeam);
             return true;
         }
-        return RemoveOldestTransient();
-    }
-
-    private bool RemoveOldestTransient()
-    {
-        var oldestTransient = _effects.FindIndex(effect => effect.Kind != EffectKind.Ping);
-        if (oldestTransient < 0) return false;
-        _effects.RemoveAt(oldestTransient);
+        _effects.RemoveAt(0);
         return true;
     }
 }

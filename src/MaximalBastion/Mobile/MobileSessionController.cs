@@ -4,7 +4,6 @@ using MaximalBastion.Core;
 using MaximalBastion.Analytics;
 using MaximalBastion.Data;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Persistence;
 using MaximalBastion.Towers;
 using MaximalBastion.UI;
@@ -30,9 +29,8 @@ public sealed class MobileSessionController
     private readonly Queue<long> _receiptOrder = new();
     private long _requestFloor;
     private readonly WaveCheckpointFlow _checkpoints;
-    private readonly Action<GameSession> _afterSoloStep;
+    private readonly Action<GameSession> _afterStep;
     private string? _recordedResult;
-    private AuthoritativeCommandHost _commands = new();
 
     public MobileSessionController(GameContent content, string persistenceRoot)
     {
@@ -42,7 +40,7 @@ public sealed class MobileSessionController
         _settingsStore = new UserSettingsRepository(persistenceRoot);
         Settings = _settingsStore.Load();
         _checkpoints = new WaveCheckpointFlow(WriteAutosave, saveOpening: true);
-        _afterSoloStep = session => _checkpoints.AfterSoloStep(session, Settings);
+        _afterStep = session => _checkpoints.AfterStep(session, Settings);
     }
 
     public GameSession? Session { get; private set; }
@@ -56,7 +54,7 @@ public sealed class MobileSessionController
     public void Update(double elapsedSeconds)
     {
         if (Session is not { } session || Suspended || InspectingHistory || Paused || session.IsVictory || session.IsDefeat) return;
-        session.Update(elapsedSeconds, _afterSoloStep);
+        session.Update(elapsedSeconds, _afterStep);
         if (session.IsVictory || session.IsDefeat) PersistProgress();
     }
 
@@ -105,6 +103,7 @@ public sealed class MobileSessionController
                 "newRun" => NewRun(data),
                 "load" => Load(Integer(data, "slot")),
                 "retryWave" => RetryWave(),
+                "restartWave" => RestartWave(),
                 "saves" => _saves.GetSlots(),
                 "save" => Save(Integer(data, "slot", -1)),
                 "duplicateSave" => Duplicate(Integer(data, "slot")),
@@ -118,7 +117,7 @@ public sealed class MobileSessionController
                 "beginPlacement" => BeginPlacement(data),
                 "pointer" => Pointer(data),
                 "cancel" => Cancel(),
-                "command" => Command(data, requestId),
+                "command" => Command(data),
                 "settings" => ConfigureSettings(data),
                 "sandbox" => Sandbox(data),
                 _ => throw new ArgumentException("Unknown mobile action.")
@@ -200,7 +199,7 @@ public sealed class MobileSessionController
         }),
         tactics = _content.Tactics,
         settings = Settings,
-        capabilities = new { onlineCoOp = false, checkpointSaves = true, offline = true }
+        capabilities = new { checkpointSaves = true, offline = true }
     };
 
     private static IReadOnlyList<string> ChallengeRules(ChallengeDefinition challenge)
@@ -246,7 +245,8 @@ public sealed class MobileSessionController
             session.Economy.StartingLives, session.EnemiesRemaining, session.CanStartWave,
             session.CanSaveCheckpoint, session.IntermissionRemaining, session.Speed,
             canRetryWave = !InspectingHistory && _checkpoints.ForRetry(session) is not null,
-            waveButtonLabel = UIManager.SoloWaveButtonLabel(session, Settings.AutoStartWaves, Settings.AutoStartDelaySeconds),
+            canRestartWave = CanRequestRestart && _checkpoints.ForRestart(session) is not null,
+            waveButtonLabel = UIManager.WaveButtonLabel(session, Settings.AutoStartWaves, Settings.AutoStartDelaySeconds),
             waveActive = session.Waves.IsActive, paused = Paused, suspended = Suspended,
             mutable = CanMutate, notice = Notice, settings = Settings,
             selected = SelectedTower(session),
@@ -386,16 +386,27 @@ public sealed class MobileSessionController
         var challenge = Text(data, "challengeId");
         if (!_content.Maps.ContainsKey(map) || !_content.Difficulties.ContainsKey(difficulty) || !_content.Challenges.ContainsKey(challenge))
             throw new ArgumentException("Select an authored map, difficulty, and mode.");
-        Assign(new GameSession(_content, map, difficulty, challenge));
+        var session = new GameSession(_content, map, difficulty, challenge);
+        Assign(session);
+        if (!session.IsSandbox) _checkpoints.BeginRun(session);
         return true;
     }
 
     private bool Load(int slot)
     {
         var session = _saves.Load(_content, slot);
-        session.ConfigureSolo();
         Assign(session, loadedCheckpoint: true);
         Paused = true;
+        return true;
+    }
+
+    private bool CanRequestRestart => Paused && !Suspended && !InspectingHistory;
+
+    private bool RestartWave()
+    {
+        if (!CanRequestRestart || Session is not { } session || _checkpoints.RestartWave(_content, session) is not { } restored)
+            throw new InvalidOperationException("No checkpoint is available for this wave.");
+        Assign(restored, loadedCheckpoint: true);
         return true;
     }
 
@@ -414,7 +425,6 @@ public sealed class MobileSessionController
         InspectingHistory = false;
         _checkpoints.Reset(loadedCheckpoint ? session : null);
         _recordedResult = null;
-        _commands = new AuthoritativeCommandHost();
         Notice = null;
         SessionChanged?.Invoke(session);
     }
@@ -489,7 +499,7 @@ public sealed class MobileSessionController
         }
         var input = default(InputSnapshot) with
         {
-            MousePosition = point, LeftPressed = commit, IsMouseOverLogicalCanvas = true, TextEntered = ""
+            MousePosition = point, LeftPressed = commit, IsMouseOverLogicalCanvas = true
         };
         if (InspectingHistory || Paused || session.IsVictory || session.IsDefeat)
             session.HandleInspectionInput(input);
@@ -503,11 +513,11 @@ public sealed class MobileSessionController
     private bool Cancel()
     {
         Session?.CancelPlacement();
-        Session?.HandleWorldInput(default(InputSnapshot) with { EscapePressed = true, TextEntered = "" });
+        Session?.HandleWorldInput(default(InputSnapshot) with { EscapePressed = true });
         return true;
     }
 
-    private bool Command(JsonElement data, long requestId)
+    private bool Command(JsonElement data)
     {
         var session = Session ?? throw new InvalidOperationException("No active run.");
         var command = data.Deserialize<GameCommand>(JsonOptions) ?? throw new ArgumentException("Missing command.");
@@ -517,8 +527,7 @@ public sealed class MobileSessionController
             Paused = false;
         }
         else MutableSession();
-        command = command with { PlayerId = 1, ClientRequestId = requestId, Sequence = 0 };
-        var result = _commands.Submit(session, command);
+        var result = GameCommandProcessor.Apply(session, command);
         if (!result.Accepted) throw new InvalidOperationException(result.Reason);
         if (command.Type == GameCommandType.ContinueEndless) _checkpoints.Capture(session);
         return true;

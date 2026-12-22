@@ -1363,6 +1363,27 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _restartWave() async {
+    if (!await _confirm(
+      'Restart wave ${engine.state['currentWave']}?',
+      'Undo changes since the last checkpoint. You can adjust your defenses before starting the wave again.',
+      'Restart wave',
+    )) {
+      return;
+    }
+    try {
+      await engine.request('restartWave');
+      if (mounted) {
+        setState(() {
+          _pages.clear();
+          _resumeAfterPage = false;
+        });
+      }
+    } catch (error) {
+      engine.fail(error.toString());
+    }
+  }
+
   Widget _pauseMenu() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -1378,6 +1399,8 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         }, primary: true),
       _button('Saves', () => _open('saves')),
       _button('Settings', () => _open('settings')),
+      if (engine.state['canRestartWave'] == true)
+        _button('Restart wave', _restartWave),
       _button('Main menu', () async {
         if (engine.screen == 'playing' &&
             !await _confirm(

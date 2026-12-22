@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Text;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Simulation.Planning;
 using Microsoft.Xna.Framework;
 
@@ -305,7 +304,7 @@ internal static class PlanningCompetenceTests
         }
     }
 
-    private static GameCommand Command(GameCommandType type, int id = 0) => new() { PlayerId = 1, Type = type, EntityId = id };
+    private static GameCommand Command(GameCommandType type, int id = 0) => new() { Type = type, EntityId = id };
     private static GameCommand Place(string id, Vector2 position) => Command(GameCommandType.PlaceTower) with
         { TowerDefinitionId = id, X = position.X, Y = position.Y };
 

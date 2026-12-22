@@ -1,7 +1,6 @@
 using MaximalBastion.Combat;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.UI;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -79,7 +78,7 @@ public sealed partial class VisualVerificationGame
         var wave = session.Waves.GetAuthoredWave(30) ?? throw new InvalidOperationException("Missing campaign wave 30.");
         var group = wave.Groups[^1];
         Require(group.Rank == "Boss" && group.Count == 1, "Cinderworks wave 30 ends with a Bastion Core.", assertions);
-        session.Waves.RestoreCoOpState(new WaveRuntimeState
+        session.Waves.RestoreRuntimeState(new WaveRuntimeState
         {
             CurrentWaveNumber = wave.Number, ActiveWaveNumber = wave.Number,
             GroupIndex = wave.Groups.Count - 1, QueuedEnemies = group.Count, DelayRemaining = group.DelayBefore

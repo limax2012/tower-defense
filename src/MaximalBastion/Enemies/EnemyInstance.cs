@@ -2,7 +2,6 @@ using MaximalBastion.Data;
 using MaximalBastion.Core;
 using MaximalBastion.Effects;
 using MaximalBastion.Maps;
-using MaximalBastion.Multiplayer;
 using Microsoft.Xna.Framework;
 
 namespace MaximalBastion.Enemies;
@@ -215,7 +214,7 @@ public sealed class EnemyInstance
         return amount - absorbed;
     }
 
-    public EnemyRuntimeState CaptureCoOpState() => new()
+    public EnemyRuntimeState CaptureRuntimeState() => new()
     {
         Id = Id,
         DefinitionId = Definition.Id,
@@ -237,7 +236,7 @@ public sealed class EnemyInstance
         Statuses = StatusEffects.CaptureState()
     };
 
-    public static EnemyInstance RestoreCoOpState(EnemyRuntimeState data, EnemyDefinition definition, PathRuntime path)
+    public static EnemyInstance RestoreRuntimeState(EnemyRuntimeState data, EnemyDefinition definition, PathRuntime path)
     {
         var enemy = new EnemyInstance(
             data.Id,

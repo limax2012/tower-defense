@@ -9,7 +9,6 @@ public sealed record RunHistoryEntry
 {
     public string RunId { get; init; } = "";
     public DateTime CompletedAtUtc { get; init; }
-    public bool IsCoOp { get; init; }
     public bool Victory { get; init; }
     public bool IsEndless { get; init; }
     public string MapId { get; init; } = "";
@@ -125,7 +124,6 @@ public sealed record RunHistoryEntry
         {
             RunId = session.RunId,
             CompletedAtUtc = DateTime.UtcNow,
-            IsCoOp = session.IsCoOp,
             Victory = session.IsVictory,
             IsEndless = session.IsEndlessMode,
             CampaignClear = session.CampaignClear,
@@ -222,7 +220,6 @@ public sealed record RunHistoryEntry
         var save = new SaveGameData
         {
             RunId = RunId,
-            IsCoOp = false,
             MapId = MapId,
             DifficultyId = DifficultyId,
             ChallengeId = ChallengeId,
@@ -248,9 +245,7 @@ public sealed record RunHistoryEntry
             Generator = FinalLayout.Generator is null ? null : RunHistoryLayoutSnapshot.CloneGenerator(FinalLayout.Generator),
             Statistics = new RunStatisticsSaveData { SimulatedSeconds = DefenseSeconds, AutoProtocolUsed = AutoProtocolUsed }
         };
-        var session = GameSession.RestoreSaveGame(content, save);
-        session.ConfigureSolo();
-        return session;
+        return GameSession.RestoreSaveGame(content, save);
     }
 }
 
@@ -272,9 +267,8 @@ public sealed record RunHistoryLayoutSnapshot
         Towers = session.Towers.Select(tower =>
         {
             var saved = tower.CaptureSaveData();
-            // The archive is a clean tactical diagram. Preserve progression,
-            // targeting, ownership, and lifetime results while dropping the
-            // arbitrary fire/recoil phase from the terminal simulation tick.
+            // The archived layout preserves progression, targeting and lifetime
+            // results independently of the firing phase at the end of the run.
             saved.CooldownRemaining = 0;
             saved.OverdriveRemaining = 0;
             saved.ApexProtocolCooldownRemaining = 0;
@@ -298,7 +292,6 @@ public sealed record RunHistoryLayoutSnapshot
     internal static TowerSaveData CloneTower(TowerSaveData tower) => new()
     {
         Id = tower.Id,
-        OwnerPlayerId = tower.OwnerPlayerId,
         DefinitionId = tower.DefinitionId,
         X = tower.X,
         Y = tower.Y,
@@ -324,7 +317,6 @@ public sealed record RunHistoryLayoutSnapshot
     internal static PulsePlateSaveData ClonePlate(PulsePlateSaveData plate) => new()
     {
         Id = plate.Id,
-        OwnerPlayerId = plate.OwnerPlayerId,
         X = plate.X,
         Y = plate.Y,
         ChargesRemaining = plate.ChargesRemaining,
@@ -335,7 +327,6 @@ public sealed record RunHistoryLayoutSnapshot
 
     internal static GeneratorSaveData CloneGenerator(GeneratorSaveData generator) => new()
     {
-        OwnerPlayerId = generator.OwnerPlayerId,
         X = generator.X,
         Y = generator.Y,
         LevelIndex = generator.LevelIndex,
@@ -570,7 +561,7 @@ public sealed class RunHistoryRepository
         (layout.Generator is null || IsValidGenerator(layout.Generator));
 
     private static bool IsValidPlacedTower(TowerSaveData tower) =>
-        tower.Id is > 0 and < int.MaxValue && tower.OwnerPlayerId is 1 or 2 && IsValidLabel(tower.DefinitionId) &&
+        tower.Id is > 0 and < int.MaxValue && IsValidLabel(tower.DefinitionId) &&
         IsBattlefieldPosition(tower.X, tower.Y) && tower.LevelIndex is >= 0 and <= 2 &&
         (!tower.IsApex || tower.LevelIndex == 2 && !string.IsNullOrWhiteSpace(tower.SpecializationId)) &&
         (tower.DoctrineId is null || IsValidLabel(tower.DoctrineId)) &&
@@ -583,14 +574,14 @@ public sealed class RunHistoryRepository
             tower.LifetimeExposeSeconds, tower.LifetimeArmorBreakSeconds) && tower.LifetimeKills >= 0;
 
     private static bool IsValidPlacedPlate(PulsePlateSaveData plate) =>
-        plate.Id is > 0 and <= GameConstants.MaximumPulsePlateId && plate.OwnerPlayerId is 1 or 2 &&
+        plate.Id is > 0 and <= GameConstants.MaximumPulsePlateId &&
         IsBattlefieldPosition(plate.X, plate.Y) && plate.ChargesRemaining >= 0 &&
         AreFiniteNonnegative(plate.ArmRemaining, plate.CooldownRemaining) &&
         plate.HandledEnemyIds is not null && plate.HandledEnemyIds.Count <= 4096 &&
         plate.HandledEnemyIds.All(enemyId => enemyId > 0);
 
     private static bool IsValidGenerator(GeneratorSaveData generator) =>
-        generator.OwnerPlayerId is 1 or 2 && IsBattlefieldPosition(generator.X, generator.Y) &&
+        IsBattlefieldPosition(generator.X, generator.Y) &&
         generator.LevelIndex is >= 0 and <= 2 && generator.InvestedCredits >= 0 &&
         float.IsFinite(generator.ProductionRemaining) && generator.ProductionRemaining >= 0;
 

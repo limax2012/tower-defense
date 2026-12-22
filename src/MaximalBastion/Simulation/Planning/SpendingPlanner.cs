@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 
 namespace MaximalBastion.Simulation.Planning;
 
@@ -386,9 +386,9 @@ public static class SpendingPlanner
         if (!session.Waves.IsActive)
         {
             if (session.IsVictory && adapter.Scenario.Endless)
-                Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.ContinueEndless }, "campaign cleared; evaluate Endless horizon");
+                Apply(new GameCommand { Type = GameCommandType.ContinueEndless }, "campaign cleared; evaluate Endless horizon");
             Purchase(false, true);
-            Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.StartWave }, "preparation complete");
+            Apply(new GameCommand { Type = GameCommandType.StartWave }, "preparation complete");
         }
         else if (combatRepair) Purchase(true, true);
         var lastCredits = session.Economy.Credits;

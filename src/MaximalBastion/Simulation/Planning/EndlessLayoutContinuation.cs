@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 
 namespace MaximalBastion.Simulation.Planning;
 
@@ -80,7 +79,7 @@ public static class EndlessLayoutContinuation
             Scenario = scenario with { Endless = true, Horizon = GameConstants.GeneratedEndlessStartWave }
         };
         var adapter = PlannerSession.Restore(content, permitted);
-        var command = adapter.Apply(new() { PlayerId = 1, Type = GameCommandType.ContinueEndless }, "continue after campaign victory");
+        var command = adapter.Apply(new() { Type = GameCommandType.ContinueEndless }, "continue after campaign victory");
         if (!command.Accepted || !adapter.Session.IsEndlessMode ||
             adapter.Session.Waves.NextWave?.Number != GameConstants.GeneratedEndlessStartWave)
             throw new InvalidDataException("The game could not enter the first generated Endless wave: " + command.Reason);

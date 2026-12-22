@@ -1,6 +1,5 @@
 using MaximalBastion.Core;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
 
 namespace MaximalBastion.Simulation.Planning;
 
@@ -87,7 +86,7 @@ public static class SelectableThreatFocus
                 chosen = mode;
             }
             if (chosen != tower.TargetMode && adapter.Apply(new GameCommand
-                { PlayerId = tower.OwnerPlayerId, Type = GameCommandType.SetTargetMode, EntityId = tower.Id, TargetMode = chosen },
+                { Type = GameCommandType.SetTargetMode, EntityId = tower.Id, TargetMode = chosen },
                 "selectable priority threat focus").Accepted) orders++;
         }
         return orders;

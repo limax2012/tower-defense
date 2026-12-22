@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 
 namespace MaximalBastion.Simulation.Planning;
 
@@ -162,7 +162,7 @@ public static class LayoutCampaignRunner
                     var tower = adapter.Session.Towers.FirstOrDefault(tower => Matches(tower, goal));
                     if (tower is not null && adapter.Session.CanApexUpgrade(tower) &&
                         adapter.Session.Economy.Credits >= (long)tower.ApexUpgradeCost + rule.Allocation.ReserveCredits &&
-                        adapter.Apply(new() { PlayerId = 1, Type = GameCommandType.UpgradeTower, EntityId = tower.Id },
+                        adapter.Apply(new() { Type = GameCommandType.UpgradeTower, EntityId = tower.Id },
                             "scheduled layout Apex allocation").Accepted) accepted++;
                 }
             CoverageSalvage.Apply(adapter, salvage, rule.Salvage);

@@ -9,7 +9,6 @@ using MaximalBastion.Economy;
 using MaximalBastion.Effects;
 using MaximalBastion.Enemies;
 using MaximalBastion.Maps;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Persistence;
 using MaximalBastion.Rendering;
 using MaximalBastion.Simulation;
@@ -175,29 +174,17 @@ internal static class Program
             ("deep-run telemetry saturation", DeepRunTelemetrySaturation),
             ("sold tower utility persistence", SoldTowerUtilityPersistence),
             ("defeat field inspection", DefeatFieldInspection),
-            ("co-op shared control commands", CoOpOwnershipCommands),
-            ("network deterministic commands", NetworkDeterministicCommands),
-            ("co-op command history bounds", CoOpCommandHistoryBounds),
-            ("co-op buffered jitter commands", CoOpBufferedJitterCommands),
-            ("co-op active state snapshot", CoOpActiveStateSnapshot),
-            ("co-op granted shield reconstruction", CoOpGrantedShieldReconstruction),
-            ("co-op tower path reconstruction", CoOpTowerPathReconstruction),
-            ("co-op tactical state reconstruction", CoOpTacticalStateReconstruction),
-            ("co-op malformed snapshot rejection", CoOpMalformedSnapshotRejection),
-            ("co-op checksum coverage", CoOpChecksumCoverage),
-            ("retained burn network snapshots", BurnSnapshotTests.Run),
-            ("co-op reconnect combat soak", CoOpReconnectCombatSoak),
-            ("co-op wave ready", CoOpWaveReady),
-            ("co-op cursor presence", CoOpCursorPresence),
-            ("online co-op transport", CoOpLoopbackTransport),
-            ("online co-op framing bounds", CoOpFramingBounds),
-            ("online co-op heartbeat", CoOpHeartbeat),
-            ("online co-op reconnect transport", CoOpReconnectTransport),
-            ("co-op invalid code", CoOpInvalidCode),
-            ("co-op incompatible build", CoOpIncompatibleBuild),
-            ("build fingerprint content coverage", BuildFingerprintContentCoverage),
+            ("defense commands", DefenseCommands),
+            ("deterministic command execution", DeterministicCommands),
+            ("runtime active state snapshot", RuntimeActiveStateSnapshot),
+            ("runtime granted shield reconstruction", RuntimeGrantedShieldReconstruction),
+            ("runtime tower path reconstruction", RuntimeTowerPathReconstruction),
+            ("runtime tactical state reconstruction", RuntimeTacticalStateReconstruction),
+            ("runtime malformed snapshot rejection", RuntimeMalformedSnapshotRejection),
+            ("runtime checksum coverage", RuntimeChecksumCoverage),
+            ("retained burn snapshots", BurnSnapshotTests.Run),
+            ("snapshot combat soak", SnapshotCombatSoak),
             ("content identity validation", ContentIdentityValidation),
-            ("online endpoint parsing", OnlineEndpointParsing),
             ("tower information", TowerInformation),
             ("tower stat reference", TowerStatReference),
             ("tower tier two doctrines", TowerTierTwoDoctrines),
@@ -210,7 +197,7 @@ internal static class Program
             ("emergency pulse plates", EmergencyPulsePlates),
             ("plate forge production", ChargeForgeProduction),
             ("checkpoint round trip", CheckpointRoundTrip),
-            ("independent solo and co-op save slots", IndependentSaveSlots),
+            ("independent save slots", IndependentSaveSlots),
             ("double-click checkpoint loading", DoubleClickCheckpointLoading),
             ("save slot recovery backup", SaveSlotRecoveryBackup),
             ("persistent run history", PersistentRunHistory),
@@ -403,7 +390,7 @@ internal static class Program
         Check.Equal(5, content.Enemies.Count, "enemy count");
         Check.Equal(30, content.Waves.Waves.Count, "authored wave count");
         Check.Equal(4, content.Maps.Count, "map count");
-        Check.Equal(5, content.Challenges.Count, "challenge directive count including the solo sandbox");
+        Check.Equal(5, content.Challenges.Count, "challenge directive count including the sandbox");
         Check.True(!content.Challenges["no_reserves"].ProtocolsEnabled &&
             content.Challenges.Where(pair => !pair.Key.Equals("no_reserves", StringComparison.OrdinalIgnoreCase))
                 .All(pair => pair.Value.ProtocolsEnabled),
@@ -616,8 +603,8 @@ internal static class Program
         var normalSave = normalPersist.CaptureSaveGame();
         Check.Equal("normal", normalSave.DifficultyId, "save captures difficulty");
         Check.Equal("normal", GameSession.RestoreSaveGame(content, normalSave).DifficultyId, "save restores difficulty");
-        var snapshot = normalPersist.CaptureCoOpState(4, 0, false);
-        Check.Equal("normal", GameSession.RestoreCoOpState(content, snapshot, 2).DifficultyId, "co-op snapshot restores difficulty");
+        var snapshot = normalPersist.CaptureRuntimeState(4);
+        Check.Equal("normal", GameSession.RestoreRuntimeState(content, snapshot).DifficultyId, "runtime snapshot restores difficulty");
 
         var bastionAtFinalAct = bastion.CaptureSaveGame();
         bastionAtFinalAct.Waves.CurrentWaveNumber = GameConstants.ApexUnlockWave - 1;
@@ -651,23 +638,22 @@ internal static class Program
             "title ignores keyboard activation so it has no hidden focus state");
         Check.Equal(UiAction.None, ui.HandleMainMenu(WorldInput(Vector2.Zero) with { NavigateDownPressed = true }),
             "title ignores keyboard navigation so mouse choices remain unambiguous");
-        Check.Equal(UiAction.OpenSoloSetup, ui.HandleMainMenu(WorldInput(ui.MainMenuActionBounds(UiAction.OpenSoloSetup).Center.ToVector2()) with { LeftPressed = true }),
+        Check.Equal(UiAction.OpenGameSetup, ui.HandleMainMenu(WorldInput(ui.MainMenuActionBounds(UiAction.OpenGameSetup).Center.ToVector2()) with { LeftPressed = true }),
             "title mouse opens the new-game setup");
-        Check.Equal(UiAction.CoOp, ui.HandleMainMenu(WorldInput(ui.MainMenuActionBounds(UiAction.CoOp).Center.ToVector2()) with { LeftPressed = true }),
-            "title mouse opens the online connection screen directly");
+        ui.SetSaveState(true);
+        foreach (var action in new[] { UiAction.LoadGame, UiAction.RunHistory, UiAction.Settings, UiAction.Exit })
+            Check.Equal(action, ui.HandleMainMenu(WorldInput(ui.MainMenuActionBounds(action).Center.ToVector2()) with { LeftPressed = true }),
+                $"title opens {action} at its displayed position");
         ui.ConfigureMaps(content.Maps.Values);
-        ui.PrepareGameSetup(false);
+        ui.PrepareGameSetup();
         Check.Equal(UiAction.None, ui.HandleGameSetup(WorldInput(Vector2.Zero) with { NavigateRightPressed = true }),
             "setup ignores keyboard navigation and preserves the visible mouse selections");
         ui.HandleGameSetup(WorldInput(UIManager.SetupCardRectangle(1, 2, 4).Center.ToVector2()) with { LeftPressed = true });
         Check.Equal("hard", ui.SelectedDifficultyId, "difficulty row selects profiles directly");
         Check.Equal(UiAction.Play, ui.HandleGameSetup(WorldInput(new Vector2(560, 609)) with { LeftPressed = true }),
-            "solo setup confirms the selected profile");
-        ui.PrepareGameSetup(true);
-        Check.Equal(UiAction.HostCoOp, ui.HandleGameSetup(WorldInput(new Vector2(560, 609)) with { LeftPressed = true }),
-            "online host setup starts hosting with the selected profile");
-        Check.Equal(UiAction.CoOp, ui.HandleGameSetup(WorldInput(Vector2.Zero) with { EscapePressed = true }),
-            "online host setup returns to the connection screen");
+            "setup confirms the selected profile");
+        Check.Equal(UiAction.MainMenu, ui.HandleGameSetup(WorldInput(Vector2.Zero) with { EscapePressed = true }),
+            "setup returns directly to the main menu");
     }
 
     private static void ChallengeDirectivesAndPersistence()
@@ -720,11 +706,9 @@ internal static class Program
             "fundamentals rejects automatic Protocol arming");
         Check.True(!GameCommandProcessor.Apply(fundamentals, new GameCommand
         {
-            Sequence = 1,
-            PlayerId = 2,
             Type = GameCommandType.OverdriveTower,
             EntityId = fundamentalsTower.Id
-        }).Accepted, "fundamentals rejects remote co-op Protocol commands authoritatively");
+        }).Accepted, "fundamentals rejects Protocol commands");
 
         var restrictedSave = fundamentals.CaptureSaveGame();
         restrictedSave.OverdriveCooldownRemaining = 9;
@@ -738,20 +722,20 @@ internal static class Program
         var saved = close.CaptureSaveGame();
         Check.Equal("close_quarters", saved.ChallengeId, "save captures challenge directive");
         Check.Equal("close_quarters", GameSession.RestoreSaveGame(content, saved).ChallengeId, "save restores challenge directive");
-        var snapshot = core.CaptureCoOpState(8, 0, false);
-        Check.Equal("core_six", GameSession.RestoreCoOpState(content, snapshot, 2).ChallengeId,
-            "co-op snapshot restores challenge directive");
+        var snapshot = core.CaptureRuntimeState(8);
+        Check.Equal("core_six", GameSession.RestoreRuntimeState(content, snapshot).ChallengeId,
+            "runtime snapshot restores challenge directive");
         Check.True(SessionChecksum.Compute(standard, 0) != SessionChecksum.Compute(close, 0),
             "challenge identity contributes to deterministic checksum");
 
         var ui = new UIManager(null!);
         ui.ConfigureChallenges(content.Challenges.Values);
         Check.Equal("standard", ui.SelectedChallengeId, "challenge UI defaults to standard");
-        ui.PrepareGameSetup(false);
+        ui.PrepareGameSetup();
         ui.HandleGameSetup(WorldInput(UIManager.SetupCardRectangle(2, 3, 5).Center.ToVector2()) with { LeftPressed = true });
         Check.Equal("close_quarters", ui.SelectedChallengeId, "mode row selects Signal Gauntlet directly");
         ui.HandleGameSetup(WorldInput(UIManager.SetupCardRectangle(2, 4, 5).Center.ToVector2()) with { LeftPressed = true });
-        Check.Equal("sandbox_lab", ui.SelectedChallengeId, "Sandbox remains the final solo mode choice");
+        Check.Equal("sandbox_lab", ui.SelectedChallengeId, "Sandbox remains the final mode choice");
     }
 
     private static void SignalGauntletDisruption()
@@ -943,16 +927,16 @@ internal static class Program
                    sessionWithDisruptor.Effects.Effects.All(effect => effect.Kind != EffectKind.Splash),
             "disruptor interference is presented as a direct attack without a radial pulse");
 
-        var snapshot = jammerSession.CaptureCoOpState(12, 0, false);
-        var restored = GameSession.RestoreCoOpState(content, snapshot, 2);
+        var snapshot = jammerSession.CaptureRuntimeState(12);
+        var restored = GameSession.RestoreRuntimeState(content, snapshot);
         Check.Nearly(jammerTower.SuppressionRemaining, restored.Towers[0].SuppressionRemaining,
-            "co-op resynchronization restores tower suppression time");
+            "snapshot reconstruction restores tower suppression time");
         Check.Nearly(jammerTower.SuppressionLockoutRemaining, restored.Towers[0].SuppressionLockoutRemaining,
-            "co-op resynchronization restores tower suppression recovery time");
+            "snapshot reconstruction restores tower suppression recovery time");
         Check.Equal(EnemySignalRole.Jammer, restored.Enemies[0].SignalRole,
-            "co-op resynchronization restores the enemy carrier role");
+            "snapshot reconstruction restores the enemy carrier role");
         Check.Nearly(jammer.SignalAbilityCooldownRemaining, restored.Enemies[0].SignalAbilityCooldownRemaining,
-            "co-op resynchronization restores enemy signal timing");
+            "snapshot reconstruction restores enemy signal timing");
         Check.Equal(SessionChecksum.Compute(jammerSession, 12), SessionChecksum.Compute(restored, 12),
             "Gauntlet signal state participates in the authoritative checksum");
 
@@ -1133,11 +1117,9 @@ internal static class Program
 
         var ui = new UIManager(null!);
         ui.ConfigureChallenges(content.Challenges.Values);
-        ui.PrepareGameSetup(false);
+        ui.PrepareGameSetup();
         ui.HandleGameSetup(WorldInput(UIManager.SetupCardRectangle(2, 4, 5).Center.ToVector2()) with { LeftPressed = true });
-        Check.Equal("sandbox_lab", ui.SelectedChallengeId, "solo setup exposes Sandbox Lab as a direct mode choice");
-        ui.PrepareGameSetup(true);
-        Check.Equal("standard", ui.SelectedChallengeId, "online setup excludes and safely leaves the solo-only sandbox");
+        Check.Equal("sandbox_lab", ui.SelectedChallengeId, "setup exposes Sandbox Lab as a direct mode choice");
     }
 
     private static void SandboxSelectedProtocolIsolation()
@@ -1277,11 +1259,8 @@ internal static class Program
         session.HandleWorldInput(WorldInput(position));
         Check.True(session.HasPlacementPreview && session.PlacementFailure == PlacementFailure.None,
             "sandbox plates expose a legal snapped preview before any targets are active");
-        var commands = new List<GameCommand>();
-        session.HandleWorldInput(WorldInput(position) with { LeftPressed = true }, commands.Add);
-        Check.Equal(1, commands.Count, "sandbox placement emits one ordinary defense command");
-        Check.True(GameCommandProcessor.Apply(session, commands[0]).Accepted,
-            "sandbox plate placement uses the validated defense command");
+        session.HandleWorldInput(WorldInput(position) with { LeftPressed = true });
+        Check.Equal(1, session.EmergencyDefenses.Count, "sandbox placement deploys one Plate");
         Check.Equal(credits, session.Economy.Credits, "sandbox plate placement is free");
         Check.True(session.EmergencyInventory == 0 && session.EmergencyDirectPurchasesThisWave == 0,
             "sandbox plate placement leaves campaign reserve accounting untouched");
@@ -1354,39 +1333,24 @@ internal static class Program
             Check.Equal(SessionChecksum.Compute(session, 0), SessionChecksum.Compute(saved, 0),
                 $"{map.Id}/{difficulty.Id}/{challenge.Id} save checksum");
 
-            session.ConfigureCoOp(1);
-            var snapshot = session.CaptureCoOpState(17, 0, false);
-            Check.True(CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-            {
-                Type = CoOpMessageType.StateSnapshot,
-                PlayerId = 1,
-                Tick = snapshot.Tick,
-                State = snapshot
-            }), $"{map.Id}/{difficulty.Id}/{challenge.Id} snapshot envelope");
-            var peer = GameSession.RestoreCoOpState(content, snapshot, 2);
-            Check.Equal(SessionChecksum.Compute(session, 17), SessionChecksum.Compute(peer, 17),
-                $"{map.Id}/{difficulty.Id}/{challenge.Id} peer checksum");
+            var snapshot = session.CaptureRuntimeState(17);
+            var reconstructed = GameSession.RestoreRuntimeState(content, snapshot);
+            Check.Equal(SessionChecksum.Compute(session, 17), SessionChecksum.Compute(reconstructed, 17),
+                $"{map.Id}/{difficulty.Id}/{challenge.Id} snapshot checksum");
 
             Check.True(session.StartNextWave(), $"{map.Id}/{difficulty.Id}/{challenge.Id} starts authored opener");
             for (var step = 0; step < 100 && session.Enemies.Count == 0; step++) session.Update(0.05f);
             Check.True(session.Waves.IsActive && session.Enemies.Count > 0,
                 $"{map.Id}/{difficulty.Id}/{challenge.Id} opener enters live combat");
-            var activeSnapshot = session.CaptureCoOpState(31, 0, false);
-            Check.True(CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-            {
-                Type = CoOpMessageType.StateSnapshot,
-                PlayerId = 1,
-                Tick = activeSnapshot.Tick,
-                State = activeSnapshot
-            }), $"{map.Id}/{difficulty.Id}/{challenge.Id} active snapshot envelope");
-            var activePeer = GameSession.RestoreCoOpState(content, activeSnapshot, 2);
-            Check.Equal(SessionChecksum.Compute(session, 31), SessionChecksum.Compute(activePeer, 31),
-                $"{map.Id}/{difficulty.Id}/{challenge.Id} active peer checksum");
+            var activeSnapshot = session.CaptureRuntimeState(31);
+            var activeRestored = GameSession.RestoreRuntimeState(content, activeSnapshot);
+            Check.Equal(SessionChecksum.Compute(session, 31), SessionChecksum.Compute(activeRestored, 31),
+                $"{map.Id}/{difficulty.Id}/{challenge.Id} active snapshot checksum");
             combinations++;
         }
 
         Check.Equal(content.Maps.Count * content.Difficulties.Count * content.Challenges.Values.Count(challenge => !challenge.IsSandbox), combinations,
-            "every competitive gameplay profile reconstructs through save and co-op state");
+            "every competitive gameplay profile reconstructs through save and runtime snapshots");
     }
 
     private static void HighResolutionViewport()
@@ -1640,7 +1604,7 @@ internal static class Program
         }
         Check.Equal(ColorPalette.Paper, ColorPalette.AutoMarker, "automation uses a neutral white battlefield marker");
         Check.True(ColorPalette.Auto != ColorPalette.Cyan && ColorPalette.Auto != ColorPalette.Coral,
-            "automation remains distinct from both co-op players");
+            "automation remains distinct from the cyan and coral accents");
         var content = new ContentLoader(Path.Combine(AppContext.BaseDirectory, "ContentData")).Load();
         foreach (var tower in content.Towers.Values)
         {
@@ -1733,7 +1697,7 @@ internal static class Program
         var mapUi = new UIManager(null!);
         mapUi.ConfigureMaps(content.Maps.Values);
         Check.Equal("foundry_loop", mapUi.SelectedMapId, "arena selector starts on Foundry");
-        mapUi.PrepareGameSetup(false);
+        mapUi.PrepareGameSetup();
         mapUi.HandleGameSetup(WorldInput(new Vector2(500, 150)) with { LeftPressed = true });
         Check.Equal("crosswind_basin", mapUi.SelectedMapId, "arena selector follows the authored order");
         Check.Equal(3, prism.PowerNodes.Count, "Prism has a restrained node roster");
@@ -1831,48 +1795,19 @@ internal static class Program
             mouseOnlyUi.HandlePausedInput(WorldInput(UIManager.PauseResumeBounds.Center.ToVector2()) with { LeftPressed = true }, Session()),
             "pause Resume still requires and accepts a left click");
         var restartUi = new UIManager(null!);
-        Check.Equal(UiAction.None,
-            restartUi.HandlePausedInput(WorldInput(UIManager.PauseRestartBounds.Center.ToVector2()) with { LeftPressed = true }, Session()),
+        var active = SessionWithWave();
+        var restartClick = WorldInput(UIManager.PauseRestartBounds.Center.ToVector2()) with { LeftPressed = true };
+        for (var i = 0; i < 2; i++)
+            Check.Equal(UiAction.None, restartUi.HandlePausedInput(restartClick, active),
+                "Restart Wave is inactive while building");
+        Check.True(active.StartNextWave(), "pause restart fixture enters combat");
+        Check.Equal(UiAction.None, restartUi.HandlePausedInput(restartClick, active),
             "first pause-menu restart click arms confirmation");
-        Check.Equal(UiAction.Restart,
-            restartUi.HandlePausedInput(WorldInput(UIManager.PauseRestartBounds.Center.ToVector2()) with { LeftPressed = true }, Session()),
-            "second pause-menu restart click confirms the reset");
-        var coOpSession = SessionWithWave();
-        coOpSession.ConfigureCoOp(2);
-        Check.True(coOpSession.StartNextWave(), "co-op pause test enters an active wave");
-        GameCommand? pauseRequest = null;
-        Check.Equal(UiAction.None,
-            new UIManager(null!).HandleGameplayInput(
-                WorldInput(Vector2.Zero) with { EscapePressed = true }, coOpSession, command => pauseRequest = command, 2),
-            "co-op Escape requests a shared pause without opening a divergent local overlay");
-        Check.True(pauseRequest is { Type: GameCommandType.SetPaused, PlayerId: 2, Paused: true },
-            "co-op pause request carries the desired authoritative state");
-
-        var coOpUi = new UIManager(null!);
-        Check.True(coOpSession.SetCoOpPaused(true, 1), "co-op test enters authoritative pause");
-        GameCommand? blockedPauseCommand = null;
-        Check.Equal(UiAction.None,
-            coOpUi.HandleGameplayInput(
-                WorldInput(new Vector2(50, 200)) with { LeftPressed = true, TowerHotkey = 1, EmergencyPressed = true },
-                coOpSession, command => blockedPauseCommand = command, 2),
-            "shared pause consumes battlefield construction input");
-        Check.True(blockedPauseCommand is null,
-            "shared pause does not emit construction or tactical commands");
-        Check.True(!GameCommandProcessor.Apply(coOpSession, new GameCommand
-        {
-            PlayerId = 2,
-            Type = GameCommandType.PlaceTower,
-            TowerDefinitionId = "tower",
-            X = 50,
-            Y = 200
-        }).Accepted, "authoritative rules reject battlefield mutations during shared pause");
-        GameCommand? resumeRequest = null;
-        Check.Equal(UiAction.None,
-            coOpUi.HandleGameplayInput(WorldInput(Vector2.Zero) with { EscapePressed = true }, coOpSession,
-                command => resumeRequest = command, 2),
-            "Escape requests synchronized resume during shared pause");
-        Check.True(resumeRequest is { Type: GameCommandType.SetPaused, Paused: false },
-            "co-op resume carries the desired authoritative state");
+        Check.Equal(UiAction.Resume, restartUi.HandlePausedInput(WorldInput(Vector2.Zero) with { EscapePressed = true }, active),
+            "resume cancels the pending restart");
+        Check.Equal(UiAction.None, restartUi.HandlePausedInput(restartClick, active), "confirmation is required again");
+        Check.Equal(UiAction.RestartWave, restartUi.HandlePausedInput(restartClick, active),
+            "second click requests only the current wave");
     }
 
     private static void OpeningWaveBalance()
@@ -2105,13 +2040,10 @@ internal static class Program
         Check.Equal(0, deathEffects.Effects.Count, "defeat shatter expires promptly");
 
         var effects = new EffectSystem();
-        effects.AddPing(new Vector2(10, 10), Color.Cyan);
         for (var index = 0; index < EffectSystem.MaximumEffects * 2; index++)
             effects.AddBeam(Vector2.Zero, Vector2.One * index, Color.Coral, 0.2f);
 
         Check.Equal(EffectSystem.MaximumEffects, effects.Effects.Count, "dense transient effects remain hard-capped");
-        Check.Equal(1, effects.Effects.Count(effect => effect.Kind == EffectKind.Ping),
-            "co-op ping survives transient-effect pressure");
         effects.AddFlash(new Vector2(20, 20), Color.Gold, 0.4f, 80);
         Check.Equal(1, effects.Effects.Count(effect => effect.Kind == EffectKind.Flash),
             "large tactical flash displaces beam noise at capacity");
@@ -2127,10 +2059,6 @@ internal static class Program
         Check.Equal(0, effects.Effects.Count(effect => effect.Kind == EffectKind.Shatter),
             "defeat shatters yield instead of displacing major effects at capacity");
 
-        for (var index = 0; index < EffectSystem.MaximumPings * 2; index++)
-            effects.AddPing(new Vector2(index, index), Color.Cyan);
-        Check.Equal(EffectSystem.MaximumPings, effects.Effects.Count(effect => effect.Kind == EffectKind.Ping),
-            "co-op ping history has its own bounded budget");
         Check.True(effects.Effects.Count <= EffectSystem.MaximumEffects, "combined effect budget remains bounded");
 
         effects.Update(2f);
@@ -2402,11 +2330,11 @@ internal static class Program
 
         var active = SessionWithWave();
         Check.True(active.StartNextWave(), "start extreme direct-purchase wave");
-        var extremeState = active.CaptureCoOpState(0, 0, false);
+        var extremeState = active.CaptureRuntimeState(0);
         extremeState.EmergencyInventory = 0;
         extremeState.EmergencyDirectPurchasesThisWave = int.MaxValue;
         extremeState.Economy.Credits = int.MaxValue;
-        var extremePurchases = GameSession.RestoreCoOpState(active.Content, extremeState, 1);
+        var extremePurchases = GameSession.RestoreRuntimeState(active.Content, extremeState);
         Check.Equal(int.MaxValue, extremePurchases.CurrentEmergencyDirectPurchaseCost,
             "extreme direct Plate price saturates before purchase");
         Check.True(extremePurchases.TryDeployEmergencyDefense(new Vector2(100, 30)),
@@ -2551,8 +2479,7 @@ internal static class Program
                 "Tab from Statistics returns to the primary result action");
         }
         var retryResults = new UIManager(null!);
-        retryResults.PrepareResultScreen(20, retryContinuesSolo: true);
-        Check.Equal("RETRY SOLO", retryResults.RetryActionLabel, "co-op retry labels the solo continuation");
+        retryResults.PrepareResultScreen(20);
         Check.Equal(UiAction.RetryWave,
             retryResults.HandleResultInput(WorldInput(new Vector2(551, 603)) with { LeftPressed = true }, false),
             "a matching autosave enables direct retry from the defeat screen");
@@ -2596,374 +2523,120 @@ internal static class Program
         Check.Equal(credits, session.Economy.Credits, "inspection never mutates economy");
     }
 
-    private static void CoOpOwnershipCommands()
+    private static void DefenseCommands()
     {
         var session = Session();
         var placement = GameCommandProcessor.Apply(session, new GameCommand
         {
-            Sequence = 1,
-            PlayerId = 2,
             Type = GameCommandType.PlaceTower,
             TowerDefinitionId = "tower",
             X = 50,
             Y = 200
         });
-        Check.True(placement.Accepted, "player two placement command");
-        Check.Equal(2, session.Towers[0].OwnerPlayerId, "tower ownership");
+        Check.True(placement.Accepted, "placement command");
 
         var target = GameCommandProcessor.Apply(session, new GameCommand
         {
-            Sequence = 2,
-            PlayerId = 1,
             Type = GameCommandType.SetTargetMode,
             EntityId = session.Towers[0].Id,
             TargetMode = TargetMode.Armored
         });
-        Check.True(target.Accepted, "other player targeting command");
-        Check.Equal(TargetMode.Armored, session.Towers[0].TargetMode, "shared targeting applied");
+        Check.True(target.Accepted, "targeting command");
+        Check.Equal(TargetMode.Armored, session.Towers[0].TargetMode, "targeting applied");
         Check.True(GameCommandProcessor.Apply(session, new GameCommand
         {
-            Sequence = 3,
-            PlayerId = 1,
             Type = GameCommandType.UpgradeTower,
             EntityId = session.Towers[0].Id
-        }).Accepted, "other player upgrade command");
+        }).Accepted, "upgrade command");
         Check.True(GameCommandProcessor.Apply(session, new GameCommand
         {
-            Sequence = 4,
-            PlayerId = 1,
             Type = GameCommandType.SpecializeTower,
             EntityId = session.Towers[0].Id,
             SpecializationId = "alpha"
-        }).Accepted, "other player specialization command");
-        Check.Equal("alpha", session.Towers[0].SpecializationId!, "shared branch synchronized");
+        }).Accepted, "specialization command");
+        Check.Equal("alpha", session.Towers[0].SpecializationId!, "branch applied");
         Check.True(GameCommandProcessor.Apply(session, new GameCommand
         {
-            Sequence = 5,
-            PlayerId = 2,
             Type = GameCommandType.OverdriveTower,
             EntityId = session.Towers[0].Id
-        }).Accepted, "owner overdrive command");
+        }).Accepted, "overdrive command");
         Check.True(GameCommandProcessor.Apply(session, new GameCommand
         {
-            Sequence = 6,
-            PlayerId = 1,
             Type = GameCommandType.ToggleAutoProtocol,
             EntityId = session.Towers[0].Id
-        }).Accepted, "other player arms shared automatic protocol");
-        Check.Equal(session.Towers[0].Id, session.AutoOverdriveTowerId, "automatic protocol selection is shared");
+        }).Accepted, "arm automatic Protocol");
+        Check.Equal(session.Towers[0].Id, session.AutoOverdriveTowerId, "automatic Protocol selection applied");
         Check.True(GameCommandProcessor.Apply(session, new GameCommand
         {
-            Sequence = 7,
-            PlayerId = 1,
             Type = GameCommandType.SellTower,
             EntityId = session.Towers[0].Id
-        }).Accepted, "other player can sell tower");
-        Check.Equal(0, session.Towers.Count, "shared sale removes tower");
+        }).Accepted, "sell tower");
+        Check.Equal(0, session.Towers.Count, "sale removes tower");
         Check.Equal(0, session.AutoOverdriveTowerId, "selling armed tower clears automation");
         session.Economy.AddCredits(1_000);
-        Check.True(session.TryPlaceGenerator(new Vector2(50, 200), 2), "player two places forge");
-        Check.True(session.TryUpgradeGenerator(1), "other player upgrades forge");
-        Check.True(session.TrySellGenerator(1), "other player sells forge");
-        Check.True(session.Generator is null, "shared forge sale removes forge");
-
-        var sequencedSession = Session();
-        var host = new AuthoritativeCommandHost();
-        var request = new GameCommand
-        {
-            ClientRequestId = 42,
-            PlayerId = 2,
-            Type = GameCommandType.PlaceTower,
-            TowerDefinitionId = "tower",
-            X = 50,
-            Y = 200
-        };
-        var accepted = host.Submit(sequencedSession, request);
-        var duplicate = host.Submit(sequencedSession, request);
-        Check.True(accepted.Accepted, "host accepts legal command");
-        Check.Equal(1L, accepted.Command.Sequence, "host assigns sequence");
-        Check.True(duplicate.Duplicate, "duplicate request identified");
-        Check.Equal(1, sequencedSession.Towers.Count, "duplicate command not applied twice");
-
+        Check.True(session.TryPlaceGenerator(new Vector2(50, 200)), "place forge");
+        Check.True(session.TryUpgradeGenerator(), "upgrades forge");
+        Check.True(session.TrySellGenerator(), "sells forge");
+        Check.True(session.Generator is null, "forge sale removes forge");
         var malformed = new GameCommand
         {
-            ClientRequestId = 43,
-            PlayerId = 2,
             Type = GameCommandType.PlaceTower,
             TowerDefinitionId = null!,
             X = float.NaN,
             Y = 200
         };
-        Check.True(!GameCommandProcessor.Apply(sequencedSession, malformed).Accepted,
+        Check.True(!GameCommandProcessor.Apply(session, malformed).Accepted,
             "malformed live command is rejected before gameplay lookup");
-        Check.True(!host.Sequence(malformed).Accepted,
-            "authority refuses to sequence malformed client input");
     }
 
-    private static void NetworkDeterministicCommands()
+    private static void DeterministicCommands()
     {
         Check.Equal(60, DeterministicSessionRunner.SimulationTicksPerSecond,
-            "co-op deterministic simulation runs locally at 60 Hz");
+            "deterministic simulation runs at 60 Hz");
         var cadenceRunner = new DeterministicSessionRunner(Session());
         Check.Equal(0, cadenceRunner.Advance(DeterministicSessionRunner.FixedStepSeconds * 0.5f),
             "a high-refresh half-frame remains a presentation-only sub-tick");
-        Check.Nearly(DeterministicSessionRunner.FixedStepSeconds * 0.5f, cadenceRunner.PresentationLeadSeconds,
-            "runner exposes local sub-tick time for smooth high-refresh rendering");
         Check.Equal(1, cadenceRunner.Advance(DeterministicSessionRunner.FixedStepSeconds * 0.5f),
             "two high-refresh half-frames advance exactly one authoritative tick");
 
         var first = SessionWithWave();
         var second = SessionWithWave();
-        first.ConfigureCoOp(1);
-        second.ConfigureCoOp(2);
         var firstRunner = new DeterministicSessionRunner(first);
         var secondRunner = new DeterministicSessionRunner(second);
         var placement = new GameCommand
         {
-            Sequence = 1,
-            ClientRequestId = 1,
-            PlayerId = 2,
             Type = GameCommandType.PlaceTower,
             TowerDefinitionId = "tower",
             X = 50,
             Y = 200
         };
-        var start = new GameCommand { Sequence = 2, ClientRequestId = 2, PlayerId = 1, Type = GameCommandType.StartWave };
-        var auto = new GameCommand { Sequence = 3, ClientRequestId = 3, PlayerId = 1, Type = GameCommandType.ToggleAutoProtocol, EntityId = 1 };
-        var overdrive = new GameCommand { Sequence = 4, ClientRequestId = 4, PlayerId = 2, Type = GameCommandType.OverdriveTower, EntityId = 1 };
-        Check.True(firstRunner.Schedule(0, placement) && secondRunner.Schedule(0, placement), "schedule mirrored placement");
-        Check.True(firstRunner.Schedule(1, start) && secondRunner.Schedule(1, start), "schedule mirrored wave");
-        Check.True(firstRunner.Schedule(2, auto) && secondRunner.Schedule(2, auto), "schedule mirrored protocol automation");
-        Check.True(firstRunner.Schedule(3, overdrive) && secondRunner.Schedule(3, overdrive), "schedule mirrored protocol activation");
-        firstRunner.RunTicks(80);
-        secondRunner.RunTicks(80);
+        var start = new GameCommand { Type = GameCommandType.StartWave };
+        var auto = new GameCommand { Type = GameCommandType.ToggleAutoProtocol, EntityId = 1 };
+        var overdrive = new GameCommand { Type = GameCommandType.OverdriveTower, EntityId = 1 };
+        foreach (var command in new[] { placement, start, auto, overdrive })
+        {
+            Check.True(GameCommandProcessor.Apply(first, command).Accepted &&
+                       GameCommandProcessor.Apply(second, command).Accepted, "mirrored command applied");
+            firstRunner.RunTicks(1);
+            secondRunner.RunTicks(1);
+        }
+        firstRunner.RunTicks(76);
+        secondRunner.RunTicks(76);
         Check.Equal(SessionChecksum.Compute(first, firstRunner.Tick), SessionChecksum.Compute(second, secondRunner.Tick), "mirrored state checksum");
-        Check.Equal(2, first.Towers[0].OwnerPlayerId, "mirrored ownership");
         Check.True(first.Towers[0].IsOverdriven, "mirrored active ability state");
         Check.True(first.OverdriveCooldownRemaining > 0, "mirrored cooldown state");
         Check.Equal(1, first.AutoOverdriveTowerId, "mirrored auto protocol state");
-
-        var paused = Session();
-        paused.ConfigureCoOp(1);
-        var pausedRunner = new DeterministicSessionRunner(paused);
-        Check.True(pausedRunner.Schedule(0, new GameCommand
-        {
-            Sequence = 1,
-            PlayerId = 2,
-            Type = GameCommandType.SetPaused,
-            Paused = true
-        }), "remote shared pause schedules authoritatively");
-        pausedRunner.RunTicks(20);
-        Check.True(paused.IsCoOpPaused, "shared pause remains active on both-player simulation state");
-        Check.Equal(2, paused.CoOpPausePlayerId, "shared pause identifies the requesting player");
-        Check.Nearly(0, paused.Statistics.SimulatedSeconds, "fixed ticks continue while shared gameplay time is frozen");
-        paused.Content.Towers["beacon"] = new TowerDefinition
-        {
-            Id = "beacon",
-            DisplayName = "Planning Beacon",
-            Behavior = "aura",
-            PurchaseCost = 0,
-            Levels = new List<TowerLevelDefinition>
-            {
-                new() { AuraRange = 100, AuraAttackSpeedBonus = 0.25f, AuraRangeBonus = 0.1f }
-            }
-        };
-        Check.True(pausedRunner.Schedule(pausedRunner.Tick, new GameCommand
-        {
-            Sequence = 2,
-            PlayerId = 1,
-            Type = GameCommandType.PlaceTower,
-            TowerDefinitionId = "tower",
-            X = 50,
-            Y = 200
-        }), "late tower placement remains deterministic while shared combat is paused");
-        Check.True(pausedRunner.Schedule(pausedRunner.Tick, new GameCommand
-        {
-            Sequence = 3,
-            PlayerId = 2,
-            Type = GameCommandType.PlaceTower,
-            TowerDefinitionId = "beacon",
-            X = 110,
-            Y = 200
-        }), "late support placement remains deterministic while shared combat is paused");
-        pausedRunner.RunTicks(1);
-        Check.Equal(0, paused.Towers.Count,
-            "authoritative pause rejects queued tower and support placement");
-        Check.Nearly(0, paused.Statistics.SimulatedSeconds,
-            "rejected paused commands do not advance gameplay time");
-        Check.True(pausedRunner.Schedule(pausedRunner.Tick, new GameCommand
-        {
-            Sequence = 4,
-            PlayerId = 1,
-            Type = GameCommandType.SetPaused,
-            Paused = false
-        }), "either player can resume the shared defense");
-        pausedRunner.RunTicks(1);
-        Check.True(!paused.IsCoOpPaused && paused.Statistics.SimulatedSeconds > 0,
-            "resuming restarts deterministic gameplay time on the command tick");
-        Check.Equal(0, paused.CoOpPausePlayerId, "resuming clears stale pause attribution");
-        Check.True(pausedRunner.Schedule(pausedRunner.Tick, new GameCommand
-        {
-            Sequence = 5,
-            PlayerId = 1,
-            Type = GameCommandType.PlaceTower,
-            TowerDefinitionId = "tower",
-            X = 50,
-            Y = 200
-        }) && pausedRunner.Schedule(pausedRunner.Tick, new GameCommand
-        {
-            Sequence = 6,
-            PlayerId = 2,
-            Type = GameCommandType.PlaceTower,
-            TowerDefinitionId = "beacon",
-            X = 110,
-            Y = 200
-        }), "construction commands can be issued after shared play resumes");
-        pausedRunner.RunTicks(1);
-        Check.True(paused.GetSupportBuff(paused.Towers.Single(tower => tower.Definition.Id == "tower")).IsActive,
-            "resumed construction refreshes Beacon coverage normally");
     }
 
-    private static void CoOpCommandHistoryBounds()
+    private static void RuntimeActiveStateSnapshot()
     {
-        var authority = new AuthoritativeCommandHost();
-        for (var requestId = 1; requestId <= AuthoritativeCommandHost.ReceiptHistoryLimit + 300; requestId++)
-            Check.True(authority.Sequence(new GameCommand { PlayerId = 1, ClientRequestId = requestId, Type = GameCommandType.SetSpeed }).Accepted,
-                "sequential authoritative request accepted");
-        Check.True(authority.ReceiptHistoryCount <= AuthoritativeCommandHost.ReceiptHistoryLimit,
-            "authoritative receipt cache remains bounded");
-        Check.True(authority.AcceptedCommands.Count <= AuthoritativeCommandHost.AcceptedCommandHistoryLimit,
-            "accepted-command diagnostics remain bounded");
-        var expired = authority.Sequence(new GameCommand { PlayerId = 1, ClientRequestId = 1, Type = GameCommandType.SetSpeed });
-        Check.True(expired.Duplicate && !expired.Accepted, "evicted request IDs remain protected from replay");
-        var recentId = AuthoritativeCommandHost.ReceiptHistoryLimit + 300L;
-        var recent = authority.Sequence(new GameCommand { PlayerId = 1, ClientRequestId = recentId, Type = GameCommandType.SetSpeed });
-        Check.True(recent.Duplicate && recent.Accepted, "recent duplicate returns its original receipt");
-        Check.True(authority.Sequence(new GameCommand { PlayerId = 2, ClientRequestId = 1, Type = GameCommandType.SetSpeed }).Accepted,
-            "player two request is accepted before reconnect");
-        var sequenceBeforeReconnect = authority.LastSequence;
-        authority.BeginRequestSession(2);
-        var restartedClient = authority.Sequence(new GameCommand { PlayerId = 2, ClientRequestId = 1, Type = GameCommandType.SetSpeed });
-        Check.True(restartedClient.Accepted && !restartedClient.Duplicate && authority.LastSequence == sequenceBeforeReconnect + 1,
-            "reconnected player can restart request numbering without resetting authoritative sequence");
-        recent = authority.Sequence(new GameCommand { PlayerId = 1, ClientRequestId = recentId, Type = GameCommandType.SetSpeed });
-        Check.True(recent.Duplicate && recent.Accepted,
-            "rotating player two request history preserves host replay protection");
-        Check.Throws<ArgumentOutOfRangeException>(() => authority.BeginRequestSession(3),
-            "request-session rotation rejects an unknown player");
-
-        var capacityRunner = new DeterministicSessionRunner(Session());
-        for (var sequence = 1L; sequence <= DeterministicSessionRunner.MaximumPendingCommands; sequence++)
-            Check.True(capacityRunner.Schedule(0,
-                new GameCommand { Sequence = sequence, PlayerId = 1, Type = GameCommandType.SetSpeed, Speed = 1 }),
-                "pending command fits bounded authority window");
-        Check.Equal(DeterministicSessionRunner.MaximumPendingCommands, capacityRunner.PendingCommandCount,
-            "pending-command count reaches but does not exceed its bound");
-        Check.True(!capacityRunner.Schedule(0, new GameCommand
-        {
-            Sequence = DeterministicSessionRunner.MaximumPendingCommands + 1L,
-            PlayerId = 1,
-            Type = GameCommandType.SetSpeed,
-            Speed = 1
-        }), "pending command overflow is rejected");
-
-        var session = Session();
-        var runner = new DeterministicSessionRunner(session);
-        Check.True(!runner.Schedule(DeterministicSessionRunner.MaximumFutureTicks + 1,
-            new GameCommand { Sequence = 1, PlayerId = 1, Type = GameCommandType.SetSpeed, Speed = 2 }),
-            "commands beyond the repair window are rejected");
-        Check.True(runner.Schedule(0, new GameCommand { Sequence = 1, PlayerId = 1, Type = GameCommandType.SetSpeed, Speed = 2 }),
-            "near-term command schedules");
-        Check.True(!runner.Schedule(1, new GameCommand { Sequence = 1, PlayerId = 1, Type = GameCommandType.SetSpeed, Speed = 1 }),
-            "pending duplicate sequence is rejected across ticks");
-        runner.RunTicks(1);
-        Check.True(!runner.Schedule(1, new GameCommand { Sequence = 1, PlayerId = 1, Type = GameCommandType.SetSpeed, Speed = 1 }),
-            "applied duplicate sequence is rejected");
-
-        for (var sequence = 2L; sequence <= DeterministicSessionRunner.AppliedSequenceHistoryLimit + 300L; sequence++)
-        {
-            Check.True(runner.Schedule(runner.Tick,
-                new GameCommand { Sequence = sequence, PlayerId = 1, Type = GameCommandType.SetSpeed, Speed = sequence % 2 == 0 ? 1 : 2 }),
-                "rolling sequence command schedules");
-            runner.RunTicks(1);
-        }
-        Check.True(runner.AppliedSequenceHistoryCount <= DeterministicSessionRunner.AppliedSequenceHistoryLimit,
-            "applied sequence history remains bounded");
-        Check.True(runner.ExpiredAppliedSequenceFloor > 0 &&
-            !runner.Schedule(runner.Tick, new GameCommand { Sequence = 1, PlayerId = 1, Type = GameCommandType.SetSpeed, Speed = 1 }),
-            "compacted sequence floor still rejects ancient replay");
-    }
-
-    private static void CoOpBufferedJitterCommands()
-    {
-        var host = SessionWithWaves(2);
-        var client = SessionWithWaves(2);
-        host.ConfigureCoOp(1);
-        client.ConfigureCoOp(2);
-        host.Economy.AddCredits(1_500);
-        client.Economy.AddCredits(1_500);
-        var hostRunner = new DeterministicSessionRunner(host);
-        var clientRunner = new DeterministicSessionRunner(client);
-        var deliveries = new[]
-        {
-            (Target: 8L, Delay: 5L, Command: new GameCommand { Sequence = 1, ClientRequestId = 1, PlayerId = 2, Type = GameCommandType.PlaceTower, TowerDefinitionId = "tower", X = 50, Y = 200 }),
-            (Target: 12L, Delay: 0L, Command: new GameCommand { Sequence = 2, ClientRequestId = 2, PlayerId = 1, Type = GameCommandType.PlaceTower, TowerDefinitionId = "tower", X = 50, Y = 90 }),
-            (Target: 18L, Delay: 3L, Command: new GameCommand { Sequence = 3, ClientRequestId = 3, PlayerId = 1, Type = GameCommandType.UpgradeTower, EntityId = 1 }),
-            (Target: 24L, Delay: 1L, Command: new GameCommand { Sequence = 4, ClientRequestId = 4, PlayerId = 2, Type = GameCommandType.SpecializeTower, EntityId = 1, SpecializationId = "alpha" }),
-            (Target: 30L, Delay: 4L, Command: new GameCommand { Sequence = 5, ClientRequestId = 5, PlayerId = 1, Type = GameCommandType.SetTargetMode, EntityId = 1, TargetMode = TargetMode.Armored }),
-            (Target: 36L, Delay: 2L, Command: new GameCommand { Sequence = 6, ClientRequestId = 6, PlayerId = 2, Type = GameCommandType.OverdriveTower, EntityId = 1 }),
-            (Target: 38L, Delay: 5L, Command: new GameCommand { Sequence = 7, ClientRequestId = 7, PlayerId = 2, Type = GameCommandType.ToggleAutoProtocol, EntityId = 2 }),
-            (Target: 42L, Delay: 0L, Command: new GameCommand { Sequence = 8, ClientRequestId = 8, PlayerId = 1, Type = GameCommandType.StartWave }),
-            (Target: 50L, Delay: 3L, Command: new GameCommand { Sequence = 9, ClientRequestId = 9, PlayerId = 2, Type = GameCommandType.SetSpeed, Speed = 2f }),
-            (Target: 90L, Delay: 5L, Command: new GameCommand { Sequence = 10, ClientRequestId = 10, PlayerId = 1, Type = GameCommandType.SellTower, EntityId = 2 })
-        };
-        foreach (var delivery in deliveries)
-            Check.True(hostRunner.Schedule(delivery.Target, delivery.Command), "host schedules buffered command");
-
-        for (var tick = 0L; tick < 220; tick++)
-        {
-            foreach (var delivery in deliveries.Where(delivery => delivery.Target - delivery.Delay == tick))
-                Check.True(clientRunner.Schedule(delivery.Target, delivery.Command), "jittered command arrives inside six-tick buffer");
-            hostRunner.RunTicks(1);
-            clientRunner.RunTicks(1);
-        }
-
-        Check.Equal(SessionChecksum.Compute(host, hostRunner.Tick), SessionChecksum.Compute(client, clientRunner.Tick),
-            "zero-to-five-tick delivery jitter preserves authoritative state");
-        Check.Equal(1, host.Towers.Count, "shared remote sale applied once");
-        Check.Equal(2, host.Towers[0].OwnerPlayerId, "original placer survives shared cross-player operations");
-        Check.Equal("alpha", host.Towers[0].SpecializationId!, "jittered specialization applied");
-        Check.Equal(TargetMode.Armored, host.Towers[0].TargetMode, "jittered target mode applied");
-        Check.Equal(0, host.AutoOverdriveTowerId, "selling the armed tower clears shared automation");
-
-        var lateRunner = new DeterministicSessionRunner(Session());
-        lateRunner.RunTicks(2);
-        Check.True(!lateRunner.Schedule(1, new GameCommand { Sequence = 99, PlayerId = 2, Type = GameCommandType.SetSpeed, Speed = 2 }),
-            "a command arriving after its authoritative tick is rejected for resynchronization");
-    }
-
-    private static void CoOpActiveStateSnapshot()
-    {
-        var host = SessionWithWave();
-        host.ConfigureCoOp(1);
-        var hostRunner = new DeterministicSessionRunner(host);
-        var place = new GameCommand
-        {
-            Sequence = 1,
-            ClientRequestId = 1,
-            PlayerId = 2,
-            Type = GameCommandType.PlaceTower,
-            TowerDefinitionId = "tower",
-            X = 50,
-            Y = 200
-        };
-        var start = new GameCommand { Sequence = 2, ClientRequestId = 2, PlayerId = 1, Type = GameCommandType.StartWave };
-        Check.True(hostRunner.Schedule(0, place), "snapshot placement scheduled");
-        Check.True(hostRunner.Schedule(1, start), "snapshot wave scheduled");
-        hostRunner.RunTicks(8);
-        Check.True(host.Waves.IsActive && host.Enemies.Count > 0, "snapshot captured during active wave");
-        host.Enemies[0].ApplyStatus(new StatusApplication { Type = StatusType.Slow, Duration = 2, Magnitude = 0.25f, SourceId = 1 });
-        host.Enemies[0].ApplyStatus(new StatusApplication
+        var original = SessionWithWave();
+        var originalRunner = new DeterministicSessionRunner(original);
+        Check.True(original.TryPlaceTower("tower", new Vector2(50, 200)) && original.StartNextWave(), "snapshot combat setup");
+        originalRunner.RunTicks(8);
+        Check.True(original.Waves.IsActive && original.Enemies.Count > 0, "snapshot captured during active wave");
+        original.Enemies[0].ApplyStatus(new StatusApplication { Type = StatusType.Slow, Duration = 2, Magnitude = 0.25f, SourceId = 1 });
+        original.Enemies[0].ApplyStatus(new StatusApplication
         {
             Type = StatusType.Burn,
             Duration = 2,
@@ -2971,81 +2644,70 @@ internal static class Program
             SourceId = 1,
             ArmorPierce = 3
         });
-        Check.True(host.TryDeployEmergencyDefense(new Vector2(200, 30)), "snapshot stored plate deployment");
-        Check.True(host.TryDeployEmergencyDefense(new Vector2(300, 30)), "snapshot direct plate deployment");
-        Check.True(host.Enemies[0].TryApplyKnockback(4, 0.75f, host.Map.Path), "snapshot enemy knockback grace");
-        Check.True(host.TryToggleAutoProtocol(host.Towers[0].Id, 2), "snapshot automatic protocol armed");
-        Check.True(host.TryOverdriveTower(host.Towers[0].Id, 2), "snapshot captures a remote-activated Protocol");
-        Check.True(host.SetCoOpPaused(true), "snapshot captures a shared paused match");
-
-        var future = new GameCommand { Sequence = 3, ClientRequestId = 3, PlayerId = 2, Type = GameCommandType.SetPaused, Paused = false };
-        Check.True(hostRunner.Schedule(hostRunner.Tick + 3, future), "future resume command scheduled before snapshot");
-        var state = host.CaptureCoOpState(hostRunner.Tick, 0, false);
-        state.PendingCommands = hostRunner.CapturePendingCommands();
+        Check.True(original.TryDeployEmergencyDefense(new Vector2(200, 30)), "snapshot stored plate deployment");
+        Check.True(original.TryDeployEmergencyDefense(new Vector2(300, 30)), "snapshot direct plate deployment");
+        Check.True(original.Enemies[0].TryApplyKnockback(4, 0.75f, original.Map.Path), "snapshot enemy knockback grace");
+        Check.True(original.TryToggleAutoProtocol(original.Towers[0].Id), "snapshot automatic protocol armed");
+        Check.True(original.TryOverdriveTower(original.Towers[0].Id), "snapshot captures a manually activated Protocol");
+        var state = original.CaptureRuntimeState(originalRunner.Tick);
         var json = JsonSerializer.Serialize(state);
-        var transferred = JsonSerializer.Deserialize<CoOpStateSnapshot>(json)!;
-        var client = GameSession.RestoreCoOpState(host.Content, transferred, 2);
-        var clientRunner = new DeterministicSessionRunner(client, transferred.Tick);
-        clientRunner.RestorePendingCommands(transferred.PendingCommands);
+        var transferred = JsonSerializer.Deserialize<RuntimeStateSnapshot>(json)!;
+        var restored = GameSession.RestoreRuntimeState(original.Content, transferred);
+        var restoredRunner = new DeterministicSessionRunner(restored, transferred.Tick);
 
-        Check.Equal(SessionChecksum.Compute(host, hostRunner.Tick), SessionChecksum.Compute(client, clientRunner.Tick), "snapshot checksum matches immediately");
-        Check.Equal(2, client.Towers[0].OwnerPlayerId, "snapshot preserves original placer");
-        Check.Equal(host.Towers[0].Id, client.AutoOverdriveTowerId, "snapshot restores automatic protocol tower");
-        Check.True(client.Towers[0].IsOverdriven, "snapshot restores the remote Protocol animation state");
-        Check.Nearly(host.Towers[0].OverdriveRemaining, client.Towers[0].OverdriveRemaining,
+        Check.Equal(SessionChecksum.Compute(original, originalRunner.Tick), SessionChecksum.Compute(restored, restoredRunner.Tick), "snapshot checksum matches immediately");
+        Check.Equal(original.Towers[0].Id, restored.AutoOverdriveTowerId, "snapshot restores automatic protocol tower");
+        Check.True(restored.Towers[0].IsOverdriven, "snapshot restores the Protocol animation state");
+        Check.Nearly(original.Towers[0].OverdriveRemaining, restored.Towers[0].OverdriveRemaining,
             "snapshot restores the exact Protocol animation timer");
-        Check.Nearly(host.GetEffectiveAttacksPerSecond(host.Towers[0]), client.GetEffectiveAttacksPerSecond(client.Towers[0]),
+        Check.Nearly(original.GetEffectiveAttacksPerSecond(original.Towers[0]), restored.GetEffectiveAttacksPerSecond(restored.Towers[0]),
             "snapshot restores the active Protocol stat package");
-        Check.True(client.IsCoOpPaused, "snapshot restores synchronized pause state");
-        Check.Equal(1, client.CoOpPausePlayerId, "snapshot restores the host's pause attribution");
-        Check.Equal(2, client.Enemies[0].StatusEffects.Active.Count, "snapshot restores status effects");
-        Check.Nearly(3, client.Enemies[0].StatusEffects.Active.Single(status => status.Type == StatusType.Burn).ArmorPierce,
+        Check.Equal(2, restored.Enemies[0].StatusEffects.Active.Count, "snapshot restores status effects");
+        Check.Nearly(3, restored.Enemies[0].StatusEffects.Active.Single(status => status.Type == StatusType.Burn).ArmorPierce,
             "snapshot restores burn armor pierce");
-        Check.Equal(1, client.EmergencyDirectPurchasesThisWave, "snapshot restores escalating plate purchase count");
-        Check.Nearly(host.Enemies[0].KnockbackGraceRemaining, client.Enemies[0].KnockbackGraceRemaining, "snapshot restores plate knockback grace");
-        Check.Equal(1, clientRunner.CapturePendingCommands().Count, "snapshot restores future commands");
-        hostRunner.RunTicks(20);
-        clientRunner.RunTicks(20);
-        Check.Equal(SessionChecksum.Compute(host, hostRunner.Tick), SessionChecksum.Compute(client, clientRunner.Tick), "restored sessions remain deterministic");
-        Check.True(!client.IsCoOpPaused, "restored future resume command executes");
+        Check.Equal(1, restored.EmergencyDirectPurchasesThisWave, "snapshot restores escalating plate purchase count");
+        Check.Nearly(original.Enemies[0].KnockbackGraceRemaining, restored.Enemies[0].KnockbackGraceRemaining, "snapshot restores plate knockback grace");
+        originalRunner.RunTicks(20);
+        restoredRunner.RunTicks(20);
+        Check.Equal(SessionChecksum.Compute(original, originalRunner.Tick), SessionChecksum.Compute(restored, restoredRunner.Tick), "restored sessions remain deterministic");
 
-        var intermissionHost = SessionWithWave();
-        Check.True(intermissionHost.StartNextWave(), "start wave for intermission snapshot");
-        ResolveSingleEnemyWave(intermissionHost);
-        var intermissionState = intermissionHost.CaptureCoOpState(40, 0, false);
+        var intermissionOriginal = SessionWithWave();
+        Check.True(intermissionOriginal.StartNextWave(), "start wave for intermission snapshot");
+        ResolveSingleEnemyWave(intermissionOriginal);
+        var intermissionState = intermissionOriginal.CaptureRuntimeState(40);
         Check.Equal(0, intermissionState.Waves.GroupIndex, "completed wave clears inactive group index");
         Check.Equal(0, intermissionState.Waves.SpawnedInGroup, "completed wave clears inactive spawn progress");
         Check.Nearly(0, intermissionState.Waves.GroupTimer, "completed wave clears inactive group timer");
         Check.Nearly(0, intermissionState.Waves.DelayRemaining, "completed wave clears inactive group delay");
-        var intermissionClient = GameSession.RestoreCoOpState(intermissionHost.Content, intermissionState, 2);
-        Check.Equal(SessionChecksum.Compute(intermissionHost, 40), SessionChecksum.Compute(intermissionClient, 40),
-            "intermission reconnect preserves the complete authoritative checksum");
+        var intermissionRestored = GameSession.RestoreRuntimeState(intermissionOriginal.Content, intermissionState);
+        Check.Equal(SessionChecksum.Compute(intermissionOriginal, 40), SessionChecksum.Compute(intermissionRestored, 40),
+            "intermission snapshot preserves the complete authoritative checksum");
 
-        var compactionHost = Session();
-        Check.True(compactionHost.TryPlaceTower("tower", new Vector2(50, 200)),
-            "place tower for attribution-phase reconnect");
-        for (var index = 0; index < 15; index++) compactionHost.Update(0.05f);
-        var compactionState = compactionHost.CaptureCoOpState(50, 0, false);
-        var compactionClient = GameSession.RestoreCoOpState(compactionHost.Content, compactionState, 2);
-        Check.Nearly(compactionHost.Statistics.AttributionCompactionRemaining,
-            compactionClient.Statistics.AttributionCompactionRemaining,
-            "reconnect preserves telemetry compaction phase");
-        Check.True(compactionHost.TrySellTower(compactionHost.Towers[0].Id), "sell host tower after reconnect capture");
-        Check.True(compactionClient.TrySellTower(compactionClient.Towers[0].Id), "sell client tower after reconnect capture");
+        var compactionOriginal = Session();
+        Check.True(compactionOriginal.TryPlaceTower("tower", new Vector2(50, 200)),
+            "place tower for attribution-phase snapshot");
+        for (var index = 0; index < 15; index++) compactionOriginal.Update(0.05f);
+        var compactionState = compactionOriginal.CaptureRuntimeState(50);
+        var compactionRestored = GameSession.RestoreRuntimeState(compactionOriginal.Content, compactionState);
+        Check.Nearly(compactionOriginal.Statistics.AttributionCompactionRemaining,
+            compactionRestored.Statistics.AttributionCompactionRemaining,
+            "snapshot preserves telemetry compaction phase");
+        Check.True(compactionOriginal.TrySellTower(compactionOriginal.Towers[0].Id), "sell original tower after snapshot capture");
+        Check.True(compactionRestored.TrySellTower(compactionRestored.Towers[0].Id), "sell restored tower after snapshot capture");
         for (var index = 0; index < 26; index++)
         {
-            compactionHost.Update(0.05f);
-            compactionClient.Update(0.05f);
+            compactionOriginal.Update(0.05f);
+            compactionRestored.Update(0.05f);
         }
-        Check.Equal(0, compactionHost.Statistics.TowerDefinitionByInstance.Count,
-            "host prunes sold attribution source on restored phase");
-        Check.Equal(0, compactionClient.Statistics.TowerDefinitionByInstance.Count,
-            "client prunes sold attribution source on restored phase");
-        Check.Equal(SessionChecksum.Compute(compactionHost, 51), SessionChecksum.Compute(compactionClient, 51),
-            "sold-source cleanup remains synchronized after reconnect");
+        Check.Equal(0, compactionOriginal.Statistics.TowerDefinitionByInstance.Count,
+            "original prunes sold attribution source on restored phase");
+        Check.Equal(0, compactionRestored.Statistics.TowerDefinitionByInstance.Count,
+            "restored prunes sold attribution source on restored phase");
+        Check.Equal(SessionChecksum.Compute(compactionOriginal, 51), SessionChecksum.Compute(compactionRestored, 51),
+            "sold-source cleanup remains deterministic after restoration");
     }
 
-    private static void CoOpTowerPathReconstruction()
+    private static void RuntimeTowerPathReconstruction()
     {
         var root = Path.Combine(AppContext.BaseDirectory, "ContentData");
         var content = new ContentLoader(root).Load();
@@ -3059,293 +2721,248 @@ internal static class Program
         foreach (var specialization in definition.Specializations)
         {
             var session = new GameSession(content, map.Id, "hard");
-            session.ConfigureCoOp(1);
             session.Economy.AddCredits(5_000);
-            Check.True(session.TryPlaceTower(definition.Id, position, 2, false),
+            Check.True(session.TryPlaceTower(definition.Id, position, false),
                 $"place {definition.Id} for {doctrine.Id}>{specialization.Id}");
             var tower = session.Towers.Single();
-            Check.True(session.TryChooseTowerDoctrine(tower.Id, doctrine.Id, 1),
-                $"shared doctrine {definition.Id}:{doctrine.Id}");
-            Check.True(session.TrySpecializeTower(tower.Id, specialization.Id, 1),
-                $"shared final role {definition.Id}:{specialization.Id}");
+            Check.True(session.TryChooseTowerDoctrine(tower.Id, doctrine.Id),
+                $"doctrine {definition.Id}:{doctrine.Id}");
+            Check.True(session.TrySpecializeTower(tower.Id, specialization.Id),
+                $"final role {definition.Id}:{specialization.Id}");
             if (!tower.IsSupport)
-                Check.True(session.TrySetTargetMode(tower.Id, TargetMode.Armored, 1),
-                    $"shared targeting {definition.Id}:{specialization.Id}");
-            Check.True(session.TryToggleAutoProtocol(tower.Id, 1),
+                Check.True(session.TrySetTargetMode(tower.Id, TargetMode.Armored),
+                    $"targeting {definition.Id}:{specialization.Id}");
+            Check.True(session.TryToggleAutoProtocol(tower.Id),
                 $"automatic Protocol assignment {definition.Id}:{specialization.Id}");
-            Check.True(session.TryOverdriveTower(tower.Id, 2),
-                $"shared Protocol activation {definition.Id}:{specialization.Id}");
+            Check.True(session.TryOverdriveTower(tower.Id),
+                $"Protocol activation {definition.Id}:{specialization.Id}");
 
-            var snapshot = session.CaptureCoOpState(23, 0, false);
-            Check.True(CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-            {
-                Type = CoOpMessageType.StateSnapshot,
-                PlayerId = 1,
-                Tick = snapshot.Tick,
-                State = snapshot
-            }), $"{definition.Id}:{doctrine.Id}>{specialization.Id} envelope");
-            var peer = GameSession.RestoreCoOpState(content, snapshot, 2);
-            var restored = peer.Towers.Single();
-            Check.Equal(2, restored.OwnerPlayerId, $"{definition.Id} original owner");
+            var snapshot = session.CaptureRuntimeState(23);
+            var reconstructed = GameSession.RestoreRuntimeState(content, snapshot);
+            var restored = reconstructed.Towers.Single();
             Check.Equal(doctrine.Id, restored.DoctrineId!, $"{definition.Id} doctrine identity");
             Check.Equal(specialization.Id, restored.SpecializationId!, $"{definition.Id} final-role identity");
-            Check.True(restored.IsOverdriven && peer.AutoOverdriveTowerId == restored.Id,
+            Check.True(restored.IsOverdriven && reconstructed.AutoOverdriveTowerId == restored.Id,
                 $"{definition.Id} Protocol state");
-            Check.Equal(SessionChecksum.Compute(session, 23), SessionChecksum.Compute(peer, 23),
+            Check.Equal(SessionChecksum.Compute(session, 23), SessionChecksum.Compute(reconstructed, 23),
                 $"{definition.Id}:{doctrine.Id}>{specialization.Id} checksum");
             pathCount++;
         }
 
-        Check.Equal(40, pathCount, "every complete tower path reconstructs through co-op");
+        Check.Equal(40, pathCount, "every complete tower path reconstructs through runtime snapshots");
     }
 
-    private static void CoOpTacticalStateReconstruction()
+    private static void RuntimeTacticalStateReconstruction()
     {
-        var host = SessionWithWave();
-        host.ConfigureCoOp(1);
-        host.Economy.AddCredits(1_000);
-        var runner = new DeterministicSessionRunner(host);
+        var original = SessionWithWave();
+        original.Economy.AddCredits(1_000);
+        var runner = new DeterministicSessionRunner(original);
         var commands = new[]
         {
-            new GameCommand { Sequence = 1, ClientRequestId = 1, PlayerId = 2, Type = GameCommandType.PlaceGenerator, X = 50, Y = 200 },
-            new GameCommand { Sequence = 2, ClientRequestId = 1, PlayerId = 1, Type = GameCommandType.UpgradeGenerator },
-            new GameCommand { Sequence = 3, ClientRequestId = 2, PlayerId = 2, Type = GameCommandType.UpgradeGenerator },
-            new GameCommand { Sequence = 4, ClientRequestId = 3, PlayerId = 2, Type = GameCommandType.DeployEmergencyDefense, X = 200, Y = 30 },
-            new GameCommand { Sequence = 5, ClientRequestId = 2, PlayerId = 1, Type = GameCommandType.StartWave }
+            new GameCommand { Type = GameCommandType.PlaceGenerator, X = 50, Y = 200 },
+            new GameCommand { Type = GameCommandType.UpgradeGenerator },
+            new GameCommand { Type = GameCommandType.UpgradeGenerator },
+            new GameCommand { Type = GameCommandType.DeployEmergencyDefense, X = 200, Y = 30 },
+            new GameCommand { Type = GameCommandType.StartWave }
         };
-        for (var index = 0; index < commands.Length; index++)
-            Check.True(runner.Schedule(index, commands[index]), $"schedule tactical co-op command {index + 1}");
-        runner.RunTicks(commands.Length);
+        foreach (var command in commands)
+        {
+            Check.True(GameCommandProcessor.Apply(original, command).Accepted, $"tactical command {command.Type}");
+            runner.RunTicks(1);
+        }
 
-        Check.True(host.Waves.IsActive && host.Enemies.Count > 0, "tactical reconnect captures active combat");
-        Check.Equal(2, host.Generator!.OwnerPlayerId, "player two owns the reconstructed Forge");
-        Check.Equal(2, host.Generator.LevelIndex, "shared upgrades advance the Forge to level three");
-        Check.Equal(2, host.EmergencyDefenses.Single().OwnerPlayerId, "player two owns the reconstructed Plate");
+        Check.True(original.Waves.IsActive && original.Enemies.Count > 0, "tactical snapshot captures active combat");
+        Check.Equal(2, original.Generator!.LevelIndex, "upgrades advance the Forge to level three");
 
-        var plate = host.EmergencyDefenses.Single();
-        var enemy = host.Enemies[0];
+        var plate = original.EmergencyDefenses.Single();
+        var enemy = original.Enemies[0];
         var travelSeconds = MathF.Max(0, (plate.Position.X - enemy.DistanceAlongPath) / enemy.CurrentSpeed);
-        enemy.UpdateMovement(travelSeconds, host.Map.Path);
-        new TacticalDefenseSystem().Update(0.25f, host);
+        enemy.UpdateMovement(travelSeconds, original.Map.Path);
+        new TacticalDefenseSystem().Update(0.25f, original);
         Check.Equal(1, plate.ChargesRemaining, "captured Plate has spent exactly one pulse");
         Check.True(plate.CooldownRemaining > 0 && plate.HandledEnemyIds.Contains(enemy.Id),
             "captured Plate retains its trigger cooldown and handled enemy identity");
-        Check.True(host.Generator.ProductionRemaining > 0 &&
-            host.Generator.ProductionRemaining < host.Generator.Level.ProductionSeconds,
+        Check.True(original.Generator.ProductionRemaining > 0 &&
+            original.Generator.ProductionRemaining < original.Generator.Level.ProductionSeconds,
             "captured Forge retains partial wave-powered production progress");
 
-        var snapshot = host.CaptureCoOpState(runner.Tick, 0, false);
-        var transferred = JsonSerializer.Deserialize<CoOpStateSnapshot>(JsonSerializer.Serialize(snapshot))!;
-        var peer = GameSession.RestoreCoOpState(host.Content, transferred, 2);
-        var peerRunner = new DeterministicSessionRunner(peer, transferred.Tick);
-        Check.Equal(SessionChecksum.Compute(host, runner.Tick), SessionChecksum.Compute(peer, peerRunner.Tick),
+        var snapshot = original.CaptureRuntimeState(runner.Tick);
+        var transferred = JsonSerializer.Deserialize<RuntimeStateSnapshot>(JsonSerializer.Serialize(snapshot))!;
+        var reconstructed = GameSession.RestoreRuntimeState(original.Content, transferred);
+        var restoredRunner = new DeterministicSessionRunner(reconstructed, transferred.Tick);
+        Check.Equal(SessionChecksum.Compute(original, runner.Tick), SessionChecksum.Compute(reconstructed, restoredRunner.Tick),
             "partially spent tactical state reconstructs exactly");
-        Check.Equal(2, peer.Generator!.OwnerPlayerId, "Forge owner survives reconnect");
-        Check.Equal(2, peer.Generator.LevelIndex, "Forge level survives reconnect");
-        Check.Nearly(host.Generator.ProductionRemaining, peer.Generator.ProductionRemaining,
-            "Forge production phase survives reconnect");
-        Check.True(peer.EmergencyDefenses.Single().HandledEnemyIds.Contains(enemy.Id),
-            "Plate handled-enemy identity survives reconnect");
+        Check.Equal(2, reconstructed.Generator!.LevelIndex, "Forge level survives restoration");
+        Check.Nearly(original.Generator.ProductionRemaining, reconstructed.Generator.ProductionRemaining,
+            "Forge production phase survives restoration");
+        Check.True(reconstructed.EmergencyDefenses.Single().HandledEnemyIds.Contains(enemy.Id),
+            "Plate handled-enemy identity survives restoration");
 
         runner.RunTicks(80);
-        peerRunner.RunTicks(80);
-        Check.Equal(SessionChecksum.Compute(host, runner.Tick), SessionChecksum.Compute(peer, peerRunner.Tick),
-            "reconnected tactical systems remain deterministic through rearming and production");
+        restoredRunner.RunTicks(80);
+        Check.Equal(SessionChecksum.Compute(original, runner.Tick), SessionChecksum.Compute(reconstructed, restoredRunner.Tick),
+            "restored tactical systems remain deterministic through rearming and production");
     }
 
-    private static void CoOpGrantedShieldReconstruction()
+    private static void RuntimeGrantedShieldReconstruction()
     {
         var content = new ContentLoader(Path.Combine(AppContext.BaseDirectory, "ContentData")).Load();
         foreach (var definition in content.Enemies.Values)
         foreach (var rank in new[] { "Standard", "Elite", "Boss" })
         {
-            var host = new GameSession(content, "foundry_loop", "normal", "close_quarters");
-            host.ConfigureCoOp(1);
-            host.SpawnEnemy(definition.Id, 1.3f, 1, rank);
-            var recipient = host.Enemies.Single();
-            host.SpawnEnemy("t1_crawler", 1, 1, signalRole: EnemySignalRole.Bulwark);
-            var carrier = host.Enemies.Last();
+            var original = new GameSession(content, "foundry_loop", "normal", "close_quarters");
+            original.SpawnEnemy(definition.Id, 1.3f, 1, rank);
+            var recipient = original.Enemies.Single();
+            original.SpawnEnemy("t1_crawler", 1, 1, signalRole: EnemySignalRole.Bulwark);
+            var carrier = original.Enemies.Last();
             for (var pulse = 0; pulse < 2; pulse++)
             {
                 carrier.ArmSignalAbility(0);
-                host.TryActivateEnemySignal(carrier);
+                original.TryActivateEnemySignal(carrier);
             }
-            var shieldCapacity = definition.Shield + recipient.MaxHealth * host.Challenge.CounterShieldCapacityFraction;
+            var shieldCapacity = definition.Shield + recipient.MaxHealth * original.Challenge.CounterShieldCapacityFraction;
             Check.Nearly(shieldCapacity, recipient.Shield,
                 $"{definition.Id} {rank}: real Bulwark pulses reach the authored shield cap");
             Check.Equal(EnemySignalRole.None, recipient.SignalRole,
                 "shield recipients do not need a signal role");
-            host.Enemies.Remove(carrier);
-            var snapshot = host.CaptureCoOpState(18, 0, false);
-            var transferred = JsonSerializer.Deserialize<CoOpStateSnapshot>(JsonSerializer.Serialize(snapshot))!;
-            var peer = GameSession.RestoreCoOpState(content, transferred, 2);
-            Check.Nearly(recipient.Shield, peer.Enemies.Single().Shield,
-                $"{definition.Id} {rank}: granted shields survive reconnect after their carrier is gone");
-            Check.Equal(SessionChecksum.Compute(host, 18), SessionChecksum.Compute(peer, 18),
+            original.Enemies.Remove(carrier);
+            var snapshot = original.CaptureRuntimeState(18);
+            var transferred = JsonSerializer.Deserialize<RuntimeStateSnapshot>(JsonSerializer.Serialize(snapshot))!;
+            var reconstructed = GameSession.RestoreRuntimeState(content, transferred);
+            Check.Nearly(recipient.Shield, reconstructed.Enemies.Single().Shield,
+                $"{definition.Id} {rank}: granted shields survive restoration after their carrier is gone");
+            Check.Equal(SessionChecksum.Compute(original, 18), SessionChecksum.Compute(reconstructed, 18),
                 $"{definition.Id} {rank}: granted-shield snapshot preserves the synchronized checksum");
             transferred.Enemies.Single().Shield = shieldCapacity + 1;
-            Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(content, transferred, 2),
+            Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(content, transferred),
                 $"{definition.Id} {rank}: Gauntlet rejects shields above its authored cap");
 
             foreach (var challenge in new[] { "standard", "core_six", "no_reserves" })
             {
                 var ordinary = new GameSession(content, "foundry_loop", "normal", challenge);
-                ordinary.ConfigureCoOp(1);
                 ordinary.SpawnEnemy(definition.Id, 1.3f, 1, rank);
                 var native = ordinary.Enemies.Single();
-                var nativeSnapshot = ordinary.CaptureCoOpState(18, 0, false);
-                var nativePeer = GameSession.RestoreCoOpState(content, nativeSnapshot, 2);
-                Check.Nearly(native.Shield, nativePeer.Enemies.Single().Shield,
+                var nativeSnapshot = ordinary.CaptureRuntimeState(18);
+                var nativeRestored = GameSession.RestoreRuntimeState(content, nativeSnapshot);
+                Check.Nearly(native.Shield, nativeRestored.Enemies.Single().Shield,
                     $"{challenge} {definition.Id} {rank}: native and boss shields remain valid");
-                Check.Equal(SessionChecksum.Compute(ordinary, 18), SessionChecksum.Compute(nativePeer, 18),
+                Check.Equal(SessionChecksum.Compute(ordinary, 18), SessionChecksum.Compute(nativeRestored, 18),
                     $"{challenge} {definition.Id} {rank}: native shield reconstruction preserves the checksum");
                 nativeSnapshot.Enemies.Single().Shield = native.Shield + 1;
-                Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(content, nativeSnapshot, 2),
+                Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(content, nativeSnapshot),
                     $"{challenge} {definition.Id} {rank}: a mode without Bulwark rejects any shield above its native cap");
             }
         }
     }
 
-    private static void CoOpMalformedSnapshotRejection()
+    private static void RuntimeMalformedSnapshotRejection()
     {
         var session = SessionWithWave();
 
-        var invalidPauseOwner = session.CaptureCoOpState(0, 0, false);
-        invalidPauseOwner.IsPaused = true;
-        invalidPauseOwner.PausedByPlayerId = 0;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, invalidPauseOwner, 2),
-            "paused snapshot requires a valid requesting player");
-
-        var stalePauseOwner = session.CaptureCoOpState(0, 0, false);
-        stalePauseOwner.PausedByPlayerId = 1;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, stalePauseOwner, 2),
-            "running snapshot rejects stale pause attribution");
-
-        var normalizedSpeed = session.CaptureCoOpState(0, 0, false);
+        var normalizedSpeed = session.CaptureRuntimeState(0);
         normalizedSpeed.Speed = 1.2f;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, normalizedSpeed, 2),
-            "reconnect rejects speed values that reconstruction would normalize differently");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, normalizedSpeed),
+            "snapshot validation rejects speed values that reconstruction would normalize differently");
 
-        var excessLives = session.CaptureCoOpState(0, 0, false);
+        var excessLives = session.CaptureRuntimeState(0);
         excessLives.Economy.Lives = session.Economy.StartingLives + 1;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, excessLives, 2),
-            "reconnect rejects lives above the selected difficulty limit");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, excessLives),
+            "snapshot validation rejects lives above the selected difficulty limit");
 
-        var oversizedHeader = session.CaptureCoOpState(0, 0, false);
+        var oversizedHeader = session.CaptureRuntimeState(0);
         oversizedHeader.AnnouncementSubtitle = new string('X', 513);
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, oversizedHeader, 2),
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, oversizedHeader),
             "oversized presentational snapshot strings are rejected before reaching the UI");
 
-        var missingCollection = session.CaptureCoOpState(0, 0, false);
+        var missingCollection = session.CaptureRuntimeState(0);
         missingCollection.Towers = null!;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, missingCollection, 2),
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, missingCollection),
             "missing snapshot collections fail with a data error");
 
         var impossibleBranchSession = Session();
         Check.True(impossibleBranchSession.TryPlaceTower("tower", new Vector2(50, 200)),
             "place tower for malformed branch test");
-        var impossibleBranch = impossibleBranchSession.CaptureCoOpState(0, 0, false);
+        var impossibleBranch = impossibleBranchSession.CaptureRuntimeState(0);
         impossibleBranch.Towers[0].SpecializationId = "alpha";
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, impossibleBranch, 2),
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, impossibleBranch),
             "a final specialization cannot restore onto a level-one tower");
 
-        var oversizedBranch = impossibleBranchSession.CaptureCoOpState(0, 0, false);
+        var oversizedBranch = impossibleBranchSession.CaptureRuntimeState(0);
         oversizedBranch.Towers[0].DoctrineId = new string('X', 129);
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, oversizedBranch, 2),
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, oversizedBranch),
             "oversized branch identity is rejected at the snapshot boundary");
 
-        var duplicateEnemies = session.CaptureCoOpState(0, 0, false);
+        var duplicateEnemies = session.CaptureRuntimeState(0);
         duplicateEnemies.Enemies.Add(new EnemyRuntimeState { Id = 7, DefinitionId = "enemy" });
         duplicateEnemies.Enemies.Add(new EnemyRuntimeState { Id = 7, DefinitionId = "enemy" });
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, duplicateEnemies, 2),
-            "duplicate network enemy identities are rejected before dictionary restoration");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, duplicateEnemies),
+            "duplicate runtime enemy identities are rejected before dictionary restoration");
 
-        var staleIdentity = session.CaptureCoOpState(0, 0, false);
+        var staleIdentity = session.CaptureRuntimeState(0);
         staleIdentity.Enemies.Add(new EnemyRuntimeState { Id = staleIdentity.NextEnemyId, DefinitionId = "enemy" });
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, staleIdentity, 2),
-            "stale next-entity identities are rejected instead of silently changing the client checksum");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, staleIdentity),
+            "stale next-entity identities are rejected instead of silently changing the simulation checksum");
 
-        var overflowedPlateIdentity = session.CaptureCoOpState(0, 0, false);
+        var overflowedPlateIdentity = session.CaptureRuntimeState(0);
         overflowedPlateIdentity.NextEmergencyDefenseId = GameConstants.ExhaustedPulsePlateNextId + 1;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, overflowedPlateIdentity, 2),
-            "reconnect rejects Pulse Plate identities outside the reserved damage-source namespace");
-
-        var onePlayerReady = session.CaptureCoOpState(0, 0b01, false);
-        _ = GameSession.RestoreCoOpState(session.Content, onePlayerReady, 2);
-
-        var bothPlayersReady = session.CaptureCoOpState(0, 0b11, true, true);
-        _ = GameSession.RestoreCoOpState(session.Content, bothPlayersReady, 2);
-
-        var startWithoutBothPlayers = session.CaptureCoOpState(0, 0b01, true);
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, startWithoutBothPlayers, 2),
-            "queued co-op wave start requires both ready players");
-
-        var strandedBothPlayers = session.CaptureCoOpState(0, 0b11, false);
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, strandedBothPlayers, 2),
-            "both ready players cannot restore without their queued wave start");
-
-        var orphanedEarlyBonus = session.CaptureCoOpState(0, 0, false, true);
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, orphanedEarlyBonus, 2),
-            "early-call eligibility cannot restore without a queued co-op wave start");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, overflowedPlateIdentity),
+            "snapshot validation rejects Pulse Plate identities outside the reserved damage-source namespace");
 
         var displacedTowerSession = Session();
         Check.True(displacedTowerSession.TryPlaceTower("tower", new Vector2(50, 200)),
             "place tower for malformed layout test");
-        var displacedTower = displacedTowerSession.CaptureCoOpState(0, 0, false);
+        var displacedTower = displacedTowerSession.CaptureRuntimeState(0);
         displacedTower.Towers[0].X = 500;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, displacedTower, 2),
-            "reconnect rejects towers outside the selected map's buildable area");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, displacedTower),
+            "snapshot validation rejects towers outside the selected map's buildable area");
 
-        var underfundedTower = displacedTowerSession.CaptureCoOpState(0, 0, false);
+        var underfundedTower = displacedTowerSession.CaptureRuntimeState(0);
         underfundedTower.Towers[0].InvestedCredits = displacedTowerSession.Content.Towers["tower"].PurchaseCost - 1;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, underfundedTower, 2),
-            "reconnect rejects tower investment that reconstruction would increase");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, underfundedTower),
+            "snapshot validation rejects tower investment that reconstruction would increase");
 
         var displacedPlateSession = Session();
         Check.True(displacedPlateSession.TryDeployEmergencyDefense(new Vector2(200, 30)),
             "place Pulse Plate for malformed layout test");
-        var displacedPlate = displacedPlateSession.CaptureCoOpState(0, 0, false);
+        var displacedPlate = displacedPlateSession.CaptureRuntimeState(0);
         displacedPlate.PulsePlates[0].Y = 200;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, displacedPlate, 2),
-            "reconnect rejects Pulse Plates outside the selected map's road");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, displacedPlate),
+            "snapshot validation rejects Pulse Plates outside the selected map's road");
 
-        var excessPlateCharge = displacedPlateSession.CaptureCoOpState(0, 0, false);
+        var excessPlateCharge = displacedPlateSession.CaptureRuntimeState(0);
         excessPlateCharge.PulsePlates[0].ChargesRemaining =
             displacedPlateSession.Content.Tactics.EmergencyDefense.Charges + 1;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, excessPlateCharge, 2),
-            "reconnect rejects Pulse Plate charges that reconstruction would clamp");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, excessPlateCharge),
+            "snapshot validation rejects Pulse Plate charges that reconstruction would clamp");
 
         var displacedForgeSession = Session();
         displacedForgeSession.Economy.AddCredits(20);
         Check.True(displacedForgeSession.TryPlaceGenerator(new Vector2(50, 200)),
             "place Plate Forge for malformed layout test");
-        var displacedForge = displacedForgeSession.CaptureCoOpState(0, 0, false);
+        var displacedForge = displacedForgeSession.CaptureRuntimeState(0);
         displacedForge.Generator!.Y = 30;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, displacedForge, 2),
-            "reconnect rejects a Plate Forge restored onto the road");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, displacedForge),
+            "snapshot validation rejects a Plate Forge restored onto the road");
 
-        var excessForgeTimer = displacedForgeSession.CaptureCoOpState(0, 0, false);
+        var excessForgeTimer = displacedForgeSession.CaptureRuntimeState(0);
         excessForgeTimer.Generator!.ProductionRemaining =
             displacedForgeSession.Content.Tactics.Generator.Levels[0].ProductionSeconds + 1;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, excessForgeTimer, 2),
-            "reconnect rejects Plate Forge timers that reconstruction would clamp");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, excessForgeTimer),
+            "snapshot validation rejects Plate Forge timers that reconstruction would clamp");
 
         var inconsistentWaveSession = SessionWithWave();
         Check.True(inconsistentWaveSession.StartNextWave(), "start active wave for malformed progress test");
-        var activeWaveReady = inconsistentWaveSession.CaptureCoOpState(0, 0b01, false);
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, activeWaveReady, 2),
-            "active combat cannot retain stale co-op readiness");
-        var inconsistentWave = inconsistentWaveSession.CaptureCoOpState(0, 0, false);
+        var inconsistentWave = inconsistentWaveSession.CaptureRuntimeState(0);
         inconsistentWave.Waves.QueuedEnemies++;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, inconsistentWave, 2),
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, inconsistentWave),
             "queued enemies must agree with authoritative group progress");
 
-        var staleInactiveProgress = session.CaptureCoOpState(0, 0, false);
+        var staleInactiveProgress = session.CaptureRuntimeState(0);
         staleInactiveProgress.Waves.GroupIndex = 1;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, staleInactiveProgress, 2),
-            "inactive reconnect snapshots cannot retain stale group progress that restoration would reset");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, staleInactiveProgress),
+            "inactive runtime snapshots cannot retain stale group progress that restoration would reset");
 
-        var invalidProgress = session.CaptureCoOpState(0, 0, false);
+        var invalidProgress = session.CaptureRuntimeState(0);
         invalidProgress.Enemies.Add(new EnemyRuntimeState
         {
             Id = 1,
@@ -3353,7 +2970,7 @@ internal static class Program
             DistanceAlongPath = session.Map.Path.TotalLength + 1
         });
         invalidProgress.NextEnemyId = 2;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, invalidProgress, 2),
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, invalidProgress),
             "enemy progress beyond the map path is rejected instead of clamped into divergence");
 
         var invalidBurnPhaseSession = SessionWithWave();
@@ -3366,23 +2983,23 @@ internal static class Program
             SourceId = 1,
             TickInterval = 0.5f
         });
-        var invalidBurnPhase = invalidBurnPhaseSession.CaptureCoOpState(0, 0, false);
+        var invalidBurnPhase = invalidBurnPhaseSession.CaptureRuntimeState(0);
         invalidBurnPhase.Enemies[0].Statuses[0].TickProgress = float.MaxValue;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, invalidBurnPhase, 2),
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, invalidBurnPhase),
             "impossible burn phase is rejected before it can create an unbounded tick loop");
 
-        var clampedBurnInterval = invalidBurnPhaseSession.CaptureCoOpState(0, 0, false);
+        var clampedBurnInterval = invalidBurnPhaseSession.CaptureRuntimeState(0);
         clampedBurnInterval.Enemies[0].Statuses[0].TickInterval = 0.01f;
         clampedBurnInterval.Enemies[0].Statuses[0].TickProgress = 0;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, clampedBurnInterval, 2),
-            "reconnect rejects burn intervals that status reconstruction would clamp");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, clampedBurnInterval),
+            "snapshot validation rejects burn intervals that status reconstruction would clamp");
 
-        var excessEnemyHealth = invalidBurnPhaseSession.CaptureCoOpState(0, 0, false);
+        var excessEnemyHealth = invalidBurnPhaseSession.CaptureRuntimeState(0);
         excessEnemyHealth.Enemies[0].Health = invalidBurnPhaseSession.Enemies[0].MaxHealth + 1;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, excessEnemyHealth, 2),
-            "reconnect rejects enemy health above its authored scaled maximum");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, excessEnemyHealth),
+            "snapshot validation rejects enemy health above its authored scaled maximum");
 
-        var nonfiniteProjectile = session.CaptureCoOpState(0, 0, false);
+        var nonfiniteProjectile = session.CaptureRuntimeState(0);
         nonfiniteProjectile.Projectiles.Add(new ProjectileRuntimeState
         {
             X = float.NaN,
@@ -3391,10 +3008,10 @@ internal static class Program
             Damage = 10,
             Radius = 2
         });
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, nonfiniteProjectile, 2),
-            "nonfinite network combat state is rejected");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, nonfiniteProjectile),
+            "nonfinite runtime combat state is rejected");
 
-        var clampedProjectile = session.CaptureCoOpState(0, 0, false);
+        var clampedProjectile = session.CaptureRuntimeState(0);
         clampedProjectile.Projectiles.Add(new ProjectileRuntimeState
         {
             Kind = (int)ProjectileKind.Straight,
@@ -3403,10 +3020,10 @@ internal static class Program
             PriorityDamageMultiplier = 0.5f,
             Radius = 2
         });
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, clampedProjectile, 2),
-            "reconnect rejects projectile priority multipliers that reconstruction would raise");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, clampedProjectile),
+            "snapshot validation rejects projectile priority multipliers that reconstruction would raise");
 
-        var orphanedHomingProjectile = session.CaptureCoOpState(0, 0, false);
+        var orphanedHomingProjectile = session.CaptureRuntimeState(0);
         orphanedHomingProjectile.Projectiles.Add(new ProjectileRuntimeState
         {
             TargetEnemyId = 99,
@@ -3415,724 +3032,135 @@ internal static class Program
             Damage = 10,
             Radius = 2
         });
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, orphanedHomingProjectile, 2),
-            "orphaned homing targets are rejected instead of becoming silent client-only misses");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, orphanedHomingProjectile),
+            "orphaned homing targets are rejected instead of becoming silent misses");
 
-        var excessivePending = session.CaptureCoOpState(0, 0, false);
-        excessivePending.PendingCommands = Enumerable.Range(1, DeterministicSessionRunner.MaximumPendingCommands + 1)
-            .Select(sequence => new ScheduledCommandState
-            {
-                Tick = 1,
-                Command = new GameCommand { Sequence = sequence, PlayerId = 1, Type = GameCommandType.SetSpeed, Speed = 1 }
-            }).ToList();
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, excessivePending, 2),
-            "oversized network command state is rejected before allocation into the runner");
-
-        var missingStatistics = session.CaptureCoOpState(0, 0, false);
+        var missingStatistics = session.CaptureRuntimeState(0);
         missingStatistics.Statistics.Towers = null!;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, missingStatistics, 2),
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, missingStatistics),
             "missing nested telemetry state is rejected cleanly");
 
-        var invalidCompactionPhase = session.CaptureCoOpState(0, 0, false);
+        var invalidCompactionPhase = session.CaptureRuntimeState(0);
         invalidCompactionPhase.Statistics.AttributionCompactionRemaining = 0;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, invalidCompactionPhase, 2),
-            "current reconnect snapshots cannot omit the telemetry maintenance phase");
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, invalidCompactionPhase),
+            "runtime snapshots cannot omit the telemetry maintenance phase");
     }
 
-    private static void CoOpChecksumCoverage()
+    private static void RuntimeChecksumCoverage()
     {
-        Check.True(!CoOpChecksumWindow.IsAcceptable(100, 100, 100),
-            "checksum from the repaired snapshot tick is fenced as pre-repair traffic");
-        Check.True(CoOpChecksumWindow.IsAcceptable(120, 100, 120),
-            "fresh post-snapshot checksum is accepted");
-        Check.True(!CoOpChecksumWindow.IsAcceptable(
-                DeterministicSessionRunner.MaximumFutureTicks + 500, 100, 200),
-            "stale checksum outside the bounded history window is ignored");
-        Check.True(!CoOpChecksumWindow.IsAcceptable(100, -1, 100 + DeterministicSessionRunner.MaximumFutureTicks + 1),
-            "far-future checksum cannot accumulate while a peer catches up");
-
-        var host = SessionWithWave();
-        host.Content.Towers["tower"].Tier2Doctrines = new List<TowerDoctrineDefinition>
+        var original = SessionWithWave();
+        original.Content.Towers["tower"].Tier2Doctrines = new List<TowerDoctrineDefinition>
         {
             new() { Id = "tempo", DisplayName = "Tempo", ShortLabel = "TEMPO", Summary = "Fast", UpgradeCost = 50, AttackSpeedMultiplier = 1.1f },
             new() { Id = "focus", DisplayName = "Focus", ShortLabel = "FOCUS", Summary = "Hard", UpgradeCost = 50, DamageMultiplier = 1.1f }
         };
-        Check.True(host.TryPlaceTower("tower", new Vector2(50, 200)), "checksum coverage places tower");
-        Check.True(host.TryChooseTowerDoctrine(host.Towers[0].Id, "tempo"), "checksum coverage chooses doctrine");
-        Check.True(host.StartNextWave(), "checksum coverage starts wave");
-        host.Update(0.05f);
-        Check.True(host.Enemies.Count > 0, "checksum coverage has active enemy");
-        host.Projectiles.Add(new ProjectileInstance(
+        Check.True(original.TryPlaceTower("tower", new Vector2(50, 200)), "checksum coverage places tower");
+        Check.True(original.TryChooseTowerDoctrine(original.Towers[0].Id, "tempo"), "checksum coverage chooses doctrine");
+        Check.True(original.StartNextWave(), "checksum coverage starts wave");
+        original.Update(0.05f);
+        Check.True(original.Enemies.Count > 0, "checksum coverage has active enemy");
+        original.Projectiles.Add(new ProjectileInstance(
             new Vector2(40, 40),
-            host.Enemies[0].Position,
-            host.Enemies[0],
+            original.Enemies[0].Position,
+            original.Enemies[0],
             120,
             ProjectileKind.Homing,
             0,
-            new DamagePayload { Damage = 5, SourceTowerId = host.Towers[0].Id },
+            new DamagePayload { Damage = 5, SourceTowerId = original.Towers[0].Id },
             Color.Cyan,
             3));
         var tick = 1L;
-        var baseline = SessionChecksum.Compute(host, tick);
+        var baseline = SessionChecksum.Compute(original, tick);
 
-        var speedState = host.CaptureCoOpState(tick, 0, false);
+        var speedState = original.CaptureRuntimeState(tick);
         speedState.Enemies[0].SpeedMultiplier += 0.05f;
-        var speedDrift = GameSession.RestoreCoOpState(host.Content, speedState, 2);
+        var speedDrift = GameSession.RestoreRuntimeState(original.Content, speedState);
         Check.True(baseline != SessionChecksum.Compute(speedDrift, tick),
             "checksum detects hidden enemy speed-scale drift before positions diverge");
 
-        var statisticsState = host.CaptureCoOpState(tick, 0, false);
+        var statisticsState = original.CaptureRuntimeState(tick);
         statisticsState.Statistics.GeneratedCharges++;
-        var statisticsDrift = GameSession.RestoreCoOpState(host.Content, statisticsState, 2);
+        var statisticsDrift = GameSession.RestoreRuntimeState(original.Content, statisticsState);
         Check.True(baseline != SessionChecksum.Compute(statisticsDrift, tick),
             "checksum detects run-analysis drift before the results screen");
 
-        var identityState = host.CaptureCoOpState(tick, 0, false);
+        var identityState = original.CaptureRuntimeState(tick);
         identityState.NextTowerId += 10;
-        var identityDrift = GameSession.RestoreCoOpState(host.Content, identityState, 2);
+        var identityDrift = GameSession.RestoreRuntimeState(original.Content, identityState);
         Check.True(baseline != SessionChecksum.Compute(identityDrift, tick),
             "checksum detects latent future-entity identity drift");
 
-        var investmentState = host.CaptureCoOpState(tick, 0, false);
+        var investmentState = original.CaptureRuntimeState(tick);
         investmentState.Towers[0].InvestedCredits += 10;
-        var investmentDrift = GameSession.RestoreCoOpState(host.Content, investmentState, 2);
+        var investmentDrift = GameSession.RestoreRuntimeState(original.Content, investmentState);
         Check.True(baseline != SessionChecksum.Compute(investmentDrift, tick),
             "checksum detects latent sale-value drift");
 
-        var doctrineState = host.CaptureCoOpState(tick, 0, false);
+        var doctrineState = original.CaptureRuntimeState(tick);
         doctrineState.Towers[0].DoctrineId = "focus";
-        var doctrineDrift = GameSession.RestoreCoOpState(host.Content, doctrineState, 2);
+        var doctrineDrift = GameSession.RestoreRuntimeState(original.Content, doctrineState);
         Check.True(baseline != SessionChecksum.Compute(doctrineDrift, tick),
             "checksum detects tier two doctrine drift");
 
-        var deathState = host.CaptureCoOpState(tick, 0, false);
+        var deathState = original.CaptureRuntimeState(tick);
         deathState.Enemies[0].IsDead = true;
-        var deathDrift = GameSession.RestoreCoOpState(host.Content, deathState, 2);
+        var deathDrift = GameSession.RestoreRuntimeState(original.Content, deathState);
         Check.True(baseline != SessionChecksum.Compute(deathDrift, tick),
             "checksum detects enemy death-transition drift before cleanup");
 
-        var escapeState = host.CaptureCoOpState(tick, 0, false);
+        var escapeState = original.CaptureRuntimeState(tick);
         escapeState.Enemies[0].HasEscaped = true;
-        var escapeDrift = GameSession.RestoreCoOpState(host.Content, escapeState, 2);
+        var escapeDrift = GameSession.RestoreRuntimeState(original.Content, escapeState);
         Check.True(baseline != SessionChecksum.Compute(escapeDrift, tick),
             "checksum detects enemy escape-transition drift before cleanup");
 
-        var bossPulseState = host.CaptureCoOpState(tick, 0, false);
+        var bossPulseState = original.CaptureRuntimeState(tick);
         bossPulseState.Enemies[0].BossPhasePulsePending = true;
-        var bossPulseDrift = GameSession.RestoreCoOpState(host.Content, bossPulseState, 2);
+        var bossPulseDrift = GameSession.RestoreRuntimeState(original.Content, bossPulseState);
         Check.True(baseline != SessionChecksum.Compute(bossPulseDrift, tick),
             "checksum detects pending boss-phase feedback drift");
 
-        var projectileVisualState = host.CaptureCoOpState(tick, 0, false);
+        var projectileVisualState = original.CaptureRuntimeState(tick);
         projectileVisualState.Projectiles[0].PackedColor = Color.Coral.PackedValue;
-        var projectileVisualDrift = GameSession.RestoreCoOpState(host.Content, projectileVisualState, 2);
+        var projectileVisualDrift = GameSession.RestoreRuntimeState(original.Content, projectileVisualState);
         Check.True(baseline != SessionChecksum.Compute(projectileVisualDrift, tick),
             "checksum detects projectile visual identity drift");
 
-        var projectileRadiusState = host.CaptureCoOpState(tick, 0, false);
+        var projectileRadiusState = original.CaptureRuntimeState(tick);
         projectileRadiusState.Projectiles[0].Radius += 1;
-        var projectileRadiusDrift = GameSession.RestoreCoOpState(host.Content, projectileRadiusState, 2);
+        var projectileRadiusDrift = GameSession.RestoreRuntimeState(original.Content, projectileRadiusState);
         Check.True(baseline != SessionChecksum.Compute(projectileRadiusDrift, tick),
             "checksum detects projectile radius drift");
     }
 
-    private static void CoOpReconnectCombatSoak()
+    private static void SnapshotCombatSoak()
     {
-        var host = SessionWithWaves(3);
-        host.ConfigureCoOp(1);
-        host.Economy.AddCredits(1_000);
-        var hostRunner = new DeterministicSessionRunner(host);
-        var commands = new[]
-        {
-            (Tick: 0L, Command: new GameCommand { Sequence = 1, ClientRequestId = 1, PlayerId = 1, Type = GameCommandType.PlaceTower, TowerDefinitionId = "tower", X = 50, Y = 200 }),
-            (Tick: 1L, Command: new GameCommand { Sequence = 2, ClientRequestId = 2, PlayerId = 2, Type = GameCommandType.PlaceTower, TowerDefinitionId = "tower", X = 50, Y = 90 }),
-            (Tick: 2L, Command: new GameCommand { Sequence = 3, ClientRequestId = 3, PlayerId = 2, Type = GameCommandType.UpgradeTower, EntityId = 1 }),
-            (Tick: 3L, Command: new GameCommand { Sequence = 4, ClientRequestId = 4, PlayerId = 1, Type = GameCommandType.StartWave }),
-            (Tick: 12L, Command: new GameCommand { Sequence = 5, ClientRequestId = 5, PlayerId = 2, Type = GameCommandType.SetTargetMode, EntityId = 1, TargetMode = TargetMode.Strongest }),
-            (Tick: 14L, Command: new GameCommand { Sequence = 6, ClientRequestId = 6, PlayerId = 1, Type = GameCommandType.ToggleAutoProtocol, EntityId = 2 }),
-            (Tick: 90L, Command: new GameCommand { Sequence = 7, ClientRequestId = 7, PlayerId = 2, Type = GameCommandType.SetSpeed, Speed = 2f })
-        };
-        foreach (var scheduled in commands)
-            Check.True(hostRunner.Schedule(scheduled.Tick, scheduled.Command), "host schedules reconnect soak command");
+        var original = SessionWithWaves(3);
+        original.Economy.AddCredits(1_000);
+        var originalRunner = new DeterministicSessionRunner(original);
+        Check.True(original.TryPlaceTower("tower", new Vector2(50, 200)) &&
+                   original.TryPlaceTower("tower", new Vector2(50, 90)) &&
+                   original.TryUpgradeTower(1) && original.StartNextWave(), "prepare combat snapshot");
+        originalRunner.RunTicks(10);
+        Check.True(original.TrySetTargetMode(1, TargetMode.Strongest) &&
+                   original.TryToggleAutoProtocol(2), "change targeting and arm Auto during combat");
 
-        hostRunner.RunTicks(35);
-        Check.True(host.Waves.IsActive && host.Enemies.Count > 0, "reconnect soak snapshots active combat");
-        var snapshot = host.CaptureCoOpState(hostRunner.Tick, 0, false);
-        snapshot.PendingCommands = hostRunner.CapturePendingCommands();
-        var transferred = JsonSerializer.Deserialize<CoOpStateSnapshot>(JsonSerializer.Serialize(snapshot))!;
-        var client = GameSession.RestoreCoOpState(host.Content, transferred, 2);
-        var clientRunner = new DeterministicSessionRunner(client, transferred.Tick);
-        clientRunner.RestorePendingCommands(transferred.PendingCommands);
+        originalRunner.RunTicks(35);
+        Check.True(original.Waves.IsActive && original.Enemies.Count > 0, "snapshot captures active combat");
+        var snapshot = original.CaptureRuntimeState(originalRunner.Tick);
+        var transferred = JsonSerializer.Deserialize<RuntimeStateSnapshot>(JsonSerializer.Serialize(snapshot))!;
+        var restored = GameSession.RestoreRuntimeState(original.Content, transferred);
+        var restoredRunner = new DeterministicSessionRunner(restored, transferred.Tick);
 
-        Check.Equal(SessionChecksum.Compute(host, hostRunner.Tick), SessionChecksum.Compute(client, clientRunner.Tick),
-            "reconnect soak starts from identical authoritative state");
-        hostRunner.RunTicks(500);
-        clientRunner.RunTicks(500);
-        Check.Equal(SessionChecksum.Compute(host, hostRunner.Tick), SessionChecksum.Compute(client, clientRunner.Tick),
-            "reconnected peers remain identical through combat, kills, cooldowns, and a future command");
-        Check.Equal(host.Economy.TotalKills, client.Economy.TotalKills, "reconnect soak preserves shared kills");
-        Check.Equal(host.Statistics.Towers.Sum(value => value.Damage), client.Statistics.Towers.Sum(value => value.Damage),
-            "reconnect soak preserves final tower telemetry");
-    }
-
-    private static void CoOpLoopbackTransport()
-    {
-        CoOpLoopbackTransportAsync().GetAwaiter().GetResult();
-    }
-
-    private static void CoOpCursorPresence()
-    {
-        var tracker = new CoOpCursorTracker();
-        Check.True(tracker.TryCaptureLocal(new Vector2(300, 220), true, 0, out var first),
-            "first local battlefield cursor sample sends immediately");
-        Check.Equal(new Vector2(300, 220), first, "local cursor sample preserves logical coordinates");
-        Check.True(!tracker.TryCaptureLocal(new Vector2(302, 222), true, 0, out _),
-            "cursor traffic is rate limited between samples");
-        tracker.Advance(CoOpCursorTracker.SendIntervalSeconds);
-        Check.True(tracker.TryCaptureLocal(new Vector2(302, 222), true, 0, out _),
-            "cursor sampling resumes at its bounded presence cadence");
-        tracker.Advance(CoOpCursorTracker.SendIntervalSeconds);
-        Check.True(!tracker.TryCaptureLocal(new Vector2(302, 222), true, 0, out _),
-            "stationary cursor waits for its slower heartbeat");
-        tracker.Advance(CoOpCursorTracker.SendIntervalSeconds);
-        Check.True(tracker.TryCaptureLocal(new Vector2(302, 222), true, 42, out _),
-            "tower selection changes send without waiting for the idle heartbeat");
-        Check.True(tracker.TryCaptureLocal(new Vector2(302, 222), true, 0, "needle_turret", out _),
-            "starting tower placement sends its ghost without waiting for the cursor cadence");
-        var snappedPreview = new Vector2(340, 250);
-        Check.True(tracker.TryCaptureLocal(new Vector2(302, 222), true, 0, "needle_turret", true,
-                snappedPreview, out var snappedPresence),
-            "acquiring a legal snapped preview sends without waiting for the cursor cadence");
-        Check.Equal(new Vector2(302, 222), snappedPresence.Position,
-            "co-op presence keeps the raw pointer coordinate");
-        Check.Equal(snappedPreview, snappedPresence.PlacementPreviewPosition,
-            "co-op presence separately carries the legal tower coordinate");
-        Check.Equal(TacticalPlacementKind.None, snappedPresence.TacticalPlacement,
-            "tower placement presence remains distinct from tactical placement");
-        Check.True(tracker.TryCaptureLocal(new Vector2(302, 222), true, 0, "frost_spire", out _),
-            "switching placement towers updates the remote ghost immediately");
-        var platePreview = new Vector2(360, 250);
-        Check.True(tracker.TryCaptureLocal(new Vector2(302, 222), true, 0, "",
-                TacticalPlacementKind.PulsePlate, true, platePreview, out var platePresence),
-            "starting pulse-plate placement sends its snapped ghost immediately");
-        Check.Equal(TacticalPlacementKind.PulsePlate, platePresence.TacticalPlacement,
-            "pulse-plate context survives local presence capture");
-        Check.Equal(platePreview, platePresence.PlacementPreviewPosition,
-            "pulse-plate presence carries the snapped road coordinate");
-        Check.True(tracker.TryCaptureLocal(new Vector2(302, 222), true, 0, "", out _),
-            "canceling tower or tactical placement clears the remote ghost immediately");
-        tracker.Advance(CoOpCursorTracker.IdleHeartbeatSeconds);
-        Check.True(tracker.TryCaptureLocal(new Vector2(302, 222), true, 0, "", out _),
-            "stationary cursor heartbeat keeps remote presence alive");
-        Check.True(!tracker.TryCaptureLocal(new Vector2(GameConstants.MapWidth + 10, 220), true, 0, out _),
-            "sidebar positions are excluded from battlefield presence traffic");
-
-        var remotePreview = new Vector2(430, 330);
-        Check.True(tracker.Receive(new Vector2(400, 300), 2, 0, "needle_turret", true, remotePreview),
-            "valid remote cursor and snapped placement are accepted");
-        Check.Equal(new Vector2(400, 300), tracker.RemotePosition!.Value, "remote cursor position is exposed for drawing");
-        Check.Equal(2, tracker.RemotePlayerId, "remote cursor retains player identity");
-        Check.Equal("needle_turret", tracker.RemotePlacementTowerId, "remote cursor retains placement ghost context");
-        Check.True(tracker.RemoteHasPlacementPreview, "remote placement reports that its ghost is legal");
-        Check.Equal(remotePreview, tracker.RemotePlacementPreviewPosition,
-            "remote placement ghost remains separate from the pointer");
-        Check.True(tracker.Receive(new Vector2(400, 300), 2, 0, "", TacticalPlacementKind.PulsePlate,
-                true, platePreview),
-            "valid remote pulse-plate cursor and snapped placement are accepted");
-        Check.Equal(TacticalPlacementKind.PulsePlate, tracker.RemoteTacticalPlacement,
-            "remote pulse-plate context is exposed for drawing");
-        Check.Equal(platePreview, tracker.RemotePlacementPreviewPosition,
-            "remote pulse-plate ghost retains its snapped road position");
-        Check.True(tracker.Receive(new Vector2(400, 300), 2, 17), "selected deployed tower replaces placement context");
-        Check.Equal(17, tracker.RemoteEntityId, "remote cursor retains selected tower context");
-        Check.Equal("", tracker.RemotePlacementTowerId, "selected deployed tower clears the placement ghost");
-        Check.True(!tracker.Receive(new Vector2(float.NaN, 300), 2), "nonfinite remote cursor is ignored");
-        tracker.Advance(CoOpCursorTracker.RemoteTimeoutSeconds + 0.01f);
-        Check.True(tracker.RemotePosition is null && tracker.RemotePlayerId == 0 && tracker.RemoteEntityId == 0 &&
-                   tracker.RemotePlacementTowerId.Length == 0 &&
-                   tracker.RemoteTacticalPlacement == TacticalPlacementKind.None &&
-                   !tracker.RemoteHasPlacementPreview,
-            "stale remote presence disappears instead of freezing on the battlefield");
-    }
-
-    private static async Task CoOpLoopbackTransportAsync()
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await using var host = new LanCoOpHost(0, "TEST42");
-        host.Start();
-        var acceptTask = host.AcceptPlayerAsync(timeout.Token);
-        var client = await LanCoOpClient.ConnectAsync("localhost", host.Port, "test42", timeout.Token);
-        await using var server = await acceptTask;
-        var request = new GameCommand { ClientRequestId = 7, PlayerId = 2, Type = GameCommandType.SetSpeed, Speed = 2f };
-        await client.SendAsync(new CoOpEnvelope { Type = CoOpMessageType.CommandRequest, PlayerId = 2, Command = request }, timeout.Token);
-        var received = await server.ReceiveAsync(timeout.Token);
-        Check.Equal(CoOpMessageType.CommandRequest, received!.Type, "server receives command envelope");
-        Check.Equal(7L, received.Command!.ClientRequestId, "command request id survives transport");
-        await server.SendAsync(new CoOpEnvelope { Type = CoOpMessageType.CommandReceipt, PlayerId = 2, Receipt = new CommandReceipt(request with { Sequence = 3 }, true, "Accepted", false) }, timeout.Token);
-        var receipt = await client.ReceiveAsync(timeout.Token);
-        Check.True(receipt!.Receipt!.Value.Accepted, "client receives accepted receipt");
-        Check.Equal(3L, receipt.Receipt.Value.Command.Sequence, "authoritative sequence survives transport");
-        await client.SendAsync(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.Cursor,
-            PlayerId = 2,
-            X = 321,
-            Y = 222,
-            TowerDefinitionId = "needle_turret",
-            HasPlacementPreview = true,
-            PlacementX = 345,
-            PlacementY = 250
-        }, timeout.Token);
-        var cursor = await server.ReceiveAsync(timeout.Token);
-        Check.Equal(CoOpMessageType.Cursor, cursor!.Type, "remote cursor update survives transport");
-        Check.Nearly(321, cursor.X, "remote cursor x survives transport");
-        Check.Nearly(222, cursor.Y, "remote cursor y survives transport");
-        Check.Equal(0, cursor.EntityId, "placement presence stays distinct from deployed-tower selection");
-        Check.Equal("needle_turret", cursor.TowerDefinitionId, "remote placement ghost survives presence transport");
-        Check.True(cursor.HasPlacementPreview, "remote legal-preview flag survives presence transport");
-        Check.Nearly(345, cursor.PlacementX, "remote snapped placement x survives transport");
-        Check.Nearly(250, cursor.PlacementY, "remote snapped placement y survives transport");
-        await client.SendAsync(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.Cursor,
-            PlayerId = 2,
-            X = 350,
-            Y = 240,
-            TacticalPlacement = TacticalPlacementKind.PulsePlate,
-            HasPlacementPreview = true,
-            PlacementX = 360,
-            PlacementY = 250
-        }, timeout.Token);
-        var plateCursor = await server.ReceiveAsync(timeout.Token);
-        Check.Equal(TacticalPlacementKind.PulsePlate, plateCursor!.TacticalPlacement,
-            "remote pulse-plate identity survives transport");
-        Check.True(plateCursor.HasPlacementPreview, "remote pulse-plate legal-preview flag survives transport");
-        Check.Nearly(360, plateCursor.PlacementX, "remote pulse-plate snapped x survives transport");
-        Check.Nearly(250, plateCursor.PlacementY, "remote pulse-plate snapped y survives transport");
-        var pause = new GameCommand
-        {
-            ClientRequestId = 8,
-            PlayerId = 2,
-            Type = GameCommandType.SetPaused,
-            Paused = true
-        };
-        await client.SendAsync(new CoOpEnvelope { Type = CoOpMessageType.CommandRequest, PlayerId = 2, Command = pause }, timeout.Token);
-        var receivedPause = await server.ReceiveAsync(timeout.Token);
-        Check.True(receivedPause?.Command is { Type: GameCommandType.SetPaused, Paused: true },
-            "shared pause intent survives the real loopback transport");
-        await client.SendAsync(new CoOpEnvelope { Type = CoOpMessageType.RestartRequest, PlayerId = 2 }, timeout.Token);
-        var restart = await server.ReceiveAsync(timeout.Token);
-        Check.Equal(CoOpMessageType.RestartRequest, restart!.Type, "client restart request survives transport");
-        Check.Equal(2, restart.PlayerId, "restart request preserves requesting player");
-        var disconnect = server.ReceiveAsync(timeout.Token);
-        await client.DisposeAsync();
-        Check.True(await disconnect is null, "server observes graceful client disconnect");
-    }
-
-    private static void CoOpReconnectTransport()
-    {
-        CoOpReconnectTransportAsync().GetAwaiter().GetResult();
-    }
-
-    private static void CoOpHeartbeat()
-    {
-        var heartbeat = new CoOpHeartbeatMonitor();
-        Check.True(!heartbeat.Advance(CoOpHeartbeatMonitor.TimeoutSeconds - 1),
-            "ordinary silence remains inside the reconnect tolerance");
-        heartbeat.MarkInboundActivity();
-        Check.Nearly(0, heartbeat.SilenceSeconds, "any valid inbound envelope refreshes liveness");
-        for (var second = 0; second < (int)CoOpHeartbeatMonitor.TimeoutSeconds - 1; second++)
-            Check.True(!heartbeat.Advance(1), "heartbeat remains live before its full timeout");
-        Check.True(heartbeat.Advance(1), "sustained inbound silence reaches the reconnect threshold");
-        heartbeat.Reset();
-        Check.True(!heartbeat.Advance(float.PositiveInfinity), "nonfinite frame time cannot force a timeout");
-        Check.True(!heartbeat.Advance(CoOpHeartbeatMonitor.TimeoutSeconds * 2),
-            "one resumed-frame sample is clamped instead of disconnecting a live peer");
-        Check.Equal("WAITING FOR P2", UIManager.CoOpLinkStatusLabel(false, false, 0), "co-op link label reports absent peer");
-        Check.Equal("P1 + P2 | RESYNC", UIManager.CoOpLinkStatusLabel(true, true, 0), "co-op link label prioritizes repair state");
-        Check.Equal("P1 + P2 | LIVE", UIManager.CoOpLinkStatusLabel(true, false, 0.8f), "fresh traffic reports a live link");
-        Check.Equal("LINK DELAY | 3s", UIManager.CoOpLinkStatusLabel(true, false, 2.1f), "delayed traffic reports age without claiming RTT");
-        Check.Equal("LINK STALLED | 8s", UIManager.CoOpLinkStatusLabel(true, false, 7.2f), "stalled traffic warns before reconnect timeout");
-        Check.Equal("WAITING P2", UIManager.CoOpSidebarLinkStatusLabel(false, false, 0), "compact sidebar reports absent peer");
-        Check.Equal("RESYNC", UIManager.CoOpSidebarLinkStatusLabel(true, true, 0), "compact sidebar prioritizes repair state");
-        Check.Equal("P1+P2 LIVE", UIManager.CoOpSidebarLinkStatusLabel(true, false, 0.8f), "compact sidebar reports a live link");
-        Check.Equal("DELAY 3s", UIManager.CoOpSidebarLinkStatusLabel(true, false, 2.1f), "compact sidebar reports link delay");
-        Check.Equal("STALLED 8s", UIManager.CoOpSidebarLinkStatusLabel(true, false, 7.2f), "compact sidebar reports a stalled link");
-    }
-
-    private static void CoOpFramingBounds()
-    {
-        CoOpFramingBoundsAsync().GetAwaiter().GetResult();
-    }
-
-    private static async Task CoOpFramingBoundsAsync()
-    {
-        Check.True(LanCoOpConnection.MaximumQueuedSends > 0 && LanCoOpConnection.MaximumQueuedSends <= 64,
-            "connection-level outbound queue retains a small explicit bound");
-        Check.Equal(10, LanCoOpHost.HandshakeTimeoutSeconds,
-            "friend handshake has a bounded but practical recovery window");
-        var largePayload = System.Text.Encoding.UTF8.GetBytes(new string('A',
-            LanCoOpConnection.MaximumMessageBytes + 1024));
-        var compressedFrame = CoOpFrameCodec.EncodeFrame(largePayload);
-        Check.True(System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(compressedFrame) < 0,
-            "large repetitive snapshots use compressed frame signaling");
-        Check.True(CoOpFrameCodec.DecodeFrame(compressedFrame).SequenceEqual(largePayload),
-            "compressed frame payload round trips exactly");
-        Check.Throws<InvalidDataException>(() => CoOpFrameCodec.DecodePayload(-4, [1, 2, 3, 4]),
-            "malformed compressed frames are rejected before JSON parsing");
-        Check.Throws<InvalidDataException>(() => CoOpFrameCodec.EncodeFrame(
-                new byte[LanCoOpConnection.MaximumDecodedMessageBytes + 1]),
-            "decoded snapshot ceiling prevents compression bombs from being authored");
-        Check.True(!CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope { Type = (CoOpMessageType)999 }),
-            "undefined message kinds are rejected before dispatch");
-        Check.True(!CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.Cursor,
-            PlayerId = 2,
-            X = float.NaN,
-            Y = 200
-        }), "nonfinite presence coordinates are rejected before dispatch");
-        Check.True(!CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.Cursor,
-            PlayerId = 2,
-            X = 200,
-            Y = 200,
-            TowerDefinitionId = new string('X', 129)
-        }), "oversized placement presence identifiers are rejected before dispatch");
-        Check.True(!CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.Cursor,
-            PlayerId = 2,
-            X = 200,
-            Y = 200,
-            HasPlacementPreview = true,
-            PlacementX = 240,
-            PlacementY = 240
-        }), "snapped placement coordinates require a tower or tactical placement identity");
-        Check.True(CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.Cursor,
-            PlayerId = 2,
-            X = 200,
-            Y = 200,
-            TacticalPlacement = TacticalPlacementKind.PulsePlate,
-            HasPlacementPreview = true,
-            PlacementX = 240,
-            PlacementY = 240
-        }), "pulse-plate presence accepts a finite snapped tactical preview");
-        Check.True(!CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.Cursor,
-            PlayerId = 2,
-            X = 200,
-            Y = 200,
-            TowerDefinitionId = "needle_turret",
-            TacticalPlacement = TacticalPlacementKind.PulsePlate
-        }), "presence cannot claim tower and tactical placement simultaneously");
-        Check.True(!CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.ResyncRequest,
-            PlayerId = 2,
-            Message = new string('X', CoOpEnvelopeValidator.MaximumMessageLength + 1)
-        }), "oversized semantic fields are rejected inside bounded frames");
-        Check.True(!CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.CommandRequest,
-            PlayerId = 2,
-            Command = new GameCommand
-            {
-                ClientRequestId = 1,
-                PlayerId = 2,
-                Type = GameCommandType.StartWave
-            }
-        }), "player 2 cannot bypass the both-ready coordinator with a raw start command");
-        Check.True(!CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.WaveReady,
-            PlayerId = 2,
-            Ready = false
-        }), "player 2 readiness intent must be explicit");
-        Check.True(CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.WaveReady,
-            PlayerId = 1,
-            ReadyMask = 0b01,
-            Ready = false
-        }), "host may broadcast a partial ready mask");
-        Check.True(!CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.WaveReady,
-            PlayerId = 1,
-            ReadyMask = 0b01,
-            Ready = true
-        }), "host ready flag cannot contradict the authoritative mask");
-        Check.True(!CoOpEnvelopeValidator.IsStructurallyValid(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.CommandRequest,
-            PlayerId = 2,
-            Command = new GameCommand { PlayerId = 1, ClientRequestId = 1, Type = GameCommandType.StartWave }
-        }), "command envelopes cannot spoof the command's player identity");
-        Check.True(CoOpEnvelopeValidator.IsExpectedInbound(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.TickSync,
-            PlayerId = 2
-        }, true), "host accepts checksum replies only from player two");
-        Check.True(!CoOpEnvelopeValidator.IsExpectedInbound(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.TickSync,
-            PlayerId = 1
-        }, true), "host rejects echoed host checksum traffic");
-        Check.True(CoOpEnvelopeValidator.IsExpectedInbound(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.AuthoritativeCommand,
-            PlayerId = 2
-        }, false), "client accepts player-two commands after host sequencing");
-        Check.True(!CoOpEnvelopeValidator.IsExpectedInbound(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.StateSnapshot,
-            PlayerId = 1
-        }, true), "host never consumes its own authoritative snapshot");
-
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await using var host = new LanCoOpHost(0, "BOUNDS");
-        host.Start();
-        var acceptTask = host.AcceptPlayerAsync(timeout.Token);
-        using var rawClient = new System.Net.Sockets.TcpClient();
-        await rawClient.ConnectAsync("localhost", host.Port, timeout.Token);
-        var oversizedHeader = new byte[sizeof(int)];
-        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(oversizedHeader,
-            LanCoOpConnection.MaximumMessageBytes + 1);
-        await rawClient.GetStream().WriteAsync(oversizedHeader, timeout.Token);
-        var rejected = false;
-        try { await acceptTask; }
-        catch (InvalidDataException exception)
-        {
-            rejected = exception.Message.Contains("protocol limit", StringComparison.OrdinalIgnoreCase);
-        }
-        Check.True(rejected, "oversized frame is rejected before allocating its declared payload");
-
-        var validAccept = host.AcceptPlayerAsync(timeout.Token);
-        await using var validClient = await LanCoOpClient.ConnectAsync("localhost", host.Port, "BOUNDS", timeout.Token);
-        await using var validServer = await validAccept;
-        await validClient.SendAsync(new CoOpEnvelope { Type = (CoOpMessageType)999 }, timeout.Token);
-        rejected = false;
-        try { await validServer.ReceiveAsync(timeout.Token); }
-        catch (InvalidDataException exception)
-        {
-            rejected = exception.Message.Contains("structurally invalid", StringComparison.OrdinalIgnoreCase);
-        }
-        Check.True(rejected, "transport rejects a malformed envelope after consuming its bounded frame");
-
-        await validClient.DisposeAsync();
-        Check.True(await validServer.ReceiveAsync(timeout.Token) is null,
-            "server observes the peer close before the send-failure regression");
-        var closedPeerSend = validServer.SendAsync(new CoOpEnvelope
-        {
-            Type = CoOpMessageType.Disconnect,
-            PlayerId = 1,
-            Message = new string('X', CoOpEnvelopeValidator.MaximumMessageLength)
-        }, timeout.Token);
-        var closedPeerCompletion = await Task.WhenAny(closedPeerSend, Task.Delay(TimeSpan.FromSeconds(1)));
-        Check.True(ReferenceEquals(closedPeerCompletion, closedPeerSend),
-            "an in-flight send completes or faults promptly after peer-side close");
-        try { await closedPeerSend; } catch (Exception exception) when (exception is IOException or OperationCanceledException) { }
-    }
-
-    private static async Task CoOpReconnectTransportAsync()
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await using var host = new LanCoOpHost(0, "RETURN");
-        host.Start();
-
-        var firstAccept = host.AcceptPlayerAsync(timeout.Token);
-        await using (var firstClient = await LanCoOpClient.ConnectAsync("localhost", host.Port, "return", timeout.Token))
-        await using (var firstServer = await firstAccept)
-        {
-            await firstClient.SendAsync(new CoOpEnvelope { Type = CoOpMessageType.Disconnect, PlayerId = 2 }, timeout.Token);
-            Check.Equal(CoOpMessageType.Disconnect, (await firstServer.ReceiveAsync(timeout.Token))!.Type, "first connection is active");
-        }
-
-        var secondAccept = host.AcceptPlayerAsync(timeout.Token);
-        await using var secondClient = await LanCoOpClient.ConnectAsync("localhost", host.Port, "return", timeout.Token);
-        await using var secondServer = await secondAccept;
-        var authoritative = SessionWithWave();
-        for (var index = 0; index < 1500; index++)
-        {
-            authoritative.Projectiles.Add(new ProjectileInstance(
-                new Vector2(100 + index % 400, 120 + index % 300),
-                new Vector2(700, 500),
-                null,
-                240,
-                ProjectileKind.ImpactPoint,
-                0,
-                new DamagePayload { Damage = 12 },
-                Color.Cyan,
-                5));
-        }
-        var snapshot = authoritative.CaptureCoOpState(7, 0b01, false);
-        await secondServer.SendAsync(new CoOpEnvelope { Type = CoOpMessageType.StateSnapshot, PlayerId = 1, Tick = 7, State = snapshot }, timeout.Token);
-        var received = await secondClient.ReceiveAsync(timeout.Token);
-        Check.Equal(CoOpMessageType.StateSnapshot, received!.Type, "same listener accepts returning player");
-        Check.Equal(7L, received.State!.Tick, "authoritative reconnect state survives transport");
-        Check.Equal(1500, received.State.Projectiles.Count, "dense compressed projectile state survives reconnect transport");
-        var restored = GameSession.RestoreCoOpState(authoritative.Content, received.State, 2);
-        Check.Equal(SessionChecksum.Compute(authoritative, 7), SessionChecksum.Compute(restored, 7),
-            "dense authoritative state remains identical after framing, compression, transport, validation, and reconstruction");
-    }
-
-    private static void CoOpWaveReady()
-    {
-        var ready = new CoOpWaveReadyCoordinator();
-        Check.True(ready.RegisterReady(2, true, true), "player two can ready");
-        Check.True(ready.IsReady(2), "player two ready is visible");
-        Check.True(!ready.StartQueued, "one player cannot start co-op wave");
-        Check.True(!ready.RegisterReady(2, true, true), "duplicate ready is ignored");
-        Check.True(ready.RegisterReady(1, true, true), "player one can ready");
-        Check.True(ready.StartQueued, "both players queue the wave");
-        Check.True(ready.EarlyBonusQueued, "second ready locks an available early bonus");
-        Check.Equal("WAIT P2 | EARLY +20 | 8s",
-            UIManager.CoOpWaveButtonLabel(1, 1, 0b01, false, false, 7.1f),
-            "ready player retains the visible early timer");
-        Check.Equal("JOIN P1 | EARLY +20 | 8s",
-            UIManager.CoOpWaveButtonLabel(2, 1, 0b01, false, false, 7.1f),
-            "joining player sees the same early timer");
-        Check.Equal("P1 READY | P2 WAIT",
-            UIManager.CoOpReadyStatusLabel(0b01),
-            "sidebar identifies readiness for each player");
-        Check.Equal("STARTING | +20 LOCKED",
-            UIManager.CoOpWaveButtonLabel(1, 1, 0b11, true, true, 0),
-            "queued start communicates the locked reward");
-        ready.Reset();
-        Check.Equal(0, ready.ReadyMask, "ready state resets for next wave");
-        Check.True(!ready.EarlyBonusQueued, "early reward state resets for next wave");
-        Check.True(!ready.RegisterReady(1, false, true), "ready is rejected outside preparation");
-
-        Check.True(ready.RegisterReady(1, true, true), "first player can ready during early window");
-        Check.True(ready.RegisterReady(2, true, false), "second player can ready after early window");
-        Check.True(!ready.EarlyBonusQueued, "first ready alone cannot preserve an expired bonus");
-    }
-
-    private static void CoOpInvalidCode()
-    {
-        CoOpInvalidCodeAsync().GetAwaiter().GetResult();
-    }
-
-    private static async Task CoOpInvalidCodeAsync()
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await using var host = new LanCoOpHost(0, "RIGHT1");
-        host.Start();
-        var acceptTask = host.AcceptPlayerAsync(timeout.Token);
-        var clientRejected = false;
-        try
-        {
-            await using var ignored = await LanCoOpClient.ConnectAsync(host.Port, "WRONG2", timeout.Token);
-        }
-        catch (InvalidDataException)
-        {
-            clientRejected = true;
-        }
-        var hostRejected = false;
-        try
-        {
-            await acceptTask;
-        }
-        catch (InvalidDataException)
-        {
-            hostRejected = true;
-        }
-        Check.True(clientRejected, "client rejects invalid join code");
-        Check.True(hostRejected, "host rejects invalid join code");
-    }
-
-    private static void CoOpIncompatibleBuild()
-    {
-        CoOpIncompatibleBuildAsync().GetAwaiter().GetResult();
-    }
-
-    private static async Task CoOpIncompatibleBuildAsync()
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await using var host = new LanCoOpHost(0, "MATCH1", "HOST-BUILD");
-        host.Start();
-        var acceptTask = host.AcceptPlayerAsync(timeout.Token);
-        var clientRejected = false;
-        try
-        {
-            await using var ignored = await LanCoOpClient.ConnectAsync("localhost", host.Port, "MATCH1", timeout.Token, "CLIENT-BUILD");
-        }
-        catch (InvalidDataException exception)
-        {
-            clientRejected = exception.Message.Contains("do not match", StringComparison.OrdinalIgnoreCase);
-        }
-        try { await acceptTask; } catch (InvalidDataException) { }
-        Check.True(clientRejected, "client gets a clear incompatible-build rejection");
-    }
-
-    private static void OnlineEndpointParsing()
-    {
-        var defaultPort = OnlineHostEndpoint.Parse("203.0.113.10", 28741);
-        Check.Equal("203.0.113.10", defaultPort.Host, "public IPv4 host parsed");
-        Check.Equal(28741, defaultPort.Port, "default online port parsed");
-        var named = OnlineHostEndpoint.Parse("friend.example:30123", 28741);
-        Check.Equal("friend.example", named.Host, "DNS host parsed");
-        Check.Equal(30123, named.Port, "explicit online port parsed");
-        var ipv6 = OnlineHostEndpoint.Parse("[2001:db8::1]:28742", 28741);
-        Check.Equal("2001:db8::1", ipv6.Host, "IPv6 host parsed");
-        Check.Equal(28742, ipv6.Port, "IPv6 port parsed");
-
-        var hostUi = new UIManager(null!);
-        Check.Equal(UiAction.OpenCoOpSetup, hostUi.HandleCoOpMenu(WorldInput(Vector2.Zero) with { EnterPressed = true }),
-            "online menu defaults keyboard focus to host configuration");
-        var backUi = new UIManager(null!);
-        backUi.HandleCoOpMenu(WorldInput(Vector2.Zero) with { NavigateDownPressed = true });
-        Check.Equal(UiAction.MainMenu, backUi.HandleCoOpMenu(WorldInput(Vector2.Zero) with { EnterPressed = true }),
-            "online menu arrows skip an unavailable Join action and reach Back");
-
-        var ui = new UIManager(null!);
-        ui.HandleCoOpMenu(WorldInput(Vector2.Zero) with { TextEntered = "friend.example" });
-        ui.HandleCoOpMenu(WorldInput(Vector2.Zero) with { TabPressed = true });
-        ui.HandleCoOpMenu(WorldInput(Vector2.Zero) with { TextEntered = "AB12CD" });
-        Check.Equal("friend.example", ui.JoinHostInput, "keyboard host entry remains in the address field");
-        Check.Equal("AB12CD", ui.JoinCodeInput, "Tab switches keyboard entry to the join-code field");
-        Check.Equal(UiAction.JoinCoOp, ui.HandleCoOpMenu(WorldInput(Vector2.Zero) with { EnterPressed = true }),
-            "Enter joins after both keyboard fields are complete");
-        ui.SetCoOpLobbyStatus("HOSTING ONLINE CO-OP", "Share this code with your friend.", "Q7M2XP");
-        Check.Equal(UiAction.None, ui.HandleCoOpLobby(WorldInput(Vector2.Zero) with { CopyPressed = true }),
-            "copying the host join code keeps the lobby open");
-        Check.True(ui.CoOpLobbyCopyStatus is "COPIED" or "CLIPBOARD UNAVAILABLE",
-            "host lobby reports the join-code copy result");
-        Check.Equal(UiAction.None, ui.HandleCoOpReconnect(WorldInput(Vector2.Zero) with { CopyPressed = true }),
-            "copying the host rejoin code keeps the preserved session open");
-        Check.True(ui.CoOpLobbyCopyStatus is "COPIED" or "CLIPBOARD UNAVAILABLE",
-            "reconnect overlay reports the rejoin-code copy result");
-        Check.Equal(UiAction.MainMenu, ui.HandleCoOpReconnect(WorldInput(Vector2.Zero) with { EscapePressed = true }),
-            "reconnect Escape remains the explicit leave-session action");
-    }
-
-    private static void BuildFingerprintContentCoverage()
-    {
-        var directory = Path.Combine(Path.GetTempPath(), $"MaximalBastionFingerprint-{Guid.NewGuid():N}");
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(directory, "Maps"));
-            File.WriteAllText(Path.Combine(directory, "Towers.json"), "{\"version\":1}");
-            File.WriteAllText(Path.Combine(directory, "Maps", "Arena.json"), "{\"id\":\"arena\"}");
-            var baseline = BuildFingerprint.Compute(directory);
-            Check.Equal(64, baseline.Length, "build fingerprint uses a full SHA-256 digest");
-            Check.Equal(baseline, BuildFingerprint.Compute(directory), "build fingerprint is repeatable");
-
-            File.WriteAllText(Path.Combine(directory, "notes.txt"), "non-authoritative");
-            Check.Equal(baseline, BuildFingerprint.Compute(directory), "non-JSON files do not affect gameplay compatibility");
-            File.WriteAllText(Path.Combine(directory, "Maps", "Arena.json"), "{\"id\":\"changed\"}");
-            Check.True(!baseline.Equals(BuildFingerprint.Compute(directory), StringComparison.Ordinal),
-                "nested campaign content changes the compatibility fingerprint");
-        }
-        finally
-        {
-            if (Directory.Exists(directory)) Directory.Delete(directory, true);
-        }
+        Check.Equal(SessionChecksum.Compute(original, originalRunner.Tick), SessionChecksum.Compute(restored, restoredRunner.Tick),
+            "runtime snapshot soak starts from identical authoritative state");
+        originalRunner.RunTicks(500);
+        restoredRunner.RunTicks(500);
+        Check.Equal(SessionChecksum.Compute(original, originalRunner.Tick), SessionChecksum.Compute(restored, restoredRunner.Tick),
+            "restored sessions remain identical through combat, kills, and cooldowns");
+        Check.Equal(original.Economy.TotalKills, restored.Economy.TotalKills, "runtime snapshot preserves total kills");
+        Check.Equal(original.Statistics.Towers.Sum(value => value.Damage), restored.Statistics.Towers.Sum(value => value.Damage),
+            "runtime snapshot soak preserves final tower telemetry");
     }
 
     private static void ContentIdentityValidation()
@@ -6055,13 +5083,9 @@ internal static class Program
                    GameConstants.TowerMinimumGap,
             "assisted tower preview respects the authored minimum gap");
         var snappedPosition = session.PlacementPreviewPosition;
-        var placementCommands = new List<GameCommand>();
-        session.HandleWorldInput(WorldInput(nearGap) with { LeftPressed = true }, placementCommands.Add, 2);
-        Check.Equal(1, placementCommands.Count, "assisted tower click emits one network command");
-        Check.Nearly(snappedPosition.X, placementCommands[0].X,
-            "network tower command uses the visible snapped x position");
-        Check.Nearly(snappedPosition.Y, placementCommands[0].Y,
-            "network tower command uses the visible snapped y position");
+        session.HandleWorldInput(WorldInput(nearGap) with { LeftPressed = true });
+        Check.Equal(2, session.Towers.Count, "assisted tower click places one tower");
+        Check.Equal(snappedPosition, session.Towers[1].Position, "tower uses the visible snapped position");
         session.BeginPlacement("tower");
         session.HandleWorldInput(WorldInput(new Vector2(500, 500)));
         Check.True(!session.HasPlacementPreview,
@@ -6170,20 +5194,11 @@ internal static class Program
         Check.Equal(content.Maps.Count, mapEndlessSignatures.Count,
             "each authored arena retains a distinct first endless formation");
 
-        var mirroredHost = SessionWithWave();
-        var mirroredClient = SessionWithWave();
-        Check.True(mirroredHost.StartNextWave() && mirroredClient.StartNextWave(), "start mirrored finales");
-        ResolveSingleEnemyWave(mirroredHost);
-        ResolveSingleEnemyWave(mirroredClient);
-        var command = new GameCommand { Sequence = 1, ClientRequestId = 1, PlayerId = 2, Type = GameCommandType.ContinueEndless };
-        var hostRunner = new DeterministicSessionRunner(mirroredHost);
-        var clientRunner = new DeterministicSessionRunner(mirroredClient);
-        Check.True(hostRunner.Schedule(0, command) && clientRunner.Schedule(0, command), "schedule mirrored co-op continuation");
-        hostRunner.RunTicks(1);
-        clientRunner.RunTicks(1);
-        Check.True(mirroredHost.IsEndlessMode && !mirroredHost.IsVictory, "co-op continuation command resumes the match");
-        Check.Equal(SessionChecksum.Compute(mirroredHost, hostRunner.Tick), SessionChecksum.Compute(mirroredClient, clientRunner.Tick),
-            "co-op endless continuation remains synchronized");
+        var finale = SessionWithWave();
+        Check.True(finale.StartNextWave(), "start last wave");
+        ResolveSingleEnemyWave(finale);
+        Check.True(GameCommandProcessor.Apply(finale, new GameCommand { Type = GameCommandType.ContinueEndless }).Accepted &&
+                   finale.IsEndlessMode && !finale.IsVictory, "continuation command starts Endless");
     }
 
     private static void EarlyWaveCallReward()
@@ -6206,33 +5221,11 @@ internal static class Program
         Check.True(session.AnnouncementTitle is null && session.AnnouncementSubtitle is null && session.AnnouncementRemaining == 0,
             "a normally started wave has no battlefield announcement");
 
-        var lockedBonus = SessionWithWaves(2);
-        Check.True(lockedBonus.StartNextWave(), "start co-op bonus setup wave");
-        ResolveSingleEnemyWave(lockedBonus);
-        var lockedReady = new CoOpWaveReadyCoordinator();
-        Check.True(lockedReady.RegisterReady(1, true, true), "first co-op player readies during timer");
-        Check.True(lockedReady.RegisterReady(2, true, true), "second co-op player readies during timer");
-        for (var index = 0; index < 101; index++) lockedBonus.Update(0.1f);
-        Check.True(lockedBonus.StartNextWave(lockedReady.EarlyBonusQueued), "delayed network command starts locked early wave");
-        Check.Equal(GameConstants.EarlyStartBonus, lockedBonus.Economy.EarlyStartCreditsEarned,
-            "network input delay cannot erase a bonus locked by both ready players");
-
-        var expiredBonus = SessionWithWaves(2);
-        Check.True(expiredBonus.StartNextWave(), "start expired bonus setup wave");
-        ResolveSingleEnemyWave(expiredBonus);
-        var expiredReady = new CoOpWaveReadyCoordinator();
-        Check.True(expiredReady.RegisterReady(1, true, true), "first player readies before expiration");
-        for (var index = 0; index < 101; index++) expiredBonus.Update(0.1f);
-        Check.True(expiredReady.RegisterReady(2, true, false), "second player readies after expiration");
-        Check.True(expiredBonus.StartNextWave(expiredReady.EarlyBonusQueued), "late co-op readiness still starts wave");
-        Check.Equal(0, expiredBonus.Economy.EarlyStartCreditsEarned,
-            "one early ready cannot preserve the bonus after the second player waits too long");
-
         var automatic = SessionWithWaves(3);
         Check.True(!automatic.TryAutoStartNextWave(true, 0), "auto-start preserves manual opening setup");
         Check.True(automatic.StartNextWave(), "start instant auto-start setup wave");
         ResolveSingleEnemyWave(automatic);
-        Check.Equal("AUTO STARTING", UIManager.SoloWaveButtonLabel(automatic, true, 0),
+        Check.Equal("AUTO STARTING", UIManager.WaveButtonLabel(automatic, true, 0),
             "HUD exposes an instant automatic call");
         Check.True(automatic.TryAutoStartNextWave(true, 0), "zero-second auto-start launches immediately");
         Check.Equal(GameConstants.EarlyStartBonus, automatic.Economy.EarlyStartCreditsEarned,
@@ -6241,7 +5234,7 @@ internal static class Program
         var shortAutomatic = SessionWithWaves(2);
         Check.True(shortAutomatic.StartNextWave(), "start short auto-start setup wave");
         ResolveSingleEnemyWave(shortAutomatic);
-        Check.True(UIManager.SoloWaveButtonLabel(shortAutomatic, true, 3).StartsWith("AUTO 3s", StringComparison.Ordinal),
+        Check.True(UIManager.WaveButtonLabel(shortAutomatic, true, 3).StartsWith("AUTO 3s", StringComparison.Ordinal),
             "HUD exposes the configured automatic countdown");
         for (var index = 0; index < 20; index++) shortAutomatic.Update(0.1f);
         Check.True(!shortAutomatic.TryAutoStartNextWave(true, 3), "short cadence waits for its configured break");
@@ -6257,78 +5250,6 @@ internal static class Program
         Check.True(fullBreakAutomatic.TryAutoStartNextWave(true, 10), "full-break cadence launches after intermission");
         Check.Equal(GameConstants.EarlyStartBonus, fullBreakAutomatic.Economy.EarlyStartCreditsEarned,
             "a configured full-break cadence earns the advance-commitment reward");
-
-        var automaticCoOp = SessionWithWaves(2);
-        Check.True(automaticCoOp.StartNextWave(), "start co-op auto-start guard setup wave");
-        ResolveSingleEnemyWave(automaticCoOp);
-        for (var index = 0; index < 101; index++) automaticCoOp.Update(0.1f);
-        automaticCoOp.ConfigureCoOp(1);
-        Check.True(!automaticCoOp.TryAutoStartNextWave(true),
-            "a local setting cannot bypass shared co-op wave readiness");
-
-        var pausedCountdown = SessionWithWaves(2);
-        pausedCountdown.ConfigureCoOp(1);
-        Check.True(pausedCountdown.StartNextWave(), "start shared-pause countdown setup wave");
-        ResolveSingleEnemyWave(pausedCountdown);
-        pausedCountdown.SetSpeed(2);
-        var countdownBeforePause = pausedCountdown.IntermissionRemaining;
-        var simulatedBeforePause = pausedCountdown.Statistics.SimulatedSeconds;
-        var pausedReady = new CoOpWaveReadyCoordinator();
-        Check.True(pausedReady.RegisterReady(1, true, true), "first player readies before shared pause");
-        Check.True(pausedCountdown.SetCoOpPaused(true, 1), "pause during early-call countdown");
-        var pausedState = pausedCountdown.CaptureCoOpState(0, pausedReady.ReadyMask, false);
-        var mirroredCountdown = GameSession.RestoreCoOpState(pausedCountdown.Content, pausedState, 2);
-        var pausedHostRunner = new DeterministicSessionRunner(pausedCountdown);
-        var pausedPeerRunner = new DeterministicSessionRunner(mirroredCountdown);
-        var pausedChecksum = SessionChecksum.Compute(pausedCountdown, 0);
-        pausedHostRunner.RunTicks(720);
-        pausedPeerRunner.RunTicks(720);
-        Check.Nearly(countdownBeforePause, pausedCountdown.IntermissionRemaining,
-            "shared pause preserves the early-call deadline beyond a full intermission");
-        Check.Nearly(simulatedBeforePause, pausedCountdown.Statistics.SimulatedSeconds,
-            "shared pause freezes scored simulation time");
-        Check.Equal(pausedChecksum, SessionChecksum.Compute(pausedCountdown, 0),
-            "paused deterministic ticks do not mutate authoritative countdown state");
-        Check.Equal(SessionChecksum.Compute(pausedCountdown, pausedHostRunner.Tick),
-            SessionChecksum.Compute(mirroredCountdown, pausedPeerRunner.Tick),
-            "a reconnected peer preserves the same paused countdown and checksum");
-        var resume = new GameCommand { Sequence = 1, PlayerId = 2, Type = GameCommandType.SetPaused, Paused = false };
-        Check.True(pausedHostRunner.Schedule(pausedHostRunner.Tick, resume) &&
-                   pausedPeerRunner.Schedule(pausedPeerRunner.Tick, resume), "schedule mirrored countdown resume");
-        pausedHostRunner.RunTicks(30);
-        pausedPeerRunner.RunTicks(30);
-        Check.Nearly(countdownBeforePause - 1, pausedCountdown.IntermissionRemaining,
-            "resumed countdown advances one second in half a second at double speed without catch-up");
-        Check.True(pausedReady.RegisterReady(2, pausedCountdown.CanStartWave, pausedCountdown.IntermissionRemaining > 0),
-            "second player can ready after the preserved countdown resumes");
-        Check.True(pausedReady.EarlyBonusQueued, "pause preserves the second player's early-call eligibility");
-        Check.True(pausedCountdown.StartNextWave(pausedReady.EarlyBonusQueued) &&
-                   mirroredCountdown.StartNextWave(pausedReady.EarlyBonusQueued), "mirrored ready calls start the next wave");
-        Check.Equal(GameConstants.EarlyStartBonus, pausedCountdown.Economy.EarlyStartCreditsEarned,
-            "the preserved early-call window awards the bonus once");
-        Check.Equal(SessionChecksum.Compute(pausedCountdown, pausedHostRunner.Tick),
-            SessionChecksum.Compute(mirroredCountdown, pausedPeerRunner.Tick), "resume and early reward remain synchronized");
-
-        var queuedDuringPause = SessionWithWaves(2);
-        queuedDuringPause.ConfigureCoOp(1);
-        Check.True(queuedDuringPause.StartNextWave(), "start queued-ready pause setup wave");
-        ResolveSingleEnemyWave(queuedDuringPause);
-        Check.True(queuedDuringPause.SetCoOpPaused(true), "pause before a committed wave command arrives");
-        Check.True(GameCommandProcessor.Apply(queuedDuringPause, new GameCommand
-        {
-            PlayerId = 1, Type = GameCommandType.StartWave, EarlyStartEligible = true
-        }).Accepted, "a wave call committed before pause may enter the shared state");
-        var queuedSimulationTime = queuedDuringPause.Statistics.SimulatedSeconds;
-        queuedDuringPause.Update(1);
-        Check.True(queuedDuringPause.CurrentWave == 2 && queuedDuringPause.Enemies.Count == 0,
-            "a committed wave stays unspawned while shared pause is active");
-        Check.Nearly(queuedSimulationTime, queuedDuringPause.Statistics.SimulatedSeconds,
-            "committed wave entry does not resume paused simulation");
-        Check.Equal(GameConstants.EarlyStartBonus, queuedDuringPause.Economy.EarlyStartCreditsEarned,
-            "the committed wave retains its locked early bonus");
-        Check.True(queuedDuringPause.SetCoOpPaused(false), "resume the committed wave");
-        queuedDuringPause.StepFixed();
-        Check.Equal(1, queuedDuringPause.Enemies.Count, "the committed wave starts spawning only after resume");
     }
 
     private static void ResolveSingleEnemyWave(GameSession session)
@@ -6547,7 +5468,7 @@ internal static class Program
         };
         first.Projectiles.Add(plain);
         second.Projectiles.Add(styled);
-        Check.Equal(JsonSerializer.Serialize(plain.CaptureCoOpState()), JsonSerializer.Serialize(styled.CaptureCoOpState()),
+        Check.Equal(JsonSerializer.Serialize(plain.CaptureRuntimeState()), JsonSerializer.Serialize(styled.CaptureRuntimeState()),
             "local attack appearance does not change synchronized projectile state");
         Check.Equal(SessionChecksum.Compute(first, 17), SessionChecksum.Compute(second, 17),
             "local attack appearance does not change simulation checksums");
@@ -6629,7 +5550,7 @@ internal static class Program
         var shell = session.Projectiles.Projectiles.Single();
         Check.True(shell.AimPoint.X > target.Position.X + 5, "mortar leads moving target");
         Check.Nearly(0, shell.Payload.Status?.Magnitude ?? 0, "mortar no longer hides a slow effect");
-        Check.Equal(3, shell.CaptureCoOpState().SplashTargetLimit, "mortar cap survives active-projectile snapshots");
+        Check.Equal(3, shell.CaptureRuntimeState().SplashTargetLimit, "mortar cap survives active-projectile snapshots");
 
         var slowedSession = Session();
         var slowedTarget = new EnemyInstance(8, slowedSession.Content.Enemies["enemy"], slowedSession.Map.Path, 1, 1);
@@ -6712,8 +5633,8 @@ internal static class Program
             Session = breakerSession
         });
         var breakerShell = breakerSession.Projectiles.Projectiles.Single();
-        Check.Equal(3, breakerShell.CaptureCoOpState().SplashTargetLimit, "armor projectile forwards its target cap");
-        Check.Nearly(1.5f, breakerShell.CaptureCoOpState().PriorityDamageMultiplier,
+        Check.Equal(3, breakerShell.CaptureRuntimeState().SplashTargetLimit, "armor projectile forwards its target cap");
+        Check.Nearly(1.5f, breakerShell.CaptureRuntimeState().PriorityDamageMultiplier,
             "priority damage survives active-projectile snapshots");
         breakerSession.Projectiles.Update(1, breakerSession);
         Check.Equal(3, breakerCrowd.Count(enemy => enemy.Health < enemy.MaxHealth),
@@ -6796,7 +5717,7 @@ internal static class Program
             "Ricochet flight and landing expire without further gameplay or damage changes");
         var projectileState = new ProjectileInstance(tower.Position, crowd[0].Position, crowd[0], 500,
             ProjectileKind.Homing, 0, new DamagePayload { Damage = 10 }, Color.Blue, 3,
-            ricochetRange: 72, ricochetDamageMultiplier: 0.6f).CaptureCoOpState();
+            ricochetRange: 72, ricochetDamageMultiplier: 0.6f).CaptureRuntimeState();
         Check.Nearly(72, projectileState.RicochetRange, "Rapid ricochet reach survives active-projectile snapshots");
         Check.Nearly(0.6f, projectileState.RicochetDamageMultiplier, "Rapid ricochet damage survives active-projectile snapshots");
         var rapid = new ContentLoader(Path.Combine(AppContext.BaseDirectory, "ContentData")).Load()
@@ -6830,7 +5751,7 @@ internal static class Program
         });
         var shell = session.Projectiles.Projectiles.Single();
         Check.Equal(ProjectileKind.Homing, shell.Kind, "Piercing Round tracks its priority target instead of firing at stale ground");
-        Check.Equal(2, shell.CaptureCoOpState().SplashTargetLimit, "Piercing Round forwards its strict two-target cap");
+        Check.Equal(2, shell.CaptureRuntimeState().SplashTargetLimit, "Piercing Round forwards its strict two-target cap");
         session.Projectiles.Update(1, session);
         Check.Equal(2, crowd.Count(enemy => enemy.Health < enemy.MaxHealth),
             "Piercing Round punches through only one nearby escort");
@@ -7168,10 +6089,9 @@ internal static class Program
         session.HandleWorldInput(WorldInput(new Vector2(20, 61)));
         Check.Equal(PlacementFailure.None, session.PlacementFailure, "endpoint cursor snaps to legal clearance");
         Check.Nearly(48, session.PlacementPreviewPosition.X, "endpoint preview uses first legal path position");
-        var deploymentCommands = new List<GameCommand>();
-        session.HandleWorldInput(WorldInput(new Vector2(20, 61)) with { LeftPressed = true }, deploymentCommands.Add);
-        Check.Equal(1, deploymentCommands.Count, "assisted plate click emits one command");
-        Check.Nearly(48, deploymentCommands[0].X, "network command uses the visible snapped position");
+        session.HandleWorldInput(WorldInput(new Vector2(20, 61)) with { LeftPressed = true });
+        Check.Nearly(48, session.EmergencyDefenses.Single().Position.X, "Plate uses the visible snapped position");
+        session = Session();
 
         Check.True(session.TryDeployEmergencyDefense(position), "deploy stored plate");
         Check.Equal(0, session.EmergencyInventory, "stored plate consumed");
@@ -7355,11 +6275,11 @@ internal static class Program
         Check.Throws<InvalidDataException>(() => GameSession.RestoreSaveGame(legacyForgeSession.Content, legacyForgeSave),
             "current checkpoints reject an out-of-range Forge timer");
 
-        var strictNetworkForge = legacyForgeSession.CaptureCoOpState(0, 0, false);
-        strictNetworkForge.Generator!.ProductionRemaining = currentForgeInterval + 4;
-        Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(
-                legacyForgeSession.Content, strictNetworkForge, 2),
-            "network snapshots still reject an out-of-range Forge timer");
+        var strictRuntimeForge = legacyForgeSession.CaptureRuntimeState(0);
+        strictRuntimeForge.Generator!.ProductionRemaining = currentForgeInterval + 4;
+        Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(
+                legacyForgeSession.Content, strictRuntimeForge),
+            "runtime snapshots still reject an out-of-range Forge timer");
 
         var authoredContent = new ContentLoader(Path.Combine(AppContext.BaseDirectory, "ContentData")).Load();
         var edgeSession = new GameSession(authoredContent, "foundry_loop");
@@ -7415,16 +6335,15 @@ internal static class Program
         var legacyRoot = Path.Combine(Path.GetTempPath(), "MaximalBastion.Tests", Guid.NewGuid().ToString("N"));
         try
         {
-            var solo = SessionWithWaves(2);
-            Check.True(solo.StartNextWave(), "start solo slot wave");
-            ResolveSingleEnemyWave(solo);
+            var first = SessionWithWaves(2);
+            Check.True(first.StartNextWave(), "start first run");
+            ResolveSingleEnemyWave(first);
 
-            var coOp = SessionWithWaves(2);
-            coOp.ConfigureCoOp(1);
-            Check.True(coOp.TryPlaceTower("tower", new Vector2(50, 200), 2), "place player-two tower before co-op save");
-            Check.True(coOp.StartNextWave(), "start co-op slot wave");
-            ResolveSingleEnemyWave(coOp);
-            Check.True(coOp.CanSaveCheckpoint, "co-op host can save at a safe intermission");
+            var built = SessionWithWaves(2);
+            Check.True(built.TryPlaceTower("tower", new Vector2(50, 200)), "place tower in second run");
+            Check.True(built.StartNextWave(), "start second run");
+            ResolveSingleEnemyWave(built);
+            Check.True(built.CanSaveCheckpoint, "can save a built defense at intermission");
 
             var repository = new SaveSlotRepository(testRoot);
             Check.True(!repository.Exists, "empty dynamic save repository reports no checkpoint");
@@ -7432,30 +6351,29 @@ internal static class Program
             Check.Equal(2, emptySlots.Count, "an empty repository exposes one autosave and one manual slot");
             Check.True(!emptySlots.Single(slot => slot.Slot == SaveSlotRepository.AutosaveSlot).IsOccupied,
                 "autosave begins empty");
-            repository.Save(solo, 2);
-            repository.Save(coOp, 4);
+            repository.Save(first, 2);
+            repository.Save(built, 4);
             Check.True(repository.Exists, "metadata-only existence check detects dynamic saves");
             var slots = repository.GetSlots();
             Check.Equal(4, slots.Count, "autosave, occupied manual saves, and the next manual slot are enumerated");
-            Check.True(slots.Single(slot => slot.Slot == 2).IsOccupied, "solo slot is occupied");
-            Check.True(!slots.Single(slot => slot.Slot == 2).IsCoOp, "solo metadata remains solo");
-            Check.True(slots.Single(slot => slot.Slot == 4).IsCoOp, "co-op metadata is identified");
+            Check.True(slots.Single(slot => slot.Slot == 2).IsOccupied, "first run is saved");
+            Check.True(slots.Single(slot => slot.Slot == 4).IsOccupied, "second run is saved");
             Check.Equal(1, repository.FindFirstEmptySlot()!.Value, "new runs claim an empty slot instead of overwriting");
 
             foreach (var slot in new[] { 1, 3, 5, 6, 7, 8 })
-                repository.Save(slot % 2 == 0 ? coOp : solo, slot);
+                repository.Save(slot % 2 == 0 ? built : first, slot);
             slots = repository.GetSlots();
             Check.Equal(10, slots.Count, "manual save list expands beyond the old five-slot limit beside autosave");
             Check.Equal(9, repository.FindFirstEmptySlot()!.Value, "full initial pages allocate a new slot instead of overwriting");
             Check.True(slots.Where(slot => slot.Slot is >= 1 and <= 8).All(slot => slot.IsOccupied),
                 "all existing manual saves remain occupied after expansion");
 
-            repository.Save(solo, SaveSlotRepository.AutosaveSlot);
+            repository.Save(first, SaveSlotRepository.AutosaveSlot);
             Check.True(repository.GetSlots().Single(slot => slot.Slot == SaveSlotRepository.AutosaveSlot).IsOccupied,
                 "the dedicated autosave is independently discoverable");
-            solo.Economy.AddCredits(7);
-            repository.Save(solo, SaveSlotRepository.AutosaveSlot);
-            Check.Equal(solo.Economy.Credits, repository.LoadData(SaveSlotRepository.AutosaveSlot).Economy.Credits,
+            first.Economy.AddCredits(7);
+            repository.Save(first, SaveSlotRepository.AutosaveSlot);
+            Check.Equal(first.Economy.Credits, repository.LoadData(SaveSlotRepository.AutosaveSlot).Economy.Credits,
                 "autosave overwrites its single dedicated checkpoint");
             Check.True(repository.GetSlots().Single(slot => slot.Slot == 2).IsOccupied,
                 "autosave updates do not overwrite manual slots");
@@ -7469,21 +6387,20 @@ internal static class Program
                 "duplicating autosave leaves the rolling source intact");
             Check.True(repository.GetSlots().Single(slot => slot.Slot == duplicateSlot).IsOccupied,
                 "autosave duplicate is exposed as a protected manual slot");
-            var coOpDuplicateSlot = repository.Duplicate(4);
-            Check.Equal(10, coOpDuplicateSlot, "manual duplication continues into the next empty numbered slot");
-            Check.True(repository.GetSlots().Single(slot => slot.Slot == coOpDuplicateSlot).IsCoOp,
-                "duplicating a co-op save preserves its hosted-match identity");
-            Check.Equal(2, repository.Load(coOp.Content, coOpDuplicateSlot).Towers.Single().OwnerPlayerId,
-                "co-op duplication preserves complete shared-defense state");
+            var builtDuplicateSlot = repository.Duplicate(4);
+            Check.Equal(10, builtDuplicateSlot, "manual duplication continues into the next empty numbered slot");
+            Check.Equal(built.RunId, repository.LoadData(builtDuplicateSlot).RunId, "duplication preserves run identity");
+            Check.Equal(1, repository.Load(built.Content, builtDuplicateSlot).Towers.Count,
+                "duplication preserves the tower layout");
             slots = repository.GetSlots();
 
             var slotUi = new UIManager(null!);
             slotUi.ConfigureSaveSlots(slots, false);
-            Check.Equal(UiAction.HostSavedGame,
-                slotUi.HandleSaveSlots(WorldInput(new Vector2(595, 543)) with { LeftPressed = true }),
-                "every readable checkpoint can reopen as an online host");
+            Check.Equal(UiAction.ConfirmSaveSlot,
+                slotUi.HandleSaveSlots(WorldInput(new Vector2(430, 543)) with { LeftPressed = true }),
+                "load opens the selected autosave");
             Check.Equal(UiAction.DuplicateSaveSlot,
-                slotUi.HandleSaveSlots(WorldInput(new Vector2(755, 543)) with { LeftPressed = true }),
+                slotUi.HandleSaveSlots(WorldInput(new Vector2(640, 543)) with { LeftPressed = true }),
                 "load browser offers duplication for the selected autosave");
             slotUi.HandleSaveSlots(WorldInput(Vector2.Zero) with { NavigateDownPressed = true });
             Check.Equal(1, slotUi.SelectedSaveSlot, "save browser Down moves from autosave to the first manual slot");
@@ -7518,22 +6435,21 @@ internal static class Program
             Check.Equal(6, repository.FindFirstEmptySlot()!.Value, "deleted gap is reused before allocating a higher slot");
             Check.True(!repository.Delete(6), "deleting an already empty slot is harmless");
 
-            var restoredSolo = repository.Load(solo.Content, 2);
-            var restoredCoOp = repository.Load(coOp.Content, 4);
-            Check.True(!restoredSolo.IsCoOp, "solo slot restores as solo");
-            Check.True(restoredCoOp.IsCoOp, "co-op slot restores as a hosted co-op session");
-            Check.Equal(2, restoredCoOp.Towers.Single().OwnerPlayerId, "co-op tower ownership survives slot restore");
-            var coOpCredits = restoredCoOp.Economy.Credits;
-            var coOpWave = restoredCoOp.CurrentWave;
-            restoredCoOp.ConfigureSolo();
-            Check.True(!restoredCoOp.IsCoOp && !restoredCoOp.IsCoOpPaused && restoredCoOp.LocalPlayerId == 1,
-                "a co-op checkpoint can continue locally without shared-network state");
-            Check.Equal(coOpCredits, restoredCoOp.Economy.Credits, "solo continuation preserves shared credits");
-            Check.Equal(coOpWave, restoredCoOp.CurrentWave, "solo continuation preserves co-op wave progress");
+            var restored = repository.Load(first.Content, 2);
+            Check.Equal(0, restored.Towers.Count, "first layout remains empty");
+            var data = JsonSerializer.SerializeToNode(repository.LoadData(4))!.AsObject();
+            data["ExtraRunMetadata"] = true;
+            data["Towers"]![0]!["ExtraTowerMetadata"] = 2;
+            File.WriteAllText(repository.GetSlotPath(4), data.ToJsonString());
+            var restoredBuilt = repository.Load(built.Content, 4);
+            Check.Equal(1, restoredBuilt.Towers.Count, "unknown metadata does not discard a saved tower");
+            Check.Equal(built.RunId, restoredBuilt.RunId, "each save restores its own run identity");
+            Check.Equal(built.Economy.Credits, restoredBuilt.Economy.Credits, "save restores credits");
+            Check.Equal(built.CurrentWave, restoredBuilt.CurrentWave, "save restores wave progress");
 
             Directory.CreateDirectory(legacyRoot);
             var legacyRepository = new SaveSlotRepository(legacyRoot);
-            var legacyData = solo.CaptureSaveGame();
+            var legacyData = first.CaptureSaveGame();
             legacyData.SchemaVersion = SaveGameData.CurrentSchemaVersion - 1;
             legacyData.RunId = "";
             legacyData.DifficultyId = "";
@@ -7564,7 +6480,7 @@ internal static class Program
         SaveSlotInfo[] slots = [
             new(SaveSlotRepository.AutosaveSlot, true),
             new(1, true),
-            new(2, true, IsCoOp: true),
+            new(2, true),
             new(3, false),
             new(4, true, Error: "Unreadable checkpoint"),
             new(8, true)
@@ -7757,7 +6673,6 @@ internal static class Program
                         new TowerSaveData
                         {
                             Id = 7,
-                            OwnerPlayerId = 2,
                             DefinitionId = "needle_turret",
                             X = 200,
                             Y = 240,
@@ -7918,7 +6833,7 @@ internal static class Program
             var content = new ContentLoader(Path.Combine(AppContext.BaseDirectory, "ContentData")).Load();
             var session = new GameSession(content, "foundry_loop", "normal", "standard");
             var towerPosition = new Vector2(175, 193);
-            Check.True(session.TryPlaceTower("ember_coil", towerPosition, 2),
+            Check.True(session.TryPlaceTower("ember_coil", towerPosition),
                 "history inspection source places a tower");
             Check.True(RunHistoryEntry.FromSession(session).AutoProtocolUsed == false,
                 "a new run records that Auto has never been armed");
@@ -7942,23 +6857,21 @@ internal static class Program
             inspection.HandleInspectionInput(WorldInput(towerPosition) with { LeftPressed = true });
             Check.Equal(inspection.Towers[0].Id, inspection.SelectedTower!.Id,
                 "archived towers remain clickable for progression and lifetime-stat inspection");
-            Check.Equal(2, inspection.SelectedTower.OwnerPlayerId,
-                "archived tower inspection retains the original co-op builder identity");
             var runId = session.RunId;
             var restoredSave = GameSession.RestoreSaveGame(session.Content, session.CaptureSaveGame());
             Check.Equal(runId, restoredSave.RunId, "checkpoint restore preserves run identity");
-            var restoredNetwork = GameSession.RestoreCoOpState(session.Content, session.CaptureCoOpState(4, 0, false), 2);
-            Check.Equal(runId, restoredNetwork.RunId, "co-op resync preserves run identity");
-            Check.True(restoredSave.Statistics.AutoProtocolUsed == true && restoredNetwork.Statistics.AutoProtocolUsed == true,
-                "checkpoint and co-op restore preserve past Auto use after disarming");
-            var snapshot = session.CaptureCoOpState(4, 0, false);
+            var restoredRuntime = GameSession.RestoreRuntimeState(session.Content, session.CaptureRuntimeState(4));
+            Check.Equal(runId, restoredRuntime.RunId, "runtime restore preserves run identity");
+            Check.True(restoredSave.Statistics.AutoProtocolUsed == true && restoredRuntime.Statistics.AutoProtocolUsed == true,
+                "checkpoint and runtime restore preserve past Auto use after disarming");
+            var snapshot = session.CaptureRuntimeState(4);
             snapshot.Statistics.AutoProtocolUsed = false;
-            var neverArmed = GameSession.RestoreCoOpState(session.Content, snapshot, 2);
-            Check.True(SessionChecksum.Compute(neverArmed, 4) != SessionChecksum.Compute(restoredNetwork, 4),
-                "co-op checksums distinguish runs that armed and later disarmed Auto");
+            var neverArmed = GameSession.RestoreRuntimeState(session.Content, snapshot);
+            Check.True(SessionChecksum.Compute(neverArmed, 4) != SessionChecksum.Compute(restoredRuntime, 4),
+                "runtime checksums distinguish runs that armed and later disarmed Auto");
             snapshot.AutoOverdriveTowerId = session.Towers[0].Id;
-            Check.Throws<InvalidDataException>(() => GameSession.RestoreCoOpState(session.Content, snapshot, 2),
-                "co-op rejects an armed receiver paired with an explicit never-used flag");
+            Check.Throws<InvalidDataException>(() => GameSession.RestoreRuntimeState(session.Content, snapshot),
+                "snapshot validation rejects an armed receiver paired with an explicit never-used flag");
             var legacySave = session.CaptureSaveGame();
             legacySave.Statistics.AutoProtocolUsed = null;
             var legacySession = GameSession.RestoreSaveGame(session.Content, legacySave);
@@ -7988,7 +6901,6 @@ internal static class Program
             CompletedAtUtc = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc).AddDays(index),
             Victory = true,
             IsEndless = true,
-            IsCoOp = true,
             MapId = mapIds[index % mapIds.Length],
             MapName = mapIds[index % mapIds.Length],
             DifficultyId = difficultyIds[index / 16],
@@ -8029,22 +6941,22 @@ internal static class Program
         var progress = CareerProgression.Analyze(runs);
         Check.Equal(64, progress.CampaignsSecured, "career record counts secured campaigns");
         Check.Equal(4, progress.MapsSecured, "career record counts unique secured arenas");
-        Check.Equal(28, CareerProgression.AllMedals.Count, "career catalog exposes ordinary and exceptional run medals");
-        Check.Equal(56, progress.Achievements.Count, "career catalog exposes a complete long-term goal ladder");
-        Check.Equal(28, progress.MedalTypesUnlocked, "representative clears discover every run-medal type");
-        Check.Equal(56, progress.AchievementsUnlocked, "representative career completes every achievement category");
+        Check.Equal(27, CareerProgression.AllMedals.Count, "career catalog exposes ordinary and exceptional run medals");
+        Check.Equal(54, progress.Achievements.Count, "career catalog exposes a complete long-term goal ladder");
+        Check.Equal(CareerProgression.AllMedals.Count, progress.MedalTypesUnlocked, "representative clears discover every run-medal type");
+        Check.Equal(progress.Achievements.Count, progress.AchievementsUnlocked, "representative career completes every achievement category");
         Check.True(progress.Achievements.All(achievement => achievement.IsUnlocked),
             "representative clears unlock every authored career achievement");
         Check.True(progress.Achievements.GroupBy(achievement => achievement.Category)
-                .All(category => category.Count() == 8),
-            "achievement pages form complete eight-goal categories");
+                .Select(category => category.Count()).SequenceEqual(new[] { 8, 8, 8, 8, 8, 6, 8 }),
+            "each achievement category fits a single page, including the six Operations goals");
         Check.True(progress.Achievements.All(achievement =>
                 !achievement.Description.StartsWith("Earn the ", StringComparison.OrdinalIgnoreCase)),
             "career achievements do not duplicate a single run medal");
         var deepRunMedals = CareerProgression.MedalsFor(runs[0]).Select(medal => medal.Id).ToHashSet();
         Check.True(deepRunMedals.Contains("deep_endless") && deepRunMedals.Contains("apex_line") &&
-                   deepRunMedals.Contains("century_hold") && deepRunMedals.Contains("allied_hold"),
-            "a deep optimized co-op run earns its distinct endurance and alliance medals");
+                   deepRunMedals.Contains("century_hold"),
+            "a deep optimized run earns its endurance medals");
         Check.True(CareerProgression.MedalsFor(runs[1]).Any(medal => medal.Id == "bare_metal"),
             "a clear without permanent upgrades earns Bare Metal");
         Check.True(CareerProgression.MedalsFor(runs[60]).Any(medal => medal.Id == "entrenched_bastion"),
@@ -8057,16 +6969,16 @@ internal static class Program
     private static void TowerSpecializations()
     {
         var session = Session();
-        Check.True(session.TryPlaceTower("tower", new Vector2(50, 200), 2), "player two places branch tower");
+        Check.True(session.TryPlaceTower("tower", new Vector2(50, 200)), "place branch tower");
         var tower = session.Towers[0];
-        Check.True(session.TryUpgradeTower(tower.Id, 2), "upgrade into branch point");
+        Check.True(session.TryUpgradeTower(tower.Id), "upgrade into branch point");
         Check.True(tower.RequiresSpecialization, "branch choice required at level two");
-        Check.True(!session.TryUpgradeTower(tower.Id, 2), "linear final upgrade blocked");
-        Check.True(session.TrySpecializeTower(tower.Id, "alpha", 1), "other player selects specialization");
+        Check.True(!session.TryUpgradeTower(tower.Id), "linear final upgrade blocked");
+        Check.True(session.TrySpecializeTower(tower.Id, "alpha"), "selects specialization");
         Check.Equal("alpha", tower.SpecializationId!, "specialization identity");
         Check.Equal(2, tower.LevelIndex, "specialization reaches final level");
         Check.Nearly(30, tower.Level.Damage, "specialization level stats active");
-        Check.True(!session.TrySpecializeTower(tower.Id, "beta", 2), "branch choice is permanent");
+        Check.True(!session.TrySpecializeTower(tower.Id, "beta"), "branch choice is permanent");
         Check.Equal(1, session.Statistics.Towers.Single().Specializations["alpha"], "branch telemetry");
     }
 
@@ -8079,10 +6991,10 @@ internal static class Program
             new() { Id = "tempo", DisplayName = "Tempo Feed", ShortLabel = "TEMPO", Summary = "Faster", UpgradeCost = 50, DamageMultiplier = 0.9f, AttackSpeedMultiplier = 1.2f },
             new() { Id = "focus", DisplayName = "Focus Feed", ShortLabel = "FOCUS", Summary = "Harder", UpgradeCost = 50, DamageMultiplier = 1.2f, AttackSpeedMultiplier = 0.9f, RangeMultiplier = 1.1f }
         };
-        Check.True(session.TryPlaceTower("tower", new Vector2(50, 200), 2), "place doctrine tower");
+        Check.True(session.TryPlaceTower("tower", new Vector2(50, 200)), "place doctrine tower");
         var tower = session.Towers[0];
         Check.True(tower.RequiresDoctrine, "tier two requires an explicit doctrine");
-        Check.True(!session.TryUpgradeTower(tower.Id, 1), "linear tier two upgrade is blocked");
+        Check.True(!session.TryUpgradeTower(tower.Id), "linear tier two upgrade is blocked");
         var localUi = new UIManager(null!);
         localUi.HandleGameplayInput(WorldInput(Vector2.Zero) with { UpgradePressed = true }, session);
         Check.Equal("tempo", tower.DoctrineId!, "U chooses the first tier-two doctrine");
@@ -8100,22 +7012,12 @@ internal static class Program
         Check.Nearly(tower.Level.Damage, restored.Towers[0].Level.Damage, "checkpoint restores doctrine stats");
         var commandSession = Session();
         commandSession.Content.Towers["tower"].Tier2Doctrines = definition.Tier2Doctrines;
-        Check.True(commandSession.TryPlaceTower("tower", new Vector2(50, 200)), "place network doctrine tower");
+        Check.True(commandSession.TryPlaceTower("tower", new Vector2(50, 200)), "place alternate doctrine tower");
         var commandUi = new UIManager(null!);
-        GameCommand? command = null;
-        commandUi.HandleGameplayInput(WorldInput(Vector2.Zero) with { AlternateUpgradePressed = true }, commandSession,
-            value => command = value, 2);
-        Check.True(command is { Type: GameCommandType.ChooseDoctrine, DoctrineId: "focus", PlayerId: 2 },
-            "I routes the second doctrine through the co-op command stream");
-        Check.True(GameCommandProcessor.Apply(commandSession, command!).Accepted, "co-op doctrine command accepted");
-        Check.Equal("focus", commandSession.Towers[0].DoctrineId!, "co-op doctrine command applied");
-        command = null;
-        commandUi.HandleGameplayInput(WorldInput(Vector2.Zero) with { AlternateUpgradePressed = true }, commandSession,
-            value => command = value, 2);
-        Check.True(command is { Type: GameCommandType.SpecializeTower, SpecializationId: "beta", PlayerId: 2 },
-            "I routes the second final role through the co-op command stream");
-        Check.True(GameCommandProcessor.Apply(commandSession, command!).Accepted, "co-op final-role command accepted");
-        Check.Equal("beta", commandSession.Towers[0].SpecializationId!, "co-op final-role command applied");
+        commandUi.HandleGameplayInput(WorldInput(Vector2.Zero) with { AlternateUpgradePressed = true }, commandSession);
+        Check.Equal("focus", commandSession.Towers[0].DoctrineId!, "I chooses the second doctrine");
+        commandUi.HandleGameplayInput(WorldInput(Vector2.Zero) with { AlternateUpgradePressed = true }, commandSession);
+        Check.Equal("beta", commandSession.Towers[0].SpecializationId!, "I chooses the second final role");
 
         var branchMetrics = new TowerRunMetrics { TowerId = definition.Id };
         var branchTower = new TowerInstance(9, definition, Vector2.Zero);
@@ -8182,10 +7084,8 @@ internal static class Program
         Check.True(session.TryPlaceTower("tower", new Vector2(50, 200)), "place Apex test tower");
         var tower = session.Towers.Single();
         var apexUi = new UIManager(null!);
-        GameCommand? apexCommand = null;
-        apexUi.HandleGameplayInput(WorldInput(Vector2.Zero) with { ApexPressed = true }, session,
-            command => apexCommand = command, 2);
-        Check.True(apexCommand is null, "Apex hotkey does not buy an ordinary tower upgrade");
+        apexUi.HandleGameplayInput(WorldInput(Vector2.Zero) with { ApexPressed = true }, session);
+        Check.Equal(0, tower.LevelIndex, "Apex hotkey does not buy an ordinary tower upgrade");
         Check.True(session.TryUpgradeTower(tower.Id), "reach the tier two branch point");
         Check.True(session.TrySpecializeTower(tower.Id, "alpha"), "complete the tower's final role");
         var damageBefore = tower.Level.Damage;
@@ -8193,16 +7093,9 @@ internal static class Program
         var rangeBefore = tower.Level.Range;
         var investedBefore = tower.InvestedCredits;
         Check.True(session.CanApexUpgrade(tower), "maximum-level tower exposes its Apex promotion");
-        apexCommand = null;
-        apexUi.HandleGameplayInput(WorldInput(Vector2.Zero) with { UpgradePressed = true }, session,
-            command => apexCommand = command, 2);
-        Check.True(apexCommand is null, "U remains reserved for ordinary and branch upgrades at Apex eligibility");
-        apexUi.HandleGameplayInput(WorldInput(Vector2.Zero) with { ApexPressed = true }, session,
-            command => apexCommand = command, 2);
-        Check.True(apexCommand is { Type: GameCommandType.UpgradeTower } && apexCommand.EntityId == tower.Id,
-            "Apex hotkey emits the shared co-op upgrade command for the selected tower");
-        Check.True(GameCommandProcessor.Apply(session, apexCommand!).Accepted,
-            "either co-op player can buy the shared Apex promotion through its hotkey");
+        apexUi.HandleGameplayInput(WorldInput(Vector2.Zero) with { UpgradePressed = true }, session);
+        Check.True(!tower.IsApex, "U remains reserved for ordinary and branch upgrades at Apex eligibility");
+        apexUi.HandleGameplayInput(WorldInput(Vector2.Zero) with { ApexPressed = true }, session);
         Check.True(tower.IsApex, "Apex identity is stored on the tower");
         Check.Nearly(damageBefore * 1.25f, tower.Level.Damage, "Apex damage multiplier");
         Check.Nearly(rateBefore * 1.20f, tower.Level.AttacksPerSecond, "Apex fire-rate multiplier");
@@ -8236,12 +7129,12 @@ internal static class Program
             "checkpoint preserves the individual Apex Protocol cooldown");
         Check.True(restored.Towers.Single().IsOverdriven,
             "Entrenched checkpoints preserve autonomous Apex Protocol activity");
-        var peer = GameSession.RestoreCoOpState(seed.Content, session.CaptureCoOpState(41, 0, false), 2);
-        Check.True(peer.Towers.Single().IsApex, "co-op resynchronization preserves Apex progression");
-        Check.Nearly(tower.ApexProtocolCooldownRemaining, peer.Towers.Single().ApexProtocolCooldownRemaining,
-            "co-op resynchronization preserves the individual Apex Protocol cooldown");
-        Check.Equal(SessionChecksum.Compute(session, 41), SessionChecksum.Compute(peer, 41),
-            "Apex progression participates in deterministic co-op state");
+        var reconstructed = GameSession.RestoreRuntimeState(seed.Content, session.CaptureRuntimeState(41));
+        Check.True(reconstructed.Towers.Single().IsApex, "snapshot reconstruction preserves Apex progression");
+        Check.Nearly(tower.ApexProtocolCooldownRemaining, reconstructed.Towers.Single().ApexProtocolCooldownRemaining,
+            "snapshot reconstruction preserves the individual Apex Protocol cooldown");
+        Check.Equal(SessionChecksum.Compute(session, 41), SessionChecksum.Compute(reconstructed, 41),
+            "Apex progression participates in deterministic runtime state");
 
         var standardSave = new GameSession(seed.Content).CaptureSaveGame();
         standardSave.Economy.Credits = 10_000;
@@ -8290,18 +7183,18 @@ internal static class Program
     private static void TowerOverdrive()
     {
         var session = Session();
-        Check.True(session.TryPlaceTower("tower", new Vector2(50, 200), 2), "place overdrive tower");
+        Check.True(session.TryPlaceTower("tower", new Vector2(50, 200)), "place overdrive tower");
         var tower = session.Towers[0];
-        Check.True(session.TryOverdriveTower(tower.Id, 1), "other player activates overdrive");
+        Check.True(session.TryOverdriveTower(tower.Id), "activates overdrive");
         Check.Nearly(1.75f, session.GetEffectiveAttacksPerSecond(tower), "overdrive rate bonus");
         Check.Equal(1, session.Statistics.Towers.Single().Overdrives, "overdrive telemetry");
         Check.Equal(1, session.Statistics.ProtocolActivations, "run-wide protocol telemetry");
-        Check.True(!session.TryOverdriveTower(tower.Id, 2), "overdrive cooldown enforced");
+        Check.True(!session.TryOverdriveTower(tower.Id), "overdrive cooldown enforced");
         for (var index = 0; index < 51; index++) session.Update(0.1f);
         Check.True(!tower.IsOverdriven, "overdrive duration expires");
         Check.True(session.OverdriveCooldownRemaining > 0, "cooldown outlasts effect");
         for (var index = 0; index < 130; index++) session.Update(0.1f);
-        Check.True(session.TryOverdriveTower(tower.Id, 2), "overdrive recharges");
+        Check.True(session.TryOverdriveTower(tower.Id), "overdrive recharges");
         Check.Equal(2, session.Statistics.ProtocolActivations, "run-wide protocol count accumulates");
 
         var automatic = Session();
@@ -8320,7 +7213,7 @@ internal static class Program
         };
         Check.True(automatic.TryPlaceTower("tower", new Vector2(50, 200)), "place automatic protocol tower");
         var automaticTower = automatic.Towers[0];
-        Check.True(automatic.TryToggleAutoProtocol(automaticTower.Id, 2), "arm automatic protocol from player two");
+        Check.True(automatic.TryToggleAutoProtocol(automaticTower.Id), "arm automatic Protocol");
         automatic.SpawnEnemy("enemy", 1, 1);
         automatic.Update(0.1f);
         Check.True(automaticTower.IsOverdriven, "automatic protocol activates under configured pressure");
@@ -8371,7 +7264,7 @@ internal static class Program
         PurchaseCost = 100,
         Protocol = new TowerProtocolDefinition
         {
-            DisplayName = "Network Test",
+            DisplayName = "Protocol Test",
             Summary = "Tests recipient-aware automatic activation",
             DurationSeconds = 4,
             CooldownSeconds = 10,
@@ -8404,15 +7297,14 @@ internal static class Program
         foreach (var definition in authored.Towers.Values)
         {
             var session = new GameSession(content);
-            session.ConfigureCoOp(1);
             session.Economy.AddCredits(2_000);
-            Check.True(session.TryPlaceTower(definition.Id, new Vector2(50, 90), 2, false),
+            Check.True(session.TryPlaceTower(definition.Id, new Vector2(50, 90), false),
                 $"place {definition.Id} for Protocol verification");
             var tower = session.Towers.Single();
             TowerInstance? recipient = null;
             if (tower.IsSupport)
             {
-                Check.True(session.TryPlaceTower("needle_turret", new Vector2(110, 90), 1, false),
+                Check.True(session.TryPlaceTower("needle_turret", new Vector2(110, 90), false),
                     "place Signal Beacon Protocol recipient");
                 recipient = session.Towers.Single(candidate => candidate.Id != tower.Id);
                 session.Update(0);
@@ -8431,8 +7323,7 @@ internal static class Program
             var basePierce = session.GetEffectiveArmorPierce(tower, tower.Level.ArmorPierce);
             var baseHealth = enemy.Health;
 
-            Check.True(session.SetCoOpPaused(true, 1), $"pause {definition.Id} Protocol fixture");
-            Check.True(session.TryOverdriveTower(tower.Id, 1), $"activate {definition.Protocol.DisplayName}");
+            Check.True(session.TryOverdriveTower(tower.Id), $"activate {definition.Protocol.DisplayName}");
             session.Update(0);
             Check.Nearly(definition.Protocol.DurationSeconds, tower.OverdriveRemaining,
                 $"{definition.Id} authored Protocol duration");
@@ -8462,10 +7353,10 @@ internal static class Program
                     $"{definition.Id} burst applies its authored status");
             }
 
-            var snapshot = session.CaptureCoOpState(31, 0, false);
-            var peer = GameSession.RestoreCoOpState(content, snapshot, 2);
-            Check.Equal(SessionChecksum.Compute(session, 31), SessionChecksum.Compute(peer, 31),
-                $"{definition.Id} active Protocol effect survives co-op reconstruction");
+            var snapshot = session.CaptureRuntimeState(31);
+            var reconstructed = GameSession.RestoreRuntimeState(content, snapshot);
+            Check.Equal(SessionChecksum.Compute(session, 31), SessionChecksum.Compute(reconstructed, 31),
+                $"{definition.Id} active Protocol effect survives snapshot reconstruction");
             verified++;
         }
 
@@ -8814,7 +7705,6 @@ internal static class Program
         LeftPressed: false,
         LeftReleased: false,
         RightPressed: false,
-        PingPressed: false,
         EscapePressed: false,
         PausePressed: false,
         DebugKeyPressed: false,
@@ -8828,8 +7718,6 @@ internal static class Program
         EmergencyPressed: false,
         GeneratorPressed: false,
         OverdrivePressed: false,
-        TextEntered: "",
-        BackspacePressed: false,
         EnterPressed: false);
 
 }

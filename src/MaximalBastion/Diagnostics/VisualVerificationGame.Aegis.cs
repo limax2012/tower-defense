@@ -3,7 +3,6 @@ using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Effects;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Rendering;
 using MaximalBastion.Towers;
 using MaximalBastion.UI;

@@ -7,7 +7,6 @@ using MaximalBastion.Data;
 using MaximalBastion.Enemies;
 using MaximalBastion.Effects;
 using MaximalBastion.Maps;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Persistence;
 using MaximalBastion.Rendering;
 using MaximalBastion.Simulation;
@@ -24,7 +23,6 @@ namespace MaximalBastion.Diagnostics;
 /// </summary>
 public sealed partial class VisualVerificationGame : Game
 {
-    private const int DefaultCoOpPort = 28741;
     private readonly GraphicsDeviceManager _graphics;
     private readonly string _outputDirectory;
     private readonly string? _enemyLaneVariant;
@@ -335,7 +333,7 @@ public sealed partial class VisualVerificationGame : Game
             "The display wordmark fits its central title lane.", assertions);
         Require(content.Towers.Values.All(tower =>
                 typography.Display.MeasureString(tower.DisplayName).X * displayFactor * .86f <= 144),
-            "Every authored tower title fits at full size beside the Sandbox toggle or co-op owner.", assertions);
+            "Every authored tower title fits at full size beside the Sandbox toggle.", assertions);
         Require(typography.Interface.Characters.Contains('•') && typography.Display.Characters.Contains('•') &&
                 typography.Interface.Characters.Contains('·') && typography.Display.Characters.Contains('·') &&
                 typography.Interface.Characters.Contains('°') && typography.Display.Characters.Contains('°'),
@@ -413,7 +411,7 @@ public sealed partial class VisualVerificationGame : Game
         solo.Update(1d / 120);
         var afterMotion = RenderPixels(smoothMenu, GameState.Playing, solo);
         Require(CountChangedPixels(beforeMotion, afterMotion, lane) > 20 && SessionChecksum.Compute(solo, 60) == beforeState,
-            "A 120 Hz solo frame advances the visible enemy between ticks without advancing gameplay.", assertions);
+            "A 120 Hz frame advances the visible enemy between ticks without advancing gameplay.", assertions);
         ui.AdvanceVisualTime(0.45f);
         ui.AdvanceMainMenuBattle(0.45f);
         var mainMenuInMotion = RenderPixels(ui, GameState.MainMenu, null);
@@ -426,8 +424,7 @@ public sealed partial class VisualVerificationGame : Game
             "The title crest and relay trace carry subtle ambient animation.", assertions);
         Require(CountChangedPixels(mainMenuAtRest, mainMenuInMotion, new Rectangle(470, 325, 340, 335)) == 0,
             "Ambient motion stays outside the main action list.", assertions);
-        var expectedMenuActions = new List<UiAction> { UiAction.OpenSoloSetup };
-        if (PlatformCapabilities.OnlineCoOp) expectedMenuActions.Add(UiAction.CoOp);
+        var expectedMenuActions = new List<UiAction> { UiAction.OpenGameSetup };
         expectedMenuActions.AddRange([UiAction.LoadGame, UiAction.RunHistory, UiAction.Settings]);
         if (PlatformCapabilities.ExitCommand) expectedMenuActions.Add(UiAction.Exit);
         Require(ui.MainMenuActions().Select(item => item.Action).SequenceEqual(expectedMenuActions),
@@ -439,7 +436,7 @@ public sealed partial class VisualVerificationGame : Game
         Require(mainActionBounds.Zip(mainActionBounds.Skip(1))
                 .Select(pair => pair.Second.Top - pair.First.Bottom).Distinct().Count() == 1,
             "Every adjacent main-menu action uses the same gap.", assertions);
-        var playBounds = ui.MainMenuActionBounds(UiAction.OpenSoloSetup);
+        var playBounds = ui.MainMenuActionBounds(UiAction.OpenGameSetup);
         Require(mainActionBounds.Skip(1).All(bounds => bounds.Height < playBounds.Height),
             "Play has greater height than the secondary main-menu actions.", assertions);
         Require(CountColorPixels(mainMenuAtRest, playBounds, ColorPalette.Cyan) == 0 &&
@@ -463,12 +460,12 @@ public sealed partial class VisualVerificationGame : Game
                         }))),
             "Idle Play uses subdued corners without bright selection brackets.", assertions);
         var play = playBounds.Center;
-        Require(ui.HandleMainMenu(Pointer(play.X, play.Y, leftPressed: true)) == UiAction.OpenSoloSetup,
+        Require(ui.HandleMainMenu(Pointer(play.X, play.Y, leftPressed: true)) == UiAction.OpenGameSetup,
             "Play opens unified run setup.", assertions);
         Require(ui.HandleMainMenu(Pointer(418, 250, leftPressed: true)) == UiAction.None,
             "Home artwork has no competing map-selection target.", assertions);
         var districtIds = new[] { "foundry_loop", "crosswind_basin", "prism_circuit", "relay_divide" };
-        ui.PrepareGameSetup(false);
+        ui.PrepareGameSetup();
         for (var index = 0; index < districtIds.Length; index++)
         {
             var card = UIManager.SetupCardRectangle(0, index, districtIds.Length);
@@ -561,110 +558,11 @@ public sealed partial class VisualVerificationGame : Game
         scenes.Add(Capture("00a-release-notes.png", ui, GameState.ReleaseNotes, null));
         Require(ui.HandleReleaseNotes(Pointer(0, 0) with { EscapePressed = true }) == UiAction.MainMenu,
             "Release notes return to the title screen with Escape.", assertions);
-        Require(ui.HandleMainMenu(Pointer(ui.MainMenuActionBounds(UiAction.CoOp).Center.X, ui.MainMenuActionBounds(UiAction.CoOp).Center.Y, leftPressed: true)) == UiAction.CoOp,
-            "Online Co-op opens the connection screen without visiting setup.", assertions);
-
-        scenes.Add(Capture("01-online-coop-connect.png", ui, GameState.CoOpMenu, null));
-        var joinUi = new UIManager(font, typography.Display);
-        ConfigureUi(joinUi, content);
-        Require(CountColorPixels(RenderPixels(joinUi, GameState.CoOpMenu, null), new Rectangle(496, 224, 2, 28), ColorPalette.Paper) >= 40,
-            "Keyboard focus outlines Host outside its pointer hover surface.", assertions);
-        const string address = "a-long-federated-host-address.intranet.example.org:28741";
-        joinUi.HandleCoOpMenu(Pointer(0, 0) with { TextEntered = address });
-        Require(joinUi.JoinHostInput == address && joinUi.VisibleHostAddress().EndsWith(".org:28741", StringComparison.Ordinal)
-            && joinUi.VisibleHostAddress().Length < address.Length, "Host input scrolls with the caret without losing the address.", assertions);
-        scenes.Add(Capture("01a-online-address.png", joinUi, GameState.CoOpMenu, null));
-        joinUi.HandleCoOpMenu(Pointer(0, 0) with { TabPressed = true, TextEntered = "AB12CD" });
-        scenes.Add(Capture("01b-online-join.png", joinUi, GameState.CoOpMenu, null));
-
-        Require(ui.HandleCoOpMenu(Pointer(640, 239, leftPressed: true)) == UiAction.OpenCoOpSetup,
-            "Only the Host command opens online defense setup.", assertions);
-        ui.PrepareGameSetup(true);
-        Require(ui.HandleGameSetup(Pointer(0, 0) with { EscapePressed = true }) == UiAction.CoOp,
-            "Host setup returns to the connection screen.", assertions);
-        Require(ui.HandleGameSetup(Pointer(560, 609, leftPressed: true)) == UiAction.HostCoOp,
-            "Host setup confirmation starts hosting.", assertions);
-        scenes.Add(Capture("02-online-host-setup.png", ui, GameState.GameSetup, null));
         ui.BeginLoadingTransition("LOADING DEFENSE SYSTEMS", "RENDERING DEFENSE GRID");
         scenes.Add(Capture("02a-defense-loading.png", ui, GameState.LoadingTransition, null));
 
-        var defaultEndpoint = OnlineHostEndpoint.Parse("203.0.113.10", DefaultCoOpPort);
-        var customEndpoint = OnlineHostEndpoint.Parse("friend.example:30123", DefaultCoOpPort);
-        Require(defaultEndpoint.Port == DefaultCoOpPort,
-            "A bare IP or DNS address automatically receives TCP port 28741.", assertions);
-        Require(customEndpoint.Port == 30123,
-            "An explicitly supplied custom port is preserved.", assertions);
-
-        var session = new GameSession(content, "foundry_loop", DifficultyCatalog.DefaultId, ChallengeCatalog.DefaultId);
-        session.ConfigureCoOp(1);
-        ui.SetCoOpConnectionState(true);
-        Require(!UIManager.CoOpTacticalTitleBounds.Intersects(UIManager.CoOpLinkStatusBounds) &&
-                !UIManager.CoOpTacticalTitleBounds.Intersects(UIManager.CoOpReadyStatusBounds) &&
-                !UIManager.CoOpLinkStatusBounds.Intersects(UIManager.CoOpReadyStatusBounds),
-            "Co-op player status has dedicated space outside the Tactical Systems title.", assertions);
-        Require(UIManager.CoOpLinkStatusBounds.Left > UIManager.CoOpTacticalTitleBounds.Right &&
-                UIManager.CoOpReadyStatusBounds.Left > UIManager.CoOpTacticalTitleBounds.Right &&
-                UIManager.CoOpLinkStatusBounds.X == UIManager.CoOpReadyStatusBounds.X &&
-                UIManager.CoOpLinkStatusBounds.Width == UIManager.CoOpReadyStatusBounds.Width &&
-                UIManager.CoOpLinkStatusBounds.Bottom <= UIManager.CoOpReadyStatusBounds.Top,
-            "Co-op connection and ready states form a dedicated two-row column to the title's right.", assertions);
-        var compactReadyStatus = UIManager.CoOpReadyStatusLabel(0b01);
-        Require(font.MeasureString(compactReadyStatus).X * .56f * GameConstants.FontDrawScale <=
-                UIManager.CoOpReadyStatusBounds.Width - 8,
-            "The co-op readiness status fits its sidebar row without ellipsis.", assertions);
         Require(!UIManager.HudThreatBounds.Intersects(UIManager.HudRunSetupBounds),
             "The active threat summary cannot enter the Run Setup region.", assertions);
-        var baseline = RenderPixels(ui, GameState.Playing, session);
-        var remotePosition = new Vector2(78, 200);
-        var remotePreviewPosition = new Vector2(69, 200);
-        ui.SetRemoteCoOpCursor(remotePosition, 2);
-        var remoteCursorOnly = RenderPixels(ui, GameState.Playing, session);
-        ui.SetRemoteCoOpCursor(remotePreviewPosition, 2, placementTowerId: "needle_turret",
-            hasPlacementPreview: true, placementPreviewPosition: remotePreviewPosition);
-        var remoteDirectPlacement = RenderPixels(ui, GameState.Playing, session);
-        ui.SetRemoteCoOpCursor(remotePosition, 2, placementTowerId: "needle_turret",
-            hasPlacementPreview: true, placementPreviewPosition: remotePreviewPosition);
-        scenes.Add(Capture("03-remote-tower-placement.png", ui, GameState.Playing, session));
-        var withGhost = RenderPixels(ui, GameState.Playing, session);
-        var changedGhostPixels = CountChangedPixels(baseline, withGhost,
-            new Rectangle((int)remotePreviewPosition.X - 40, (int)remotePreviewPosition.Y - 40, 80, 80));
-        Require(changedGhostPixels >= 150,
-            $"Remote filled placement ghost has a clear visible footprint ({changedGhostPixels} pixels).", assertions);
-        var remoteTurretBarrel = new Rectangle(63, 184, 12, 12);
-        Require(CountChangedPixels(remoteCursorOnly, withGhost, remoteTurretBarrel) > 20 &&
-                CountChangedPixels(remoteDirectPlacement, withGhost, remoteTurretBarrel) == 0,
-            "The remote tower stays centered on its legal footprint as the pointer moves outside the build zone.", assertions);
-        ui.AdvanceVisualTime(0.25f);
-        ui.AdvanceVisualTime(0.25f);
-        ui.AdvanceVisualTime(0.25f);
-        var breathedGhost = RenderPixels(ui, GameState.Playing, session);
-        Require(CountChangedPixels(withGhost, breathedGhost,
-                    new Rectangle((int)remotePreviewPosition.X - 32, (int)remotePreviewPosition.Y - 32, 64, 64)) >= 8,
-            "Remote placement silhouette has a subtle breathing pulse without a placed-owner ring.", assertions);
-        foreach (var (kind, spot, cursor) in new[]
-        {
-            (TacticalPlacementKind.PulsePlate, new Vector2(260, 250), new Vector2(260, 270)),
-            (TacticalPlacementKind.ChargeForge, remotePreviewPosition, remotePosition)
-        })
-        {
-            ui.SetRemoteCoOpCursor(spot, 2, tacticalPlacement: kind, hasPlacementPreview: true, placementPreviewPosition: spot);
-            var direct = RenderPixels(ui, GameState.Playing, session);
-            ui.SetRemoteCoOpCursor(spot, 2, tacticalPlacement: kind);
-            var remoteRadius = kind == TacticalPlacementKind.PulsePlate
-                ? content.Tactics.EmergencyDefense.Visual.Radius : content.Tactics.Generator.Visual.Radius;
-            VerifyPlacementRim(direct, RenderPixels(ui, GameState.Playing, session), spot, remoteRadius,
-                $"The remote {kind}", assertions);
-            ui.SetRemoteCoOpCursor(cursor, 2, tacticalPlacement: kind, hasPlacementPreview: true, placementPreviewPosition: spot);
-            var assisted = RenderPixels(ui, GameState.Playing, session);
-            var hardware = new Rectangle((int)spot.X - 9, (int)spot.Y - 9, 8, 8);
-            Require(CountChangedPixels(baseline, assisted, hardware) >= 25 &&
-                    CountChangedPixels(direct, assisted, hardware) == 0,
-                $"Remote {kind} hardware stays on its synchronized destination as the partner moves the pointer.", assertions);
-            if (kind == TacticalPlacementKind.PulsePlate)
-                scenes.Add(Capture("03a-remote-pulse-plate-placement.png", ui, GameState.Playing, session));
-        }
-        ui.SetRemoteCoOpCursor(null, 0);
-
         var placementSession = new GameSession(content, "foundry_loop", DifficultyCatalog.DefaultId, ChallengeCatalog.DefaultId);
         var placementBaselinePixels = RenderPixels(ui, GameState.Playing, placementSession);
         placementSession.BeginPlacement("needle_turret");
@@ -757,19 +655,6 @@ public sealed partial class VisualVerificationGame : Game
                 CountChangedPixels(breachNodePlacementPixels, validPlacementPixels, new Rectangle(980, 692, 280, 24)) == 0,
             "The node bonus appears under its cursor action and the bottom of placement Intel stays clear.", assertions);
 
-        var remoteNodePlacementSession = new GameSession(content, "relay_divide", DifficultyCatalog.DefaultId,
-            ChallengeCatalog.DefaultId);
-        remoteNodePlacementSession.ConfigureCoOp(1);
-        ui.SetRemoteCoOpCursor(new Vector2(277, 330), 2, placementTowerId: "needle_turret",
-            hasPlacementPreview: true, placementPreviewPosition: new Vector2(285, 330));
-        var remoteNodePlacementPixels = RenderPixels(ui, GameState.Playing, remoteNodePlacementSession);
-        scenes.Add(Capture("03a2-remote-node-placement-marker.png", ui, GameState.Playing, remoteNodePlacementSession));
-        Require(CountColorPixels(remoteNodePlacementPixels,
-                    new Rectangle((int)expectedNodeMarkerCenter.X - 5, (int)expectedNodeMarkerCenter.Y - 4, 10, 8),
-                    amplifierColor) >= 20,
-            "Remote co-op placement shows the same node-colored foundation coupler at its synchronized snapped position.", assertions);
-        ui.SetRemoteCoOpCursor(null, 0);
-
         ui.HandleGameplayInput(Pointer(78, 200), placementSession);
         placementSession.HandleWorldInput(Pointer(78, 200));
         Require(placementSession.PlacementFailure == PlacementFailure.None && placementSession.HasPlacementPreview &&
@@ -856,23 +741,6 @@ public sealed partial class VisualVerificationGame : Game
         Require(!ui.IsTargetPickerOpen && gauntletTargetSession.SelectedTower!.TargetMode == TargetMode.Support,
             "Signal Gauntlet applies Support as an explicit target choice.", assertions);
 
-        var coOpTargetSession = new GameSession(content, "foundry_loop", DifficultyCatalog.DefaultId, ChallengeCatalog.DefaultId);
-        coOpTargetSession.ConfigureCoOp(2);
-        Require(coOpTargetSession.TryPlaceTower("needle_turret", new Vector2(45, 200), 1),
-            "Co-op target-picker scene places a shared tower.", assertions);
-        _ = RenderPixels(ui, GameState.Playing, coOpTargetSession);
-        targetButtonCenter = ui.TargetButtonBounds.Center;
-        var targetCommands = new List<GameCommand>();
-        _ = ui.HandleGameplayInput(Pointer(targetButtonCenter.X, targetButtonCenter.Y, true), coOpTargetSession,
-            targetCommands.Add, 2);
-        _ = RenderPixels(ui, GameState.Playing, coOpTargetSession);
-        _ = ui.HandleGameplayInput(Pointer(0, 0) with { TowerHotkey = 6 }, coOpTargetSession,
-            targetCommands.Add, 2);
-        Require(targetCommands.Count == 1 && targetCommands[0].Type == GameCommandType.SetTargetMode &&
-                targetCommands[0].TargetMode == TargetMode.Fastest &&
-                coOpTargetSession.SelectedTower!.TargetMode != TargetMode.Fastest,
-            "Co-op target picking emits one exact authoritative command without speculative target cycling.", assertions);
-
         ui.HandleGameplayInput(Pointer(1170, 700), comparisonSession);
         scenes.Add(Capture("04b-upgrade-old-to-new.png", ui, GameState.Playing, comparisonSession));
         var calibratedFeed = content.Towers["needle_turret"].Tier2Doctrines
@@ -889,16 +757,15 @@ public sealed partial class VisualVerificationGame : Game
 
         AssertPersistentProtocolControls(content, font, typography.Display, assertions, scenes);
         var autoHeaderSession = new GameSession(content, "foundry_loop", DifficultyCatalog.DefaultId, ChallengeCatalog.DefaultId);
-        autoHeaderSession.ConfigureCoOp(2);
-        Require(autoHeaderSession.TryPlaceTower("needle_turret", new Vector2(190, 175), 2),
-            "Auto header scene places a player-two tower.", assertions);
+        Require(autoHeaderSession.TryPlaceTower("needle_turret", new Vector2(190, 175)),
+            "Auto header scene places a tower.", assertions);
         var autoTower = autoHeaderSession.SelectedTower!;
-        Require(autoHeaderSession.TryPlaceTower("frost_spire", new Vector2(230, 175), 2),
+        Require(autoHeaderSession.TryPlaceTower("frost_spire", new Vector2(230, 175)),
             "Auto foreground scene places a later neighboring tower whose art overlaps the marker area.", assertions);
         var laterTower = autoHeaderSession.SelectedTower!;
         autoHeaderSession.HandleInspectionInput(Pointer(190, 175, leftPressed: true));
         var withoutAutoMarker = RenderPixels(ui, GameState.Playing, autoHeaderSession);
-        Require(autoHeaderSession.TryToggleAutoProtocol(autoTower.Id, 2),
+        Require(autoHeaderSession.TryToggleAutoProtocol(autoTower.Id),
             "Auto header scene arms the earlier tower beneath its later neighbor.", assertions);
         var withAutoMarker = RenderPixels(ui, GameState.Playing, autoHeaderSession);
         var controllerAt = BattlefieldInteractionArt.AutoControllerPosition(autoTower.Position,
@@ -909,68 +776,18 @@ public sealed partial class VisualVerificationGame : Game
             $"Arming Auto illuminates a legible controller attached to the foundation ({changedAutoMarkerPixels} changed pixels).", assertions);
         Require(CountChangedPixels(withoutAutoMarker, withAutoMarker, new Rectangle(163, 147, 54, 7)) == 0,
             "The Auto controller leaves the rotating weapon's upper silhouette unchanged.", assertions);
-        Require(autoHeaderSession.TryToggleAutoProtocol(laterTower.Id, 2) &&
+        Require(autoHeaderSession.TryToggleAutoProtocol(laterTower.Id) &&
                 autoHeaderSession.AutoOverdriveTowerId == laterTower.Id &&
-                autoHeaderSession.TryToggleAutoProtocol(autoTower.Id, 2) &&
+                autoHeaderSession.TryToggleAutoProtocol(autoTower.Id) &&
                 autoHeaderSession.AutoOverdriveTowerId == autoTower.Id,
             "Moving Auto transfers the active controller to the requested tower.", assertions);
-        Require(autoHeaderSession.TryToggleAutoProtocol(autoTower.Id, 2) &&
+        Require(autoHeaderSession.TryToggleAutoProtocol(autoTower.Id) &&
                 CountChangedPixels(withoutAutoMarker, RenderPixels(ui, GameState.Playing, autoHeaderSession), controllerBounds) == 0,
             "Clearing Auto removes its controller immediately without changing the foundation underneath.", assertions);
-        Require(autoHeaderSession.TryToggleAutoProtocol(autoTower.Id, 2),
+        Require(autoHeaderSession.TryToggleAutoProtocol(autoTower.Id),
             "The controller can be armed again after being cleared.", assertions);
-        ui.HandleGameplayInput(Pointer(0, 0), autoHeaderSession, _ => { }, 2);
-        scenes.Add(Capture("05-auto-coop-owner.png", ui, GameState.Playing, autoHeaderSession));
-        ui.SetRemoteCoOpCursor(new Vector2(330, 220), 1);
-        var withoutRemoteSelection = RenderPixels(ui, GameState.Playing, autoHeaderSession);
-        ui.SetRemoteCoOpCursor(new Vector2(330, 220), 1, selectedTowerId: autoTower.Id);
-        var withRemoteSelection = RenderPixels(ui, GameState.Playing, autoHeaderSession);
-        Require(CountChangedPixels(withoutRemoteSelection, withRemoteSelection, new Rectangle(165, 130, 50, 35)) >= 160,
-            "Remote inspection has a legible player terminal attached to its illuminated foundation.", assertions);
-        scenes.Add(Capture("05a-remote-selected-player-terminal.png", ui, GameState.Playing, autoHeaderSession));
-        ui.SetRemoteCoOpCursor(new Vector2(330, 220), 2, selectedTowerId: autoTower.Id);
-        var playerTwoSelection = RenderPixels(ui, GameState.Playing, autoHeaderSession);
-        Require(CountColorPixels(playerTwoSelection, new Rectangle(165, 130, 50, 35), ColorPalette.Coral) >= 60 &&
-                CountColorPixels(playerTwoSelection, new Rectangle(165, 130, 50, 35), ColorPalette.Paper) >= 30,
-            "P2 retains a distinct full-color terminal lamp and readable neutral player lettering.", assertions);
-        scenes.Add(Capture("05a2-remote-selected-player-two-terminal.png", ui, GameState.Playing, autoHeaderSession));
-        ui.SetRemoteCoOpCursor(null, 0);
-
-        var crowdedMarkerSession = new GameSession(content, "foundry_loop", DifficultyCatalog.DefaultId,
-            ChallengeCatalog.DefaultId);
-        crowdedMarkerSession.ConfigureCoOp(2);
-        crowdedMarkerSession.Economy.AddCredits(5_000);
-        var crowdedTowerIds = new[]
-        {
-            "needle_turret", "frost_spire", "shard_fan",
-            "watchtower", "ember_coil", "breaker_cannon",
-            "signal_beacon", "arc_relay", "prism_beam"
-        };
-        var crowdedIndex = 0;
-        foreach (var y in new[] { 330f, 370f, 410f })
-        foreach (var x in new[] { 190f, 230f, 270f })
-        {
-            Require(crowdedMarkerSession.TryPlaceTower(crowdedTowerIds[crowdedIndex++], new Vector2(x, y),
-                    crowdedIndex % 2 + 1, selectPlaced: false),
-                "Crowded co-op marker scene places a legal tower cluster.", assertions);
-        }
-        var crowdedAutoTower = crowdedMarkerSession.Towers[4];
-        var crowdedRemoteTower = crowdedMarkerSession.Towers[5];
-        Require(crowdedMarkerSession.TryToggleAutoProtocol(crowdedAutoTower.Id, 2),
-            "Crowded co-op marker scene arms its center Auto tower.", assertions);
-        ui.SetRemoteCoOpCursor(new Vector2(500, 600), 1);
-        var crowdedWithoutSelection = RenderPixels(ui, GameState.Playing, crowdedMarkerSession);
-        ui.SetRemoteCoOpCursor(new Vector2(500, 600), 1, selectedTowerId: crowdedRemoteTower.Id);
-        var crowdedWithSelection = RenderPixels(ui, GameState.Playing, crowdedMarkerSession);
-        var crowdedTagRegion = UIManager.RemoteSelectionTag(crowdedMarkerSession, crowdedRemoteTower);
-        Require(CountChangedPixels(crowdedWithoutSelection, crowdedWithSelection, crowdedTagRegion) >= 160 &&
-                crowdedMarkerSession.Towers.Where(t => t != crowdedRemoteTower).All(t =>
-                    CountChangedPixels(crowdedWithoutSelection, crowdedWithSelection,
-                        new Rectangle((int)t.Position.X - 16, (int)t.Position.Y - 16, 32, 32)) == 0),
-            "The P1 tag stays readable without obscuring neighboring towers or their controls.", assertions);
-        scenes.Add(Capture("05b-crowded-auto-and-remote-selection.png", ui, GameState.Playing, crowdedMarkerSession));
-        ui.SetRemoteCoOpCursor(null, 0);
-
+        ui.HandleGameplayInput(Pointer(0, 0), autoHeaderSession);
+        scenes.Add(Capture("05-auto-controller.png", ui, GameState.Playing, autoHeaderSession));
         var gauntletSession = new GameSession(content, "foundry_loop", DifficultyCatalog.DefaultId, "close_quarters");
         Require(gauntletSession.TryPlaceTower("needle_turret", new Vector2(45, 200)),
             "Signal Gauntlet visual scene places a tower beside the opening route.", assertions);
@@ -1090,51 +907,17 @@ public sealed partial class VisualVerificationGame : Game
             ColorPalette.BalancedAccentText(ColorPalette.Gold, ColorPalette.PanelAlt),
             ColorPalette.PanelAlt) >= 2.55f,
             "Small gold accent text balances readability with palette brightness.", assertions);
-        Require(autoHeaderSession.StartNextWave(), "Live co-op header scene starts an active wave.", assertions);
-        scenes.Add(Capture("07-active-coop-header.png", ui, GameState.Playing, autoHeaderSession));
-        Require(autoHeaderSession.SetCoOpPaused(true, 1),
-            "Shared-pause visual scene enters authoritative pause.", assertions);
-        var coOpPauseBounds = new[]
-        {
-            UIManager.CoOpPauseResumeBounds, UIManager.CoOpPauseRestartBounds, UIManager.CoOpPauseMenuBounds
-        };
-        Require(coOpPauseBounds.All(bounds => bounds.Left >= GameConstants.SidebarX &&
-                    bounds.Right <= GameConstants.LogicalWidth) &&
-                coOpPauseBounds.Select(bounds => (bounds.Left, bounds.Width)).Distinct().Count() == 1 &&
-                coOpPauseBounds.Zip(coOpPauseBounds.Skip(1)).All(pair => pair.Second.Top > pair.First.Bottom) &&
-                coOpPauseBounds.Zip(coOpPauseBounds.Skip(1))
-                    .Select(pair => pair.Second.Top - pair.First.Bottom).Distinct().Count() == 1,
-            "Co-op pause controls form one evenly spaced column within the sidebar.", assertions);
-        var coOpPausePixels = RenderPixels(ui, GameState.Playing, autoHeaderSession);
-        Require(CountColorPixels(coOpPausePixels, new Rectangle(986, 396, 268, 24), ColorPalette.Muted) > 20 &&
-                CountColorPixels(coOpPausePixels, new Rectangle(986, 432, 268, 24), ColorPalette.Muted) == 0,
-            "Active co-op pause shows one game-time row below its controls.", assertions);
-        scenes.Add(Capture("09-compact-coop-pause.png", ui, GameState.Playing, autoHeaderSession));
-        var pauseCommands = new List<GameCommand>();
-        var coOpResume = UIManager.CoOpPauseResumeBounds.Center;
-        Require(ui.HandleGameplayInput(Pointer(coOpResume.X, coOpResume.Y, leftPressed: true),
-                    autoHeaderSession, pauseCommands.Add, 2) == UiAction.None &&
-                pauseCommands is [{ Type: GameCommandType.SetPaused, Paused: false, PlayerId: 2 }],
-            "Co-op Resume submits the shared unpause command from its visible control.", assertions);
-        var coOpRestart = UIManager.CoOpPauseRestartBounds.Center;
-        Require(ui.HandleGameplayInput(Pointer(coOpRestart.X, coOpRestart.Y, leftPressed: true),
-                    autoHeaderSession, pauseCommands.Add, 2) == UiAction.None &&
-                ui.HandleGameplayInput(Pointer(coOpRestart.X, coOpRestart.Y, leftPressed: true),
-                    autoHeaderSession, pauseCommands.Add, 2) == UiAction.Restart,
-            "Co-op Restart requires and accepts explicit confirmation.", assertions);
-        var coOpMenu = UIManager.CoOpPauseMenuBounds.Center;
-        Require(ui.HandleGameplayInput(Pointer(coOpMenu.X, coOpMenu.Y, leftPressed: true),
-                    autoHeaderSession, pauseCommands.Add, 2) == UiAction.MainMenu,
-            "Co-op Main Menu activates its visible control.", assertions);
+        Require(autoHeaderSession.StartNextWave(), "Live header scene starts an active wave.", assertions);
+        scenes.Add(Capture("07-active-header.png", ui, GameState.Playing, autoHeaderSession));
 
         var pauseSpecsSession = new GameSession(content, "crosswind_basin", DifficultyCatalog.DefaultId, "no_reserves");
         var pauseSpecsPixels = RenderPixels(ui, GameState.Paused, pauseSpecsSession);
         Require(CountColorPixels(pauseSpecsPixels, UIManager.PauseGameTimeBounds, ColorPalette.Muted) >= 50,
-            "Solo pause game time uses the surrounding muted blue-gray text color.", assertions);
+            "Pause game time uses the surrounding muted blue-gray text color.", assertions);
         Require(CountColorPixels(pauseSpecsPixels, UIManager.PauseResumeBounds, ColorPalette.Cyan) == 0 &&
                 CountColorPixels(pauseSpecsPixels, UIManager.PauseResumeBounds, ColorPalette.Gold) > 400,
             "Idle Resume shares Play's gold contact and has no cyan selection treatment.", assertions);
-        scenes.Add(Capture("09a-solo-pause-game-time.png", ui, GameState.Paused, pauseSpecsSession));
+        scenes.Add(Capture("09a-pause-game-time.png", ui, GameState.Paused, pauseSpecsSession));
         var pauseControls = new[]
         {
             (UIManager.PauseResumeBounds, UiAction.Resume),
@@ -1149,12 +932,12 @@ public sealed partial class VisualVerificationGame : Game
             ui.PreparePauseScreen();
             Require(ui.HandlePausedInput(Pointer(bounds.Center.X, bounds.Center.Y, leftPressed: true),
                     pauseSpecsSession) == action,
-                $"Solo pause {action} activates its visible control.", assertions);
+                $"Pause {action} activates its visible control.", assertions);
         }
         ui.SetSaveState(false);
         Require(ui.HandlePausedInput(Pointer(UIManager.PauseLoadBounds.Center.X,
                     UIManager.PauseLoadBounds.Center.Y, leftPressed: true), pauseSpecsSession) == UiAction.None,
-            "Solo pause Load remains unavailable when there are no saves.", assertions);
+            "Pause Load remains unavailable when there are no saves.", assertions);
         var pauseBounds = pauseControls.Select(control => control.Item1).Append(UIManager.PauseRestartBounds)
             .OrderBy(bounds => bounds.Top).ToArray();
         Require(pauseBounds.All(bounds => UIManager.PausePanelBounds.Contains(bounds)) &&
@@ -1163,7 +946,7 @@ public sealed partial class VisualVerificationGame : Game
                 pauseBounds.Zip(pauseBounds.Skip(1)).All(pair => pair.Second.Top > pair.First.Bottom) &&
                 pauseBounds.Zip(pauseBounds.Skip(1))
                     .Select(pair => pair.Second.Top - pair.First.Bottom).Distinct().Count() == 1,
-            "Solo pause controls form one centered, evenly spaced column within the command panel.", assertions);
+            "Pause controls form one centered, evenly spaced column within the command panel.", assertions);
 
         var activePauseSession = new GameSession(content, "crosswind_basin", DifficultyCatalog.DefaultId, "no_reserves");
         Require(activePauseSession.StartNextWave(), "Pause availability scene starts an active wave.", assertions);
@@ -1371,7 +1154,7 @@ public sealed partial class VisualVerificationGame : Game
         var finalActSave = finalActSeed.CaptureSaveGame();
         finalActSave.Waves.CurrentWaveNumber = GameConstants.ApexUnlockWave - 1;
         var finalActSession = GameSession.RestoreSaveGame(content, finalActSave);
-        Require(finalActSession.StartNextWave(true) &&
+        Require(finalActSession.StartNextWave() &&
                 finalActSession.AnnouncementTitle is null && finalActSession.AnnouncementRemaining == 0,
             "Authored wave 21 starts with no battlefield announcement.", assertions);
         scenes.Add(Capture("10h-final-act-wave-start.png", ui, GameState.Playing, finalActSession));
@@ -1547,10 +1330,10 @@ public sealed partial class VisualVerificationGame : Game
 
         ui.ConfigureSaveSlots(
         [
-            new SaveSlotInfo(SaveSlotRepository.AutosaveSlot, true, true, "crosswind_basin", "hard", "close_quarters", 22, true, 18, 14_292, DateTime.UtcNow),
+            new SaveSlotInfo(SaveSlotRepository.AutosaveSlot, true, "crosswind_basin", "hard", "close_quarters", 22, true, 18, 14_292, DateTime.UtcNow),
             new SaveSlotInfo(1, false)
         ], false, SaveSlotRepository.AutosaveSlot);
-        scenes.Add(Capture("12-save-solo-or-host.png", ui, GameState.SaveSlots, null));
+        scenes.Add(Capture("12-save-slots.png", ui, GameState.SaveSlots, null));
         var saveStatusRegion = new Rectangle(100, 652, 1080, 28);
         ui.SetSaveState(true, "Saved wave 22 to slot 1.");
         Require(CountColorPixels(RenderPixels(ui, GameState.SaveSlots, null), saveStatusRegion, ColorPalette.Muted) > 20,
@@ -1566,16 +1349,13 @@ public sealed partial class VisualVerificationGame : Game
         ui.SetSaveState(true, "");
         Require(CountColorPixels(RenderPixels(ui, GameState.SaveSlots, null), saveStatusRegion, ColorPalette.Coral) == 0,
             "A successful automatic checkpoint clears stale feedback without adding a success notice.", assertions);
-        Require(ui.HandleSaveSlots(Pointer(595, 543, leftPressed: true)) == UiAction.HostSavedGame,
-            "A saved co-op defense exposes an explicit online-host continuation.", assertions);
         Require(ui.HandleSaveSlots(Pointer(415, 543, leftPressed: true)) == UiAction.ConfirmSaveSlot,
-            "The same saved co-op defense exposes an explicit solo continuation.", assertions);
+            "Load opens the selected checkpoint.", assertions);
 
         var history = new RunHistoryEntry
         {
             RunId = "visual-history",
             CompletedAtUtc = DateTime.UtcNow,
-            IsCoOp = true,
             IsEndless = true,
             MapId = "foundry_loop",
             MapName = "Cinderworks",
@@ -1675,8 +1455,10 @@ public sealed partial class VisualVerificationGame : Game
         Require(ui.CareerMedalPage == 1 && ui.CareerAchievementPage == 1,
             "Career medal and achievement catalogs expose independent later pages.", assertions);
         scenes.Add(Capture("13c-career-catalog-pages.png", ui, GameState.RunHistory, null));
-        for (var page = 0; page < 5; page++)
+        for (var page = 0; page < 4; page++)
             _ = ui.HandleRunHistory(Pointer(1180, 606, leftPressed: true));
+        scenes.Add(Capture("13c1-career-operations.png", ui, GameState.RunHistory, null));
+        _ = ui.HandleRunHistory(Pointer(1180, 606, leftPressed: true));
         Require(ui.CareerAchievementPage == 6,
             "Career progression exposes its final Honors and completion goals.", assertions);
         scenes.Add(Capture("13d-career-completion-goals.png", ui, GameState.RunHistory, null));
@@ -1759,23 +1541,16 @@ public sealed partial class VisualVerificationGame : Game
         Require(ui.HandleResultInput(Pointer(551, 603, leftPressed: true), false) == UiAction.RetryWave,
             "Defeat results expose the matching pre-wave autosave as a direct Retry Wave action.", assertions);
         var retryStatusRegion = new Rectangle(320, 550, 640, 24);
-        var soloRetryPixels = RenderPixels(ui, GameState.Defeat, endlessResult);
-        Require(CountColorPixels(soloRetryPixels, retryStatusRegion, ColorPalette.GreenText) == 0 &&
-                CountColorPixels(soloRetryPixels, retryStatusRegion, ColorPalette.Muted) == 0,
-            "Solo retry uses its enabled control without repeating the wave or checkpoint status below the results.", assertions);
+        var retryPixels = RenderPixels(ui, GameState.Defeat, endlessResult);
+        Require(CountColorPixels(retryPixels, retryStatusRegion, ColorPalette.GreenText) == 0 &&
+                CountColorPixels(retryPixels, retryStatusRegion, ColorPalette.Muted) == 0,
+            "Retry Wave uses its enabled control without repeating the wave or checkpoint status below the results.", assertions);
         ui.PrepareResultScreen();
         var noRetryPixels = RenderPixels(ui, GameState.Defeat, endlessResult);
         Require(CountColorPixels(noRetryPixels, retryStatusRegion, ColorPalette.Muted) == 0 &&
                 ui.HandleResultInput(Pointer(551, 603, leftPressed: true), false) == UiAction.None,
             "Missing retry checkpoints disable the control without an autosave footer notice.", assertions);
         scenes.Add(Capture("15a-defeat-no-retry.png", ui, GameState.Defeat, endlessResult));
-        ui.PrepareResultScreen(endlessResult.CurrentWave, retryContinuesSolo: true);
-        var coOpRetryPixels = RenderPixels(ui, GameState.Defeat, endlessResult);
-        Require(ui.RetryActionLabel == "RETRY SOLO" &&
-                CountChangedPixels(soloRetryPixels, coOpRetryPixels, new Rectangle(503, 591, 96, 24)) > 40 &&
-                CountColorPixels(coOpRetryPixels, retryStatusRegion, ColorPalette.GreenText) == 0,
-            "Co-op retry states its solo continuation directly on the action.", assertions);
-        scenes.Add(Capture("15b-defeat-coop-retry.png", ui, GameState.Defeat, endlessResult));
         ui.PrepareResultScreen(endlessResult.CurrentWave);
 
         var combat = new GameSession(content, "foundry_loop", "normal", "sandbox_lab");
@@ -1987,42 +1762,20 @@ public sealed partial class VisualVerificationGame : Game
 
         reviewUi.PreparePauseScreen();
         var pauseRestart = UIManager.PauseRestartBounds.Center;
-        Require(reviewUi.HandlePausedInput(Pointer(pauseRestart.X, pauseRestart.Y, leftPressed: true), reviewSession)
+        Require(reviewUi.HandlePausedInput(Pointer(pauseRestart.X, pauseRestart.Y, leftPressed: true), activePauseSession)
                 == UiAction.None,
-            "Solo pause Restart requires an explicit second activation.", assertions);
-        scenes.Add(Capture("24-restart-confirmation.png", reviewUi, GameState.Paused, reviewSession));
-        var restartConfirmationPixels = RenderPixels(reviewUi, GameState.Paused, reviewSession);
+            "Pause Restart Wave requires an explicit second activation.", assertions);
+        scenes.Add(Capture("24-restart-confirmation.png", reviewUi, GameState.Paused, activePauseSession));
+        var restartConfirmationPixels = RenderPixels(reviewUi, GameState.Paused, activePauseSession);
         Require(UIManager.PauseRestartConfirmationBounds.Top >= UIManager.PauseMainMenuBounds.Bottom + 12 &&
                 UIManager.PausePanelBounds.Contains(UIManager.PauseRestartConfirmationBounds) &&
                 CountColorPixels(restartConfirmationPixels, UIManager.PauseRestartConfirmationBounds,
                     ColorPalette.Coral) > 20,
-            "Solo restart confirmation remains visible below Main Menu and inside the pause panel.", assertions);
-        Require(reviewUi.HandlePausedInput(Pointer(pauseRestart.X, pauseRestart.Y, leftPressed: true), reviewSession)
-                == UiAction.Restart,
-            "Solo pause confirms an armed restart.", assertions);
-        reviewUi.SetCoOpLobbyStatus("WAITING FOR PLAYER", "Share your address and join code.", "AB12CD");
-        scenes.Add(Capture("25-coop-lobby.png", reviewUi, GameState.CoOpLobby, null));
-        reviewUi.SetCoOpLobbyStatus("HOST COULD NOT START", "The host address is unavailable.");
-        scenes.Add(Capture("25a-coop-host-error.png", reviewUi, GameState.CoOpLobby, null));
-        reviewUi.SetCoOpLobbyStatus("HOSTING SAVED CO-OP", "Share your address and join code.", "AB12CD");
-        scenes.Add(Capture("25b-coop-saved-lobby.png", reviewUi, GameState.CoOpLobby, null));
-        reviewUi.SetCoOpLobbyStatus("RECONNECTING", "Trying 203.0.113.10:28741.", "AB12CD");
-        scenes.Add(Capture("25-coop-reconnect.png", reviewUi, GameState.CoOpReconnect, reviewSession));
-        reviewUi.SetCoOpLobbyStatus("CONNECTION TO HOST LOST", "Reconnecting automatically...", "AB12CD");
-        scenes.Add(Capture("25c-coop-long-reconnect.png", reviewUi, GameState.CoOpReconnect, reviewSession));
-        reviewUi.SetCoOpLobbyStatus("STATE SYNCHRONIZED", "Waiting for the host to resume both players...");
-        scenes.Add(Capture("25d-coop-reconnect-without-code.png", reviewUi, GameState.CoOpReconnect, reviewSession));
-        reviewUi.SetCoOpLobbyStatus("HOST COULD NOT START",
-            "The address 203.0.113.10:28741 is unavailable because another application is already using this endpoint. Choose another port and try again.");
-        Require(reviewUi.ConnectionLines(440).Length > 1 && string.Join(" ", reviewUi.ConnectionLines(440)) == reviewUi.CoOpLobbyDetail,
-            "Host errors wrap at word boundaries and retain the recovery action.", assertions);
-        scenes.Add(Capture("25e-coop-long-host-error.png", reviewUi, GameState.CoOpLobby, null));
-        reviewUi.SetCoOpLobbyStatus("RECONNECTING TO HOST",
-            "The remote host 203.0.113.10:28741 is temporarily unavailable. Reconnecting with the current address and join code.", "AB12CD");
-        Require(reviewUi.ConnectionLines(492).Length > 1 && string.Join(" ", reviewUi.ConnectionLines(492)) == reviewUi.CoOpLobbyDetail,
-            "Reconnect details keep the host and join instructions on readable lines.", assertions);
-        scenes.Add(Capture("25f-coop-long-reconnect-detail.png", reviewUi, GameState.CoOpReconnect, reviewSession));
-        reviewUi.ConfigureSaveSlots([new SaveSlotInfo(1, true, false, "foundry_loop", "normal", "standard", 12,
+            "Restart confirmation remains visible below Main Menu and inside the pause panel.", assertions);
+        Require(reviewUi.HandlePausedInput(Pointer(pauseRestart.X, pauseRestart.Y, leftPressed: true), activePauseSession)
+                == UiAction.RestartWave,
+            "Pause confirms the current wave restart.", assertions);
+        reviewUi.ConfigureSaveSlots([new SaveSlotInfo(1, true, "foundry_loop", "normal", "standard", 12,
             false, 12, 300, new DateTime(2026, 9, 25, 12, 0, 0, DateTimeKind.Utc))], true, 1);
         scenes.Add(Capture("26-save-overwrite.png", reviewUi, GameState.SaveSlots, null));
         Require(reviewUi.HandleSaveSlots(Pointer(840, 540, leftPressed: true)) == UiAction.None,
@@ -2061,7 +1814,6 @@ public sealed partial class VisualVerificationGame : Game
             renderWidth = GameConstants.RenderWidth,
             renderHeight = GameConstants.RenderHeight,
             foregroundInputCaptured = false,
-            changedGhostPixels,
             changedAutoMarkerPixels,
             assertions,
             scenes
@@ -2136,10 +1888,10 @@ public sealed partial class VisualVerificationGame : Game
         var back = Pointer(0, 0) with { EscapePressed = true };
         Require(ui.HandleRunHistory(back) == UiAction.None && ui.HandleRunHistory(back) == UiAction.CloseRunHistory,
             "Final Layout returns through its run report and History to the menu.", assertions);
-        var newGame = ui.MainMenuActionBounds(UiAction.OpenSoloSetup).Center;
-        Require(ui.HandleMainMenu(Pointer(newGame.X, newGame.Y, true)) == UiAction.OpenSoloSetup,
-            "A solo game can be started after leaving History.", assertions);
-        ui.PrepareGameSetup(false);
+        var newGame = ui.MainMenuActionBounds(UiAction.OpenGameSetup).Center;
+        Require(ui.HandleMainMenu(Pointer(newGame.X, newGame.Y, true)) == UiAction.OpenGameSetup,
+            "A new game can be started after leaving History.", assertions);
+        ui.PrepareGameSetup();
         var cinderworks = UIManager.SetupCardRectangle(0, 0, content.Maps.Count).Center;
         var medium = UIManager.SetupCardRectangle(1, 1, content.Difficulties.Count).Center;
         var entrenched = UIManager.SetupCardRectangle(2, 2, content.Challenges.Count).Center;
@@ -2148,7 +1900,7 @@ public sealed partial class VisualVerificationGame : Game
         ui.HandleGameSetup(Pointer(entrenched.X, entrenched.Y, true));
         Require(ui.HandleGameSetup(Pointer(560, 609, true)) == UiAction.Play &&
                 ui.SelectedMapId == "foundry_loop" && ui.SelectedDifficultyId == "normal" && ui.SelectedChallengeId == "no_reserves",
-            "Solo setup launches Cinderworks, Medium, Entrenched.", assertions);
+            "Setup launches Cinderworks, Medium, Entrenched.", assertions);
         var started = new GameSession(content, ui.SelectedMapId, ui.SelectedDifficultyId, ui.SelectedChallengeId);
         Require(MatchesTowerCardRows(RenderPixels(ui, GameState.Playing, started)),
             "The first live Entrenched frame after Final Layout preserves every tower card's position and size.", assertions);
@@ -2167,12 +1919,12 @@ public sealed partial class VisualVerificationGame : Game
         ui.HandleGameplayInput(Pointer(175, 193), started);
         Require(started.SelectedTower?.Definition.Id == "ember_coil" && started.Towers.Count == 1,
             "The new Entrenched field supports placing and inspecting the selected Ember Coil.", assertions);
-        var commands = new List<GameCommand>();
+        var disabledSlotState = SessionChecksum.Compute(started, 0);
         foreach (var point in new[] { new Point(1120, 112), new Point(1120, 146), new Point(1081, 180), new Point(1232, 180) })
-            ui.HandleGameplayInput(Pointer(point.X, point.Y, true), started, commands.Add);
-        Require(commands.Count == 0 && started.SelectedTower?.Definition.Id == "ember_coil" &&
+            ui.HandleGameplayInput(Pointer(point.X, point.Y, true), started);
+        Require(SessionChecksum.Compute(started, 0) == disabledSlotState && started.SelectedTower?.Definition.Id == "ember_coil" &&
                 started.TacticalPlacement == TacticalPlacementKind.None && started.PlacementTowerId is null,
-            "Clicking the disabled Entrenched slots keeps the current tower selected and sends no commands.", assertions);
+            "Clicking the disabled Entrenched slots keeps the current tower selected and the defense unchanged.", assertions);
         ui.HandleGameplayInput(Pointer(175, 193), started);
         scenes.Add(Capture("14a-cinderworks-entrenched-after-history.png", ui, GameState.Playing, started));
     }
@@ -2236,7 +1988,7 @@ public sealed partial class VisualVerificationGame : Game
         ui.ConfigureMaps(content.Maps.Values);
         ui.ConfigureDifficulties(content.Difficulties.Values);
         ui.ConfigureChallenges(content.Challenges.Values);
-        ui.PrepareGameSetup(false);
+        ui.PrepareGameSetup();
         var map = UIManager.SetupCardRectangle(0, 1, content.Maps.Count).Center;
         ui.HandleGameSetup(Pointer(map.X, map.Y, leftPressed: true));
         var summary = new Rectangle(170, 545, 940, 31);
@@ -2279,13 +2031,6 @@ public sealed partial class VisualVerificationGame : Game
         ui.HandleGameSetup(Pointer(0, 0));
         Require(ui.SetupSummary.Description.Contains("Six core tower types only.") && ui.SetupSummary.Description.Contains("12 lives"),
             "Choosing a mode updates the persistent rules.", assertions);
-        ui.PrepareGameSetup(true);
-        var coOpModes = content.Challenges.Values.Count(mode => !mode.IsSandbox);
-        var gauntlet = UIManager.SetupCardRectangle(2, coOpModes - 1, coOpModes).Center;
-        ui.HandleGameSetup(Pointer(gauntlet.X, gauntlet.Y));
-        Require(ui.SetupSummary.Description.Contains("Enemies boost their allies and disrupt your towers."),
-            "The host setup previews the last supported mode.", assertions);
-        scenes.Add(Capture("00e-setup-host-summary.png", ui, GameState.GameSetup, null));
 
         void CheckRow(int row, (string Id, string Description)[] options)
         {
@@ -2407,8 +2152,6 @@ public sealed partial class VisualVerificationGame : Game
     {
         var overflows = new List<string>();
         var labelsChecked = 0;
-        foreach (var owner in new[] { "PLACED P1", "PLACED P2" })
-            Check("co-op", owner, UIManager.TowerHeaderAction.Width, .60f);
         foreach (var definition in content.Towers.Values)
         {
             Check(definition.Id, definition.DisplayName, 80, UIManager.TowerStatGridMinimumScale);
@@ -2442,7 +2185,7 @@ public sealed partial class VisualVerificationGame : Game
                 Check(definition.Id, $"PREVIEW {doctrine.DisplayName.ToUpperInvariant()}", 280,
                     UIManager.TowerStatGridMinimumScale);
                 Check(definition.Id, $"{doctrine.DisplayName.ToUpperInvariant()} {doctrine.UpgradeCost}", 180, 0.38f);
-                var doctrineTower = new TowerInstance(1, definition, Vector2.Zero, 2);
+                var doctrineTower = new TowerInstance(1, definition, Vector2.Zero);
                 if (doctrineTower.TryChooseDoctrine(doctrine.Id))
                     Check(definition.Id, TowerInfo.ProgressionLabel(doctrineTower),
                         UIManager.TowerProgressionWidth, UIManager.TowerProgressionScale);
@@ -2452,7 +2195,7 @@ public sealed partial class VisualVerificationGame : Game
                     Check(definition.Id, $"PREVIEW {specialization.DisplayName.ToUpperInvariant()}", 280,
                         UIManager.TowerStatGridMinimumScale);
                     Check(definition.Id, $"{specialization.DisplayName.ToUpperInvariant()} {specialization.UpgradeCost}", 180, 0.38f);
-                    var finalTower = new TowerInstance(1, definition, Vector2.Zero, 2);
+                    var finalTower = new TowerInstance(1, definition, Vector2.Zero);
                     if (finalTower.TryChooseDoctrine(doctrine.Id) && finalTower.TrySpecialize(specialization.Id))
                         Check(definition.Id, TowerInfo.ProgressionLabel(finalTower),
                             UIManager.TowerProgressionWidth, UIManager.TowerProgressionScale);
@@ -2999,8 +2742,7 @@ public sealed partial class VisualVerificationGame : Game
         ICollection<string> assertions, ICollection<VisualVerificationScene> scenes)
     {
         var session = new GameSession(content, "foundry_loop", "normal", "standard");
-        session.ConfigureCoOp(2);
-        Require(session.TryPlaceTower("needle_turret", new Vector2(190, 175), 2),
+        Require(session.TryPlaceTower("needle_turret", new Vector2(190, 175)),
             "Protocol controls have a placed tower to arm.", assertions);
         var tower = session.SelectedTower!;
         var hud = new UIManager(font, display);
@@ -3014,29 +2756,27 @@ public sealed partial class VisualVerificationGame : Game
                 hud.AutoProtocolButtonBounds == autoBounds,
             "Protocol controls keep their layout when tower selection is cleared.", assertions);
         scenes.Add(Capture("05b-protocol-unselected-ready.png", hud, GameState.Playing, session));
-        var commands = new List<GameCommand>();
         hud.HandleGameplayInput(Pointer(0, 0) with { OverdrivePressed = true, AutoProtocolPressed = true },
-            session, commands.Add, 2);
-        Require(commands.Count == 0 && session.SelectedTower is null,
+            session);
+        Require(session.SelectedTower is null && session.AutoOverdriveTowerId == 0 && !tower.IsOverdriven,
             "Unselected, unarmed Protocol controls cannot activate or arm a tower.", assertions);
-        Require(session.TryToggleAutoProtocol(tower.Id, 2), "The protocol tower can be armed.", assertions);
+        Require(session.TryToggleAutoProtocol(tower.Id), "The protocol tower can be armed.", assertions);
         session.BeginPlacement("frost_spire");
         var checksum = SessionChecksum.Compute(session, 0);
-        hud.HandleGameplayInput(Pointer(0, 0) with { AutoProtocolPressed = true }, session, commands.Add, 2);
-        Require(session.SelectedTower == tower && session.PlacementTowerId is null && commands.Count == 0 &&
+        hud.HandleGameplayInput(Pointer(0, 0) with { AutoProtocolPressed = true }, session);
+        Require(session.SelectedTower == tower && session.PlacementTowerId is null &&
                 session.AutoOverdriveTowerId == tower.Id && SessionChecksum.Compute(session, 0) == checksum,
             "A selects the armed tower and cancels placement without changing shared automation.", assertions);
         session.HandleInspectionInput(Pointer(0, 0) with { RightPressed = true });
         RenderPixels(hud, GameState.Playing, session);
         scenes.Add(Capture("05c-protocol-unselected-armed.png", hud, GameState.Playing, session));
-        hud.HandleGameplayInput(Pointer(autoBounds.Center.X, autoBounds.Center.Y, true), session, commands.Add, 2);
-        Require(session.SelectedTower == tower && commands.Count == 0 && session.AutoOverdriveTowerId == tower.Id,
+        hud.HandleGameplayInput(Pointer(autoBounds.Center.X, autoBounds.Center.Y, true), session);
+        Require(session.SelectedTower == tower && session.AutoOverdriveTowerId == tower.Id,
             "Clicking ARMED selects its tower without disarming it.", assertions);
-        hud.HandleGameplayInput(Pointer(0, 0) with { AutoProtocolPressed = true }, session, commands.Add, 2);
-        Require(commands.Count == 1 && commands[0].Type == GameCommandType.ToggleAutoProtocol &&
-                commands[0].EntityId == tower.Id && session.AutoOverdriveTowerId == tower.Id,
-            "Disarming the selected tower follows the co-op command path.", assertions);
-        Require(session.TryOverdriveTower(tower.Id, 2) && session.OverdriveCooldownRemaining > 0,
+        hud.HandleGameplayInput(Pointer(0, 0) with { AutoProtocolPressed = true }, session);
+        Require(session.AutoOverdriveTowerId == 0 && session.SelectedTower == tower,
+            "The Auto hotkey disarms the selected tower and keeps it selected.", assertions);
+        Require(session.TryOverdriveTower(tower.Id) && session.OverdriveCooldownRemaining > 0,
             "Manual activation starts the shared Protocol cooldown.", assertions);
         var selectedActive = RenderPixels(hud, GameState.Playing, session);
         session.HandleInspectionInput(Pointer(0, 0) with { RightPressed = true });
@@ -3364,7 +3104,6 @@ public sealed partial class VisualVerificationGame : Game
         _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
             null, null, null, Matrix.CreateScale(renderScale));
         if (session is not null) _renderer.Draw(_batch, primitives, session,
-            foregroundTowerId: state == GameState.Playing ? ui.RemoteCoOpSelectedTowerId : 0,
             pinnedEnemy: state == GameState.Playing ? ui.SelectedEnemyIntelTarget(session) : null);
         ui.Draw(_batch, primitives, state, session, Matrix.CreateScale(renderScale));
         _batch.End();
@@ -3435,7 +3174,6 @@ public sealed partial class VisualVerificationGame : Game
             null, null, null, Matrix.CreateScale(GameConstants.RenderScale));
         if (session is not null) _renderer.Draw(_batch, _primitives, session,
             presentationLeadSeconds: state == GameState.Playing ? session.PresentationLeadSeconds : 0,
-            foregroundTowerId: state == GameState.Playing ? ui.RemoteCoOpSelectedTowerId : 0,
             pinnedEnemy: state == GameState.Playing ? ui.SelectedEnemyIntelTarget(session) : null);
         ui.Draw(_batch, _primitives, state, session, Matrix.CreateScale(GameConstants.RenderScale));
         _batch.End();
@@ -3499,8 +3237,7 @@ public sealed partial class VisualVerificationGame : Game
         {
             MousePosition = new Vector2(x, y),
             LeftPressed = leftPressed,
-            IsMouseOverLogicalCanvas = true,
-            TextEntered = ""
+            IsMouseOverLogicalCanvas = true
         };
 
     private static void Require(bool condition, string description, ICollection<string> assertions)

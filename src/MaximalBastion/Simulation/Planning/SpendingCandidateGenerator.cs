@@ -1,7 +1,6 @@
 using System.Globalization;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 using MaximalBastion.Tactics;
 using MaximalBastion.Towers;
 using Microsoft.Xna.Framework;
@@ -542,7 +541,7 @@ public static class SpendingCandidateGenerator
     private static bool IsSupport(TowerDefinition definition) => definition.Behavior.Equals("aura", StringComparison.OrdinalIgnoreCase);
     private static bool IsExcluded(TowerDefinition definition, CandidateGenerationOptions options) =>
         definition.Id.Equals(options.ExcludedTowerId, StringComparison.OrdinalIgnoreCase);
-    private static GameCommand Command(GameCommandType type, int entityId = 0) => new() { PlayerId = 1, Type = type, EntityId = entityId };
+    private static GameCommand Command(GameCommandType type, int entityId = 0) => new() { Type = type, EntityId = entityId };
     private static GameCommand Place(string id, Vector2 position) => Command(GameCommandType.PlaceTower) with { TowerDefinitionId = id, X = position.X, Y = position.Y };
     private static string Key(GameCommand command) => string.Create(CultureInfo.InvariantCulture,
         $"{command.Type}:{command.EntityId}:{command.TowerDefinitionId}:{command.DoctrineId}:{command.SpecializationId}:{command.X:R},{command.Y:R}:{command.TargetMode}");

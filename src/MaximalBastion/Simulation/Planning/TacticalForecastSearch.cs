@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Text.Json.Serialization;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
-using MaximalBastion.Multiplayer;
 
 namespace MaximalBastion.Simulation.Planning;
 
@@ -208,7 +207,7 @@ public static class TacticalForecastSearch
         if (shouldStart)
         {
             if (policy.PrepareBeforeStart) bot?.PrepareForWave(session);
-            adapter.Apply(new GameCommand { PlayerId = 1, Type = GameCommandType.StartWave }, "tactical forecast start");
+            adapter.Apply(new GameCommand { Type = GameCommandType.StartWave }, "tactical forecast start");
         }
         if (policy.ReactAtBoundary && session.Waves.IsActive && !session.IsDefeat) bot?.ReactDuringWave(session);
         while (session.Waves.IsActive && !session.IsDefeat && adapter.Tick - start < options.MaximumWaveTicks && !cancellation.IsCancellationRequested)

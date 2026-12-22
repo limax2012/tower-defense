@@ -152,7 +152,7 @@ internal sealed class MainMenuBattleScene
             wave.Groups.Sum(group => group.Count));
         session.EnemyKilled += _ => lane.EnemiesKilled++;
         session.EnemyEscaped += _ => lane.EnemiesEscaped++;
-        session.StartNextWave(false);
+        session.StartNextWave();
         return lane;
     }
 

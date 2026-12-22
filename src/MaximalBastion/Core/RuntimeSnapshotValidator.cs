@@ -1,10 +1,9 @@
 using MaximalBastion.Combat;
-using MaximalBastion.Core;
 using MaximalBastion.Effects;
 
-namespace MaximalBastion.Multiplayer;
+namespace MaximalBastion.Core;
 
-internal static class CoOpSnapshotValidator
+internal static class RuntimeSnapshotValidator
 {
     private const int MaximumTowers = 1024;
     private const int MaximumEnemies = 4096;
@@ -17,56 +16,48 @@ internal static class CoOpSnapshotValidator
     private const int MaximumAnnouncementTitleLength = 128;
     private const int MaximumAnnouncementSubtitleLength = 512;
 
-    public static void Validate(CoOpStateSnapshot snapshot)
+    public static void Validate(RuntimeStateSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        if (snapshot.SchemaVersion != CoOpStateSnapshot.CurrentSchemaVersion)
-            throw new InvalidDataException($"Unsupported co-op state schema {snapshot.SchemaVersion}.");
+        if (snapshot.SchemaVersion != RuntimeStateSnapshot.CurrentSchemaVersion)
+            throw new InvalidDataException($"Unsupported runtime state schema {snapshot.SchemaVersion}.");
         if (string.IsNullOrWhiteSpace(snapshot.RunId) || snapshot.RunId.Length > MaximumRunIdLength ||
             string.IsNullOrWhiteSpace(snapshot.MapId) || snapshot.MapId.Length > 128 ||
             string.IsNullOrWhiteSpace(snapshot.DifficultyId) || snapshot.DifficultyId.Length > 128 ||
             string.IsNullOrWhiteSpace(snapshot.ChallengeId) || snapshot.ChallengeId.Length > 128 ||
             snapshot.AnnouncementTitle is { Length: > MaximumAnnouncementTitleLength } ||
             snapshot.AnnouncementSubtitle is { Length: > MaximumAnnouncementSubtitleLength } ||
-            snapshot.Tick < 0 || (snapshot.ReadyMask & ~0b11) != 0 ||
-            snapshot.IsPaused && snapshot.PausedByPlayerId is not (1 or 2) ||
-            !snapshot.IsPaused && snapshot.PausedByPlayerId != 0 ||
+            snapshot.Tick < 0 ||
             snapshot.Speed is not (1f or 2f) || !IsNonnegativeFinite(snapshot.OverdriveCooldownRemaining) ||
             !IsNonnegativeFinite(snapshot.AnnouncementRemaining) || snapshot.EmergencyInventory < 0 ||
             snapshot.EmergencyDirectPurchasesThisWave < 0 || snapshot.NextEnemyId <= 0 ||
             snapshot.NextTowerId <= 0 || snapshot.NextEmergencyDefenseId <= 0 ||
             snapshot.NextEmergencyDefenseId > GameConstants.ExhaustedPulsePlateNextId ||
             snapshot.IsVictory && snapshot.IsDefeat)
-            throw new InvalidDataException("Co-op snapshot header is structurally invalid.");
+            throw new InvalidDataException("Snapshot header is structurally invalid.");
 
-        var economy = snapshot.Economy ?? throw new InvalidDataException("Co-op snapshot economy is missing.");
-        var waves = snapshot.Waves ?? throw new InvalidDataException("Co-op snapshot wave state is missing.");
-        var towers = snapshot.Towers ?? throw new InvalidDataException("Co-op snapshot tower state is missing.");
-        var enemies = snapshot.Enemies ?? throw new InvalidDataException("Co-op snapshot enemy state is missing.");
-        var projectiles = snapshot.Projectiles ?? throw new InvalidDataException("Co-op snapshot projectile state is missing.");
-        var plates = snapshot.PulsePlates ?? throw new InvalidDataException("Co-op snapshot Pulse Plate state is missing.");
-        var statistics = snapshot.Statistics ?? throw new InvalidDataException("Co-op snapshot statistics are missing.");
-        var pending = snapshot.PendingCommands ?? throw new InvalidDataException("Co-op snapshot pending commands are missing.");
+        var economy = snapshot.Economy ?? throw new InvalidDataException("Snapshot economy is missing.");
+        var waves = snapshot.Waves ?? throw new InvalidDataException("Snapshot wave state is missing.");
+        var towers = snapshot.Towers ?? throw new InvalidDataException("Snapshot tower state is missing.");
+        var enemies = snapshot.Enemies ?? throw new InvalidDataException("Snapshot enemy state is missing.");
+        var projectiles = snapshot.Projectiles ?? throw new InvalidDataException("Snapshot projectile state is missing.");
+        var plates = snapshot.PulsePlates ?? throw new InvalidDataException("Snapshot Pulse Plate state is missing.");
+        var statistics = snapshot.Statistics ?? throw new InvalidDataException("Snapshot statistics are missing.");
 
         if (economy.Credits < 0 || economy.Lives < 0 || economy.TotalKills < 0 || economy.EscapedEnemies < 0 ||
             economy.TotalCreditsSpent < 0 || economy.KillCreditsEarned < 0 || economy.WaveCreditsEarned < 0 ||
             economy.EarlyStartCreditsEarned < 0 || economy.SaleCreditsRecovered < 0)
-            throw new InvalidDataException("Co-op snapshot economy is structurally invalid.");
+            throw new InvalidDataException("Snapshot economy is structurally invalid.");
 
         if (waves.CurrentWaveNumber < 0 || waves.ActiveWaveNumber < 0 || waves.GroupIndex < 0 ||
             waves.SpawnedInGroup < 0 || waves.QueuedEnemies < 0 || !float.IsFinite(waves.GroupTimer) ||
             !float.IsFinite(waves.DelayRemaining) || !IsNonnegativeFinite(waves.IntermissionRemaining))
-            throw new InvalidDataException("Co-op snapshot wave state is structurally invalid.");
-        var waveIsActive = waves.ActiveWaveNumber > 0;
+            throw new InvalidDataException("Snapshot wave state is structurally invalid.");
         snapshot.CampaignClear?.ValidateCheckpoint(waves.IsFinalWaveCleared, snapshot.IsVictory || waves.EndlessModeEnabled);
-        if (snapshot.WaveStartQueued != (snapshot.ReadyMask == 0b11) ||
-            snapshot.WaveEarlyBonusQueued && !snapshot.WaveStartQueued ||
-            waveIsActive && (snapshot.ReadyMask != 0 || snapshot.WaveStartQueued || snapshot.WaveEarlyBonusQueued))
-            throw new InvalidDataException("Co-op snapshot wave-readiness state is contradictory.");
 
         ValidateCount(towers.Count, MaximumTowers, "tower");
         if (towers.Any(tower => tower is null) || towers.Select(tower => tower.Id).Distinct().Count() != towers.Count ||
-            towers.Any(tower => tower.Id <= 0 || tower.OwnerPlayerId is < 1 or > 2 ||
+            towers.Any(tower => tower.Id <= 0 ||
                 string.IsNullOrWhiteSpace(tower.DefinitionId) || tower.DefinitionId.Length > 128 ||
                 tower.DoctrineId is { Length: > 128 } || tower.SpecializationId is { Length: > 128 } ||
                 !float.IsFinite(tower.X) || !float.IsFinite(tower.Y) || tower.LevelIndex < 0 ||
@@ -85,19 +76,19 @@ internal static class CoOpSnapshotValidator
                 !IsNonnegativeFinite(tower.LifetimeArmorBreakDamageEquivalent) ||
                 !IsNonnegativeFinite(tower.LifetimeControlSeconds) || !IsNonnegativeFinite(tower.LifetimeExposeSeconds) ||
                 !IsNonnegativeFinite(tower.LifetimeArmorBreakSeconds)))
-            throw new InvalidDataException("Co-op snapshot tower state is structurally invalid.");
+            throw new InvalidDataException("Snapshot tower state is structurally invalid.");
         if (towers.Any(tower => tower.Id >= snapshot.NextTowerId) ||
             snapshot.AutoOverdriveTowerId != 0 &&
             (statistics.AutoProtocolUsed == false || towers.All(tower => tower.Id != snapshot.AutoOverdriveTowerId || tower.IsApex)))
-            throw new InvalidDataException("Co-op snapshot tower identity state is inconsistent.");
+            throw new InvalidDataException("Snapshot tower identity state is inconsistent.");
 
         ValidateCount(enemies.Count, MaximumEnemies, "enemy");
         if (enemies.Any(enemy => enemy is null) || enemies.Select(enemy => enemy.Id).Distinct().Count() != enemies.Count)
-            throw new InvalidDataException("Co-op snapshot enemy identities are structurally invalid.");
+            throw new InvalidDataException("Snapshot enemy identities are structurally invalid.");
         var totalStatuses = 0;
         foreach (var enemy in enemies)
         {
-            var statuses = enemy.Statuses ?? throw new InvalidDataException("Co-op snapshot enemy statuses are missing.");
+            var statuses = enemy.Statuses ?? throw new InvalidDataException("Snapshot enemy statuses are missing.");
             if (enemy.Id <= 0 || string.IsNullOrWhiteSpace(enemy.DefinitionId) || enemy.DefinitionId.Length > 128 ||
                 !Enum.IsDefined(enemy.Rank) || !IsPositiveFinite(enemy.HealthMultiplier) || enemy.HealthMultiplier < 0.01f ||
                 !IsPositiveFinite(enemy.SpeedMultiplier) || enemy.SpeedMultiplier < 0.01f || !IsNonnegativeFinite(enemy.DistanceAlongPath) ||
@@ -110,18 +101,18 @@ internal static class CoOpSnapshotValidator
                     !IsPositiveFinite(status.Magnitude) || !IsPositiveFinite(status.TickInterval) || status.TickInterval < 0.05f ||
                     !IsNonnegativeFinite(status.TickProgress) || status.TickProgress >= status.TickInterval ||
                     !IsNonnegativeFinite(status.ArmorPierce)))
-                throw new InvalidDataException("Co-op snapshot enemy state is structurally invalid.");
+                throw new InvalidDataException("Snapshot enemy state is structurally invalid.");
             totalStatuses += statuses.Count;
             if (totalStatuses > MaximumTotalStatuses)
-                throw new InvalidDataException("Co-op snapshot contains too many status entries.");
+                throw new InvalidDataException("Snapshot contains too many status entries.");
             var burnSources = new HashSet<int>();
             var otherTypes = new HashSet<StatusType>();
             foreach (var status in statuses)
                 if (status.Type == StatusType.Burn ? !burnSources.Add(status.SourceId) : !otherTypes.Add(status.Type))
-                    throw new InvalidDataException("Co-op snapshot enemy status identities are duplicated.");
+                    throw new InvalidDataException("Snapshot enemy status identities are duplicated.");
         }
         if (enemies.Any(enemy => enemy.Id >= snapshot.NextEnemyId))
-            throw new InvalidDataException("Co-op snapshot enemy identity state is inconsistent.");
+            throw new InvalidDataException("Snapshot enemy identity state is inconsistent.");
 
         ValidateCount(projectiles.Count, MaximumProjectiles, "projectile");
         if (projectiles.Any(projectile => projectile is null ||
@@ -136,42 +127,35 @@ internal static class CoOpSnapshotValidator
             projectile.PriorityDamageMultiplier < 1 ||
             projectile.PriorityDamageMultiplier > 3 || !IsNonnegativeFinite(projectile.ArmorPierce) ||
             !IsNonnegativeFinite(projectile.Radius) || !IsValidStatus(projectile.Status)))
-            throw new InvalidDataException("Co-op snapshot projectile state is structurally invalid.");
+            throw new InvalidDataException("Snapshot projectile state is structurally invalid.");
         if (projectiles.Any(projectile => projectile.Kind == (int)ProjectileKind.Homing &&
             (projectile.TargetEnemyId <= 0 || enemies.All(enemy => enemy.Id != projectile.TargetEnemyId))))
-            throw new InvalidDataException("Co-op snapshot homing projectile target is missing.");
+            throw new InvalidDataException("Snapshot homing projectile target is missing.");
 
         ValidateCount(plates.Count, MaximumPulsePlates, "Pulse Plate");
         if (plates.Any(plate => plate is null) || plates.Select(plate => plate.Id).Distinct().Count() != plates.Count ||
             plates.Any(plate => plate.Id <= 0 || plate.Id > GameConstants.MaximumPulsePlateId ||
-                plate.OwnerPlayerId is < 1 or > 2 ||
                 !float.IsFinite(plate.X) || !float.IsFinite(plate.Y) || plate.ChargesRemaining < 0 ||
                 !IsNonnegativeFinite(plate.ArmRemaining) || !IsNonnegativeFinite(plate.CooldownRemaining) ||
                 plate.HandledEnemyIds is null || plate.HandledEnemyIds.Count > MaximumEnemies ||
                 plate.HandledEnemyIds.Any(id => id <= 0)))
-            throw new InvalidDataException("Co-op snapshot Pulse Plate state is structurally invalid.");
+            throw new InvalidDataException("Snapshot Pulse Plate state is structurally invalid.");
         if (plates.Any(plate => plate.Id >= snapshot.NextEmergencyDefenseId))
-            throw new InvalidDataException("Co-op snapshot Pulse Plate identity state is inconsistent.");
+            throw new InvalidDataException("Snapshot Pulse Plate identity state is inconsistent.");
 
-        if (snapshot.Generator is { } generator && (generator.OwnerPlayerId is < 1 or > 2 ||
+        if (snapshot.Generator is { } generator && (
             !float.IsFinite(generator.X) || !float.IsFinite(generator.Y) || generator.LevelIndex < 0 ||
             generator.InvestedCredits < 0 || !IsNonnegativeFinite(generator.ProductionRemaining)))
-            throw new InvalidDataException("Co-op snapshot Plate Forge state is structurally invalid.");
+            throw new InvalidDataException("Snapshot Plate Forge state is structurally invalid.");
 
         ValidateStatistics(statistics);
-        if (pending.Count > DeterministicSessionRunner.MaximumPendingCommands || pending.Any(item => item is null ||
-                item.Command is null || item.Tick < snapshot.Tick ||
-                item.Tick - snapshot.Tick > DeterministicSessionRunner.MaximumFutureTicks ||
-                !IsValidCommand(item.Command)) ||
-            pending.Select(item => item.Command.Sequence).Distinct().Count() != pending.Count)
-            throw new InvalidDataException("Co-op snapshot pending commands are structurally invalid.");
     }
 
     private static void ValidateStatistics(Persistence.RunStatisticsSaveData statistics)
     {
-        var towers = statistics.Towers ?? throw new InvalidDataException("Co-op snapshot tower statistics are missing.");
-        var enemies = statistics.Enemies ?? throw new InvalidDataException("Co-op snapshot enemy statistics are missing.");
-        var sources = statistics.TowerDefinitionByInstance ?? throw new InvalidDataException("Co-op snapshot source statistics are missing.");
+        var towers = statistics.Towers ?? throw new InvalidDataException("Snapshot tower statistics are missing.");
+        var enemies = statistics.Enemies ?? throw new InvalidDataException("Snapshot enemy statistics are missing.");
+        var sources = statistics.TowerDefinitionByInstance ?? throw new InvalidDataException("Snapshot source statistics are missing.");
         if (!IsNonnegativeFinite(statistics.SimulatedSeconds) ||
             !IsPositiveFinite(statistics.AttributionCompactionRemaining) || statistics.AttributionCompactionRemaining > 2f ||
             statistics.EmergencyDeployments < 0 ||
@@ -197,11 +181,8 @@ internal static class CoOpSnapshotValidator
             enemies.Select(enemy => enemy.EnemyId).Distinct(StringComparer.OrdinalIgnoreCase).Count() != enemies.Count ||
             sources.Any(source => source.Key <= 0 || string.IsNullOrWhiteSpace(source.Value) ||
                 towers.All(tower => !tower.TowerId.Equals(source.Value, StringComparison.OrdinalIgnoreCase))))
-            throw new InvalidDataException("Co-op snapshot statistics are structurally invalid.");
+            throw new InvalidDataException("Snapshot statistics are structurally invalid.");
     }
-
-    private static bool IsValidCommand(GameCommand command) =>
-        command.Sequence > 0 && GameCommandValidator.IsStructurallyValid(command);
 
     private static bool IsValidStatus(StatusApplication? status) => status is null ||
         Enum.IsDefined(status.Type) && IsPositiveFinite(status.Duration) && IsPositiveFinite(status.Magnitude) &&
@@ -212,6 +193,6 @@ internal static class CoOpSnapshotValidator
 
     private static void ValidateCount(int count, int maximum, string label)
     {
-        if (count > maximum) throw new InvalidDataException($"Co-op snapshot contains too many {label} entries.");
+        if (count > maximum) throw new InvalidDataException($"Snapshot contains too many {label} entries.");
     }
 }

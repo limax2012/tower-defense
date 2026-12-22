@@ -3,7 +3,6 @@ using MaximalBastion.Combat;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Mobile;
-using MaximalBastion.Multiplayer;
 using Microsoft.Xna.Framework;
 
 namespace MaximalBastion.Tests;
@@ -45,7 +44,7 @@ internal static class MobileControllerTests
                 "Mobile rank choices expose Boss only for Regenerator.");
             Send("newRun", new { mapId = "foundry_loop", difficultyId = "normal", challengeId = "standard" });
             var baseline = new GameSession(content, "foundry_loop", "normal", "standard");
-            Apply(new GameCommand { Type = GameCommandType.PlaceTower, PlayerId = 1,
+            Apply(new GameCommand { Type = GameCommandType.PlaceTower,
                 TowerDefinitionId = "needle_turret", X = 240, Y = 175 });
             var beforeSelection = Checksum();
             Send("pointer", new { x = 240, y = 175, commit = true, radius = 40 });
@@ -56,9 +55,9 @@ internal static class MobileControllerTests
             var damage = preview.EnumerateArray().First(stat => stat.GetProperty("label").GetString() == "DAMAGE");
             Assert(damage.GetProperty("previousValue").GetString() == "8", "Preview uses the current shared stats.");
 
-            Apply(new GameCommand { Type = GameCommandType.ChooseDoctrine, PlayerId = 1, EntityId = 1, DoctrineId = "needle_cycler" });
-            Apply(new GameCommand { Type = GameCommandType.SetTargetMode, PlayerId = 1, EntityId = 1, TargetMode = TargetMode.Strongest });
-            Apply(new GameCommand { Type = GameCommandType.ToggleAutoProtocol, PlayerId = 1, EntityId = 1 });
+            Apply(new GameCommand { Type = GameCommandType.ChooseDoctrine, EntityId = 1, DoctrineId = "needle_cycler" });
+            Apply(new GameCommand { Type = GameCommandType.SetTargetMode, EntityId = 1, TargetMode = TargetMode.Strongest });
+            Apply(new GameCommand { Type = GameCommandType.ToggleAutoProtocol, EntityId = 1 });
             var beforePreview = Checksum();
             Send("beginPlacement", new { kind = "tower", towerId = "frost_spire" });
             Send("pointer", new { x = 500, y = 200 });
@@ -79,7 +78,7 @@ internal static class MobileControllerTests
                 baseline.Update(1f / 60);
             }
             Assert(Checksum() == SessionChecksum.Compute(baseline, 0), "Mobile and direct simulation produce identical combat checksums.");
-            Apply(new GameCommand { Type = GameCommandType.SetSpeed, PlayerId = 1, Speed = 2 });
+            Apply(new GameCommand { Type = GameCommandType.SetSpeed, Speed = 2 });
             for (var tick = 0; tick < 120; tick++) { mobile.Update(1f / 60); baseline.Update(1f / 60); }
             Assert(Checksum() == SessionChecksum.Compute(baseline, 0), "Speed changes remain shared gameplay.");
 
@@ -138,6 +137,24 @@ internal static class MobileControllerTests
                 "The Plate's damage includes the current Forge bonus.");
 
             Send("newRun", new { mapId = "foundry_loop", difficultyId = "normal", challengeId = "standard" });
+            var opening = mobile.Session!;
+            var startingCredits = opening.Economy.Credits;
+            Send("command", new { type = "PlaceTower", towerDefinitionId = "needle_turret", x = 240, y = 175 });
+            Send("command", new { type = "StartWave" });
+            Send("restartWave", accepted: false);
+            Send("pause", new { paused = true });
+            Assert(State().GetProperty("canRestartWave").GetBoolean(), "The opening setup is available before the first frame.");
+            Send("retryWave", accepted: false);
+            mobile.SetSuspended(true);
+            Send("restartWave", accepted: false);
+            mobile.SetSuspended(false);
+            Send("restartWave");
+            Assert(mobile.Session!.RunId == opening.RunId && mobile.Session.Towers.Count == 0 &&
+                   mobile.Session.Economy.Credits == startingCredits && mobile.Session.CurrentWave == 0 && !mobile.Paused,
+                "Restarting wave one restores the opening budget for a new layout in the same run.");
+            Send("pause", new { paused = true });
+            Send("restartWave", accepted: false);
+            Send("pause", new { paused = false });
             Send("command", new { type = "StartWave" });
             var countdownSession = mobile.Session!;
             for (var tick = 0; tick < 3600 && countdownSession.Waves.IsActive; tick++)
@@ -148,10 +165,13 @@ internal static class MobileControllerTests
             }
             Assert(countdownSession.CanStartWave && countdownSession.IntermissionRemaining > 0,
                 "Mobile pause fixture reaches the first intermission.");
+            var checkpointCredits = countdownSession.Economy.Credits;
+            Send("command", new { type = "PlaceTower", towerDefinitionId = "needle_turret", x = 240, y = 175 });
             Send("settings", new { autoStartWaves = true, autoStartDelaySeconds = 3 });
             Send("command", new { type = "SetSpeed", speed = 2 });
             for (var tick = 0; tick < 30; tick++) mobile.Update(1f / 60);
             Send("pause", new { paused = true });
+            Assert(!State().GetProperty("canRestartWave").GetBoolean(), "Intermission has no active wave to restart.");
             var countdownPausedHash = Checksum();
             var countdownPaused = countdownSession.IntermissionRemaining;
             var countdownSimulationTime = countdownSession.Statistics.SimulatedSeconds;
@@ -174,6 +194,21 @@ internal static class MobileControllerTests
                 "Auto-start launches once its remaining unpaused delay elapses.");
             Assert(countdownSession.Economy.EarlyStartCreditsEarned == GameConstants.EarlyStartBonus,
                 "The resumed automatic wave awards exactly one early-call bonus.");
+            Send("pause", new { paused = true });
+            var restart = Encode(++id, "restartWave", null);
+            var receipt = mobile.HandleRequest(restart);
+            var planning = mobile.Session!;
+            for (var frame = 0; frame < 20; frame++) mobile.Update(.25);
+            Assert(planning.RunId == countdownSession.RunId && planning.Speed == 2 && planning.CurrentWave == 1 &&
+                   planning.CanStartWave && !mobile.Paused && planning.Economy.Credits == checkpointCredits &&
+                   planning.Economy.EarlyStartCreditsEarned == 0 && planning.Towers.Count == 0,
+                "Restart restores the previous clear before placement and bonus, keeps speed and waits past auto-start.");
+            Send("command", new { type = "PlaceTower", towerDefinitionId = "frost_spire", x = 500, y = 200 });
+            Send("command", new { type = "StartWave" });
+            Assert(mobile.HandleRequest(restart) == receipt && mobile.Session == planning && planning.CurrentWave == 2 &&
+                   planning.Waves.IsActive && planning.Towers.Single().Definition.Id == "frost_spire",
+                "Replaying a restart receipt cannot rewind the next attempt.");
+            Assert(Send("history").GetProperty("result").GetArrayLength() == 0, "Restart never records a defeat.");
             Send("settings", new { autoStartWaves = false });
 
             Send("newRun", new { mapId = "foundry_loop", difficultyId = "normal", challengeId = "sandbox_lab" });

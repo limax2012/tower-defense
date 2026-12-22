@@ -123,7 +123,7 @@ internal static class AudioMixTests
         Check.Equal(2, requests.Count, "reattaching restores exactly one subscription");
         director.Attach(second);
         Fire(first);
-        Check.Equal(2, requests.Count, "replaced co-op sessions cannot emit through stale subscriptions");
+        Check.Equal(2, requests.Count, "replaced sessions cannot emit through stale subscriptions");
         Fire(second);
         Check.Equal(3, requests.Count, "the replacement session owns the director");
         director.Detach();

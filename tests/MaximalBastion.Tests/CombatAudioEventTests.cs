@@ -3,7 +3,7 @@ using MaximalBastion.Combat;
 using MaximalBastion.Data;
 using MaximalBastion.Effects;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Towers;
 using Microsoft.Xna.Framework;
 
@@ -168,8 +168,8 @@ internal static class CombatAudioEventTests
         }
         Check.True(shotCount > 1 && impactCount > 1 && damageCount > 1,
             "checksum comparison exercises actual combat presentation events");
-        Check.Equal(JsonSerializer.Serialize(silent.Projectiles.CaptureCoOpState()),
-            JsonSerializer.Serialize(observed.Projectiles.CaptureCoOpState()),
+        Check.Equal(JsonSerializer.Serialize(silent.Projectiles.CaptureRuntimeState()),
+            JsonSerializer.Serialize(observed.Projectiles.CaptureRuntimeState()),
             "presentation subscribers leave active projectile snapshots identical");
     }
 

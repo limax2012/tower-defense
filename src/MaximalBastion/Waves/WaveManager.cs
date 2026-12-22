@@ -2,7 +2,6 @@ using MaximalBastion.Data;
 using MaximalBastion.Core;
 using MaximalBastion.Enemies;
 using MaximalBastion.Persistence;
-using MaximalBastion.Multiplayer;
 
 namespace MaximalBastion.Waves;
 
@@ -44,12 +43,10 @@ public sealed class WaveManager
         CurrentWaveNumber = 0;
     }
 
-    public bool TryStartNextWave(MaximalBastion.GameSession session, bool? earlyStartEligible = null)
+    public bool TryStartNextWave(MaximalBastion.GameSession session, bool automatic = false)
     {
         if (!CanStartNextWave) return false;
-        // Co-op locks eligibility when the host receives the second ready signal,
-        // so the fixed network input delay cannot erase a just-earned bonus.
-        var calledEarly = CurrentWaveNumber > 0 && (earlyStartEligible ?? IntermissionRemaining > 0);
+        var calledEarly = CurrentWaveNumber > 0 && (automatic || IntermissionRemaining > 0);
         _activeDefinition = ResolveWave(CurrentWaveNumber + 1);
         if (_activeDefinition is null) return false;
         CurrentWaveNumber = _activeDefinition.Number;
@@ -195,7 +192,7 @@ public sealed class WaveManager
         EndlessModeEnabled = data.EndlessModeEnabled;
     }
 
-    public WaveRuntimeState CaptureCoOpState() => new()
+    public WaveRuntimeState CaptureRuntimeState() => new()
     {
         CurrentWaveNumber = CurrentWaveNumber,
         ActiveWaveNumber = _activeDefinition?.Number ?? 0,
@@ -209,40 +206,40 @@ public sealed class WaveManager
         QueuedEnemies = QueuedEnemies
     };
 
-    public void RestoreCoOpState(WaveRuntimeState data)
+    public void RestoreRuntimeState(WaveRuntimeState data)
     {
         if (data.CurrentWaveNumber < 0 || (!data.EndlessModeEnabled && data.CurrentWaveNumber > TotalWaves))
-            throw new InvalidDataException("Network wave number is outside the current wave set.");
+            throw new InvalidDataException("Snapshot wave number is outside the current wave set.");
         if (data.EndlessModeEnabled && (!data.IsFinalWaveCleared || data.CurrentWaveNumber < TotalWaves))
-            throw new InvalidDataException("Network endless mode does not follow a completed campaign.");
+            throw new InvalidDataException("Snapshot endless mode does not follow a completed campaign.");
 
         _activeDefinition = data.ActiveWaveNumber <= 0
             ? null
             : ResolveWave(data.ActiveWaveNumber, data.EndlessModeEnabled)
-                ?? throw new InvalidDataException($"Network wave {data.ActiveWaveNumber} is unavailable.");
+                ?? throw new InvalidDataException($"Snapshot wave {data.ActiveWaveNumber} is unavailable.");
         if (_activeDefinition is not null && (data.GroupIndex < 0 || data.GroupIndex > _activeDefinition.Groups.Count))
-            throw new InvalidDataException("Network wave group index is invalid.");
+            throw new InvalidDataException("Snapshot wave group index is invalid.");
         if (_activeDefinition is not null)
         {
             if (data.ActiveWaveNumber != data.CurrentWaveNumber)
-                throw new InvalidDataException("Network active wave does not match current wave progress.");
+                throw new InvalidDataException("Snapshot active wave does not match current wave progress.");
 
             long expectedQueued = 0;
             if (data.GroupIndex < _activeDefinition.Groups.Count)
             {
                 var currentGroup = _activeDefinition.Groups[data.GroupIndex];
                 if (data.SpawnedInGroup > currentGroup.Count)
-                    throw new InvalidDataException("Network wave group spawn progress is invalid.");
+                    throw new InvalidDataException("Snapshot wave group spawn progress is invalid.");
                 expectedQueued = currentGroup.Count - data.SpawnedInGroup;
                 for (var index = data.GroupIndex + 1; index < _activeDefinition.Groups.Count; index++)
                     expectedQueued += _activeDefinition.Groups[index].Count;
             }
             if (data.QueuedEnemies != expectedQueued)
-                throw new InvalidDataException("Network queued-enemy count does not match wave progress.");
+                throw new InvalidDataException("Snapshot queued-enemy count does not match wave progress.");
         }
         else if (data.GroupIndex != 0 || data.SpawnedInGroup != 0 || data.GroupTimer != 0 ||
                  data.DelayRemaining != 0 || data.QueuedEnemies != 0)
-            throw new InvalidDataException("Network inactive wave cannot retain active group progress.");
+            throw new InvalidDataException("Snapshot inactive wave cannot retain active group progress.");
 
         CurrentWaveNumber = data.CurrentWaveNumber;
         _groupIndex = _activeDefinition is null ? 0 : data.GroupIndex;

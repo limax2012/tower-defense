@@ -58,7 +58,7 @@ public static class BattlefieldInteractionArt
         }
     }
 
-    public static void DrawOwnerContact(SpriteBatch b, PrimitiveRenderer p, Vector2 center, float radius,
+    public static void DrawDisabledContact(SpriteBatch b, PrimitiveRenderer p, Vector2 center, float radius,
         string towerId, Color color)
     {
         var triangular = towerId is "arc_relay" or "signal_beacon" or "shard_fan";

@@ -1,14 +1,14 @@
 using MaximalBastion.Combat;
 using MaximalBastion.Effects;
 using MaximalBastion.Enemies;
-using MaximalBastion.Multiplayer;
+using MaximalBastion.Core;
 using MaximalBastion.Towers;
 using Microsoft.Xna.Framework;
 
 namespace MaximalBastion.Rendering;
 
 /// <summary>
-/// Produces a smooth, local-only view of the next fraction of a deterministic
+/// Produces a smooth view of the next fraction of a deterministic
 /// simulation tick. Presented values never mutate simulation state, enter snapshots,
 /// or contribute to checksums.
 /// </summary>
@@ -27,9 +27,9 @@ public readonly struct PresentationFrame
 
     public static PresentationFrame Create(GameSession session, float gameLeadSeconds)
     {
-        var lead = session.IsCoOpPaused || session.IsVictory || session.IsDefeat
+        var lead = session.IsVictory || session.IsDefeat
             ? 0
-            : Math.Clamp(gameLeadSeconds, 0, DeterministicSessionRunner.FixedStepSeconds * (session.IsCoOp ? session.Speed : 1));
+            : Math.Clamp(gameLeadSeconds, 0, SimulationClock.StepSeconds);
         return new PresentationFrame(session, lead);
     }
 

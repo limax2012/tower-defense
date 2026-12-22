@@ -37,7 +37,7 @@ Its `smoke` configuration uses 80 rollouts, 15 seconds and initial breadth one p
 
 ## Auditing a selected matrix
 
-`scripts/run-strategy-matrix.ps1` reruns the 64 solo competitive strategies in `tests/MaximalBastion.Tests/Fixtures/Matrix`. Every case starts with normal resources, completes the authored campaign and continues through Endless 31. Fixed recipes preserve the selected layouts, policies, spending rules and tactical segment boundaries; they do not search alternatives or import old runtime checkpoints. A failed recipe records a regression for investigation, not proof that the combination is impossible.
+`scripts/run-strategy-matrix.ps1` reruns the 64 competitive strategies in `tests/MaximalBastion.Tests/Fixtures/Matrix`. Every case starts with normal resources, completes the authored campaign and continues through Endless 31. Fixed recipes preserve the selected layouts, policies, spending rules and tactical segment boundaries; they do not search alternatives or import old runtime checkpoints. A failed recipe records a regression for investigation, not proof that the combination is impossible.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\run-strategy-matrix.ps1 -PlannerAssembly $planner -OutputDirectory .build\strategy-matrix
@@ -110,7 +110,7 @@ Rescue an existing read-only game save, strategy checkpoint, or planner checkpoi
 & $dotnet $planner --planner-solve --checkpoint C:\path\checkpoint.json --budget standard --output .build\planner\checkpoint-rescue
 ```
 
-A normal game save establishes an imported starting state. A verified continuation does not establish its reachability from wave 1. Planner checkpoints retain their legal action prefix and original fresh/imported origin. Imported saves retain their solo/co-op setting. No command writes back to the supplied player save.
+A normal game save establishes an imported starting state. A verified continuation does not establish its reachability from wave 1. Planner checkpoints retain their legal action prefix and original fresh/imported origin. No command writes back to the supplied player save.
 
 Compare initial allocations from one raw game save:
 
@@ -163,10 +163,10 @@ Export first verifies the trace against current content, including recorded cost
 Discover scenarios and explicit exclusions:
 
 ```powershell
-& $dotnet $planner --planner-registry --seeds 1337,7331 --include-coop --output .build\planner\registry
+& $dotnet $planner --planner-registry --seeds 1337,7331 --output .build\planner\registry
 ```
 
-All loaded maps, difficulties and competitive directives register automatically. Current production content has 64 solo campaign combinations per seed. Optional co-op entries are separate shared-economy scenarios. Sandbox has no competitive terminal victory and is explicitly excluded; co-op Sandbox is invalid. Profile progression does not add combat bonuses or roster unlocks to the fresh competitive constructor. Imported states remain separate.
+All loaded maps, difficulties and competitive directives register automatically. Current production content has 64 campaign combinations per seed. The registry excludes Sandbox because it has no competitive victory condition. Profile progression does not add combat bonuses or roster unlocks to the fresh competitive constructor. Imported states remain separate.
 
 Run a broad first pass, then resume unresolved rows:
 
@@ -175,7 +175,7 @@ Run a broad first pass, then resume unresolved rows:
 & $dotnet $planner --planner-audit --seeds 1337 --budget standard --resume-audit --workers 2 --output .build\planner\matrix
 ```
 
-`--map`, `--difficulty` and `--challenge` filter the matrix. `--include-coop` adds separate co-op rows. `--workers` controls parallel scenario workers, not parallel branches inside one search. Each worker has its own sessions, frontiers and output directory; content is shared without mutation. Budgets apply to each scenario, so a large matrix can take many times the stated per-scenario wall limit. The memory threshold observes process-managed allocations and is a cooperative stop rather than an enforced peak-memory quota.
+`--map`, `--difficulty` and `--challenge` filter the matrix. `--workers` controls parallel scenario workers, not parallel branches inside one search. Each worker has its own sessions, frontiers and output directory; content is shared without mutation. Budgets apply to each scenario, so a large matrix can take many times the stated per-scenario wall limit. The memory threshold observes process-managed allocations and is a cooperative stop rather than an enforced peak-memory quota.
 
 Generated `matrix.json`, `matrix.csv`, `registry.json`, and `report.md` identify coverage and link each scenario's evidence. Authored campaign waves are deterministic; different solver seeds vary explored decisions, not independent enemy schedules. Matched seeds are necessary for policy comparisons, but repeated deterministic traces do not establish unseen-condition robustness.
 
@@ -237,9 +237,9 @@ Feature controls are `--no-placement`, `--no-combat-purchases`, `--no-support`, 
 
 Overrides include `--simulations`, `--seconds`, `--beam`, `--breadth`, `--max-breadth`, `--decision-ticks`, `--backtrack`, `--combat-branches`, `--workers`, and `--memory-mb`. Each wave rollout has an additional 14,400-tick limit in these presets. Simulation timestep never increases to save compute.
 
-`PlannerSession` applies `GameCommand` values through production legality checks and advances `DeterministicSessionRunner`. Detached snapshots include active enemies, queued spawns, projectiles, statuses, support/disruption state, cooldowns, tactical devices and economy. The planner separately preserves removed enemies still referenced by live projectiles. State fingerprints sort the statistics attribution dictionary by numeric tower ID so a sale followed by a replacement hashes identically before and after snapshot restoration. Verification also accepts the complete legacy fingerprint computed from the replayed state, preserving archived witnesses. Revalidation reports both source and current signatures.
+`PlannerSession` applies `GameCommand` values through production legality checks and advances `DeterministicSessionRunner`. Detached snapshots include active enemies, queued spawns, projectiles, statuses, support/disruption state, cooldowns, tactical devices and economy. The planner separately preserves removed enemies still referenced by live projectiles. State fingerprints sort the statistics attribution dictionary by numeric tower ID so a sale followed by a replacement hashes identically before and after snapshot restoration. Verification also checks a fingerprint with the original dictionary order. Trace signatures use a fixed property order and canonical field values so that archived campaign replays remain verifiable independently of the player save format.
 
-Restoration requires a matching state signature; if the production snapshot's normalization changes that state, the adapter reconstructs it from the legal command prefix and verifies the result. Reports record the restoration method. A checkpoint has no unresolved solver commands; pending purchases are search-policy choices, not edits to simulation state. `PlanningReplay` verifies through `GameSession.Update`, the normal simulation entry path.
+Restoration requires a matching state signature. If snapshot normalization changes the state, the adapter reconstructs it from the legal command prefix and verifies the result. Reports record the restoration method. A checkpoint has no unresolved solver commands. The search policy tracks pending purchases separately. `PlanningReplay` verifies each tick through `GameSession.StepFixed`, the same simulation step used in live play.
 
 `SpendingCandidateGenerator` measures path-circle intersection lengths, current support geometry and authored attack properties. It proposes alternative upgrades, branches, Apex, new towers, purchase pairs, support/offense bundles, targeting, Forge, Plates, Protocols, sales and saving. Conditional purchases wait for actual affordability. Geometry includes legal build-region boundaries and corners as well as interior grid points, existing towers and node anchors, then refines promising neighborhoods. Boundary candidates let the planner use narrow decks where multiple legal rows would be missed by an inset grid. Candidates pass placement geometry and command validation. A rotating candidate preserves limited unconventional exploration.
 

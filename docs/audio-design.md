@@ -25,7 +25,7 @@ Effects complement that close, restrained language through short resonant bodies
 
 ## Weapon families
 
-The base voice remains recognizable through tier and Apex changes. Added layers increase energy density and complexity within the same family; tiers do not apply an extra runtime volume multiplier. Small local variations avoid identical repeated transients without changing synchronized gameplay.
+The base voice remains recognizable through tier and Apex changes. Added layers increase energy density and complexity within the same family; tiers do not apply an extra runtime volume multiplier. Small local variations avoid identical repeated transients without changing gameplay.
 
 Each contact has a short leading edge and a material response that carries through the armor flash. Most hits concentrate their body between 15 and 55 ms. Needle leaves a smaller trace so repeated darts stay separate. The same recordings play at both game speeds. A higher simulation speed changes the spacing between requests while voice admission and playback use real time.
 
@@ -136,7 +136,7 @@ Combat/detail voices share a mild gain reduction driven by their admitted PCM po
 
 Admission first applies the one-shot mastering curve. A combat/detail voice may then lose at most 25% of that mastered gain to fit the remaining peak budget; a request requiring a larger reduction is rejected. This admission trim and the shared 0–2 dB reduction are separate, with a combined maximum of about 4.5 dB below the mastered gain. Higher-priority requests can reclaim eligible lower-priority voices. Reclamation chooses the lowest category, then the smallest remaining peak, then the oldest voice; replacements are committed only after the incoming request passes every admission check.
 
-`GameSession.ProtocolActivated` reports the activation origin as event metadata. Manual and Sandbox activations request gain 0.52 at notification priority with a 0.20-second family cooldown. Armed and Apex automatic activations request gain 0.34 at combat priority with a 0.65-second cooldown, share combat headroom, and are suppressed while combat presentation is paused. A manual request can override an automatic request's lower-priority family cooldown. The event does not add synchronized state or alter activation rules.
+`GameSession.ProtocolActivated` reports the activation origin as event metadata. Manual and Sandbox activations request gain 0.52 at notification priority with a 0.20-second family cooldown. Armed and Apex automatic activations request gain 0.34 at combat priority with a 0.65-second cooldown, share combat headroom, and are suppressed while combat presentation is paused. A manual request can override an automatic request's lower-priority family cooldown. The event leaves the simulation and activation rules unchanged.
 
 `AudioManager` owns MonoGame playback instances, applies platform-specific immediate one-shot parameters, and synchronizes existing voices with shared mix gain and the SFX control. Music and SFX controls remain separate. Muting SFX clears active effects and mix attenuation. An unavailable or lost audio device cannot interrupt gameplay or overwrite the user's volume preference.
 

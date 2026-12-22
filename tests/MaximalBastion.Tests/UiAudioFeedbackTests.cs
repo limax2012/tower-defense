@@ -13,12 +13,11 @@ internal static class UiAudioFeedbackTests
         ui.ConfigureMaps(content.Maps.Values);
         ui.ConfigureDifficulties(content.Difficulties.Values);
         ui.ConfigureChallenges(content.Challenges.Values);
-        ui.PrepareGameSetup(false);
+        ui.PrepareGameSetup();
         var input = default(InputSnapshot) with
         {
             MousePosition = UIManager.SetupCardRectangle(0, 1, content.Maps.Count).Center.ToVector2(),
-            IsMouseOverLogicalCanvas = true,
-            TextEntered = ""
+            IsMouseOverLogicalCanvas = true
         };
         var before = ui.CaptureNavigationSnapshot();
         ui.HandleGameSetup(input);

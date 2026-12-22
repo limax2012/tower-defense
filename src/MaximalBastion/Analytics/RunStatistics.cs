@@ -97,7 +97,7 @@ public sealed class RunStatistics
 
     public RunStatisticsSaveData CaptureSaveData(bool compactLiveSources = true)
     {
-        // A host-only checkpoint must not change the attribution map shared with the peer.
+        // A checkpoint can filter stale attribution IDs without mutating live statistics.
         var activeSources = ActiveAttributionSources();
         if (compactLiveSources) CompactAttributionSources(activeSources);
         return new RunStatisticsSaveData
@@ -166,8 +166,7 @@ public sealed class RunStatistics
         _towerByInstance.Clear();
         _towerDefinitionByInstance.Clear();
         _towerInstances.Clear();
-        // Zero identifies checkpoints from before this private timer was
-        // serialized. Current co-op snapshots require the exact positive phase.
+        // A missing timer starts a fresh compaction interval.
         _attributionCompactionRemaining = data.AttributionCompactionRemaining > 0
             ? MathF.Min(data.AttributionCompactionRemaining, AttributionCompactionInterval)
             : AttributionCompactionInterval;
