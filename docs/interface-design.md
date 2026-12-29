@@ -30,10 +30,10 @@ Tower Intel shows the complete upgrade path below the tower name. Sandbox places
 
 | Screen | Default information and primary action | Additional information |
 | --- | --- | --- |
-| Home | Play, Tutorial, Load, History, Settings, and Quit where supported | Decorative live defense feeds and a link to What's New |
-| Tutorial | Eight steps on Cinderworks with gold markers for the current action | Upgrade comparisons, a paused Protocol exercise, and a summary with links to setup and home |
+| Home | Play, Tutorials, Load, History, Settings, and Quit where supported | Decorative live defense feeds and a link to What's New |
+| Tutorials | Basic Defense in nine steps or Advanced Defense in eight | Gold markers, paused exercises and links to setup, the next lesson or home |
 | Run setup | Map, difficulty, mode, Start | The rule summary shows the hovered difficulty or mode in cyan semibold text |
-| Settings | Display, Audio, Gameplay tabs | Switches, volume sliders, and Auto waves delay arrows |
+| Settings | Display, Audio, Gameplay tabs | Switches, volume sliders, Auto waves delay arrows and Reset Hints |
 | Achievements | Name, completion state, progress, short requirement | Medals and Records tabs; independent pages |
 | History | Map, result, difficulty, mode, wave, date | Selectable tower statistics and read-only final layout |
 | Saves | Slot, map, difficulty, mode, wave, timestamp | Overwrite, duplicate, and delete controls |
@@ -43,7 +43,9 @@ Tower Intel shows the complete upgrade path below the tower name. Sandbox places
 
 Home actions use 10-unit gaps with Quit and 12-unit gaps without it. The complete column, including its drop shadows, is centered inside the wire enclosure. What's New is centered in the service strip below it. Its screen pairs each of the three most recent changelog entries with a tower, version number, and release date or an Unreleased label.
 
-Tutorial instructions occupy the lower-left deck clear of the route. Gold outlines identify available actions and a ring marks the placement or selection point. The pause menu disables Save and Load and offers Restart Tutorial. The hidden renderer exercises the lesson with pointer input during full verification or with `MAXIMAL_BASTION_TUTORIAL_ONLY=1` and `--verify-ui`.
+Tutorial instructions occupy the lower-left deck clear of the route. Gold outlines identify available actions and a ring marks the placement or selection point. The pause menu disables Save and Load and offers Restart Tutorial for the active lesson. The hidden renderer exercises both lessons with pointer input and captures campaign tips during full verification or with `MAXIMAL_BASTION_TUTORIAL_ONLY=1` and `--verify-ui`.
+
+Campaign tips use the vacant Intel card. The gold Tip button beside Defenses shows the upcoming wave or topic and opens the card over a selection. Got It dismisses that topic. Placement and target selection take priority over hints.
 
 Pause actions use a consistent width and 12-unit vertical gaps. Resume is taller than the remaining actions, with a gold accent distinct from the coral Restart Wave button. Restart Wave is disabled between waves. Sandbox Lab offers Reset Lab instead.
 

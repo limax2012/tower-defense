@@ -30,7 +30,9 @@ The game generates shape masks, icons, tower/enemy silhouettes, visual effects, 
 
 `Game1` coordinates application screens, loaded content, settings, persistence, audio, input, rendering, and the active `GameSession`.
 
-`DefenseTutorial` owns a separate Cinderworks session. Desktop, browser, and mobile derive the current lesson and placement marker from that session's accepted actions and wave state. The interfaces limit input to the current exercise. The tutorial holds simulation time during the Protocol prompt and after the clear. Practice bypasses the checkpoint callback, automatic waves, manual saves, and terminal history writes. Lesson progress stays outside the simulation and save schemas.
+`DefenseTutorial` owns a separate Cinderworks session. Basic Defense and touch practice use the campaign opening. Advanced Defense assembles a single wave from authored Brute and Runner groups and places two Needles through the normal purchase and upgrade methods. The desktop interface accepts only the current exercise's controls and holds simulation time during Protocol and inspection prompts. Practice bypasses the checkpoint callback, automatic waves, manual saves and terminal history writes. Lesson progress stays outside the simulation and save schemas.
+
+`CampaignHints` derives first encounters from the session's authored wave groups and tracks recent interactions for the sidebar. Wave forecasts take priority over short-lived events. The UI keeps the current tip outside gameplay state and stores acknowledged topics as a bounded bit mask in `UserSettings`. Resetting hints leaves campaign checkpoints and simulation checksums unchanged.
 
 `GameSession` is the authoritative match aggregate. It owns:
 

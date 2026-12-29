@@ -13,6 +13,8 @@ internal static class DefenseTutorialTests
         for (var doctrine = 0; doctrine < 2; doctrine++)
             for (var specialization = 0; specialization < 2; specialization++)
                 PlayLesson(content, doctrine, specialization);
+        PlayAdvanced(content, 1d / 60, false);
+        PlayAdvanced(content, .25, true);
     }
 
     private static void PlayLesson(GameContent content, int doctrine, int specialization)
@@ -86,8 +88,13 @@ internal static class DefenseTutorialTests
         Send(sell, TutorialStep.Protocol);
         tutorial.Update(.25);
         Check.Equal(held, session.Statistics.SimulatedSeconds, "combat waits for the player to activate Rapid Cycle");
-        Send(activate, TutorialStep.Defend);
+        Send(activate, TutorialStep.AutoProtocol);
         Check.True(needle.IsOverdriven && session.Statistics.ProtocolActivations == 1, "Rapid Cycle activates once");
+        Send(activate, TutorialStep.AutoProtocol);
+        Check.Equal(held, session.Statistics.SimulatedSeconds, "the lesson waits for Auto before resuming");
+        Send(input with { AutoProtocolPressed = true }, TutorialStep.Defend);
+        Check.True(session.AutoOverdriveTowerId == needle.Id && session.OverdriveCooldownRemaining > 0,
+            "Auto arms the Needle during the shared cooldown");
         AdvanceTo(TutorialStep.Complete);
         Check.True(needle.LifetimeDamage > 0 && fan.LifetimeDamage > 0, "both towers hit the wave");
         Check.Equal(2, session.Statistics.EmergencyTriggers, "both plate pulses trigger");
@@ -97,5 +104,65 @@ internal static class DefenseTutorialTests
         Send(start, TutorialStep.Complete);
         Check.True(session.CurrentWave == 1 && !session.Waves.IsActive, "the lesson ends after one wave");
         Check.Equal(finished, session.Statistics.SimulatedSeconds, "the completion screen holds the field");
+    }
+
+    private static void PlayAdvanced(GameContent content, double elapsed, bool doubleSpeed)
+    {
+        var tutorial = new DefenseTutorial(content, TutorialKind.Advanced);
+        var session = tutorial.Session;
+        var ui = new UIManager(null!) { Tutorial = tutorial };
+        var input = new InputSnapshot { IsMouseOverLogicalCanvas = true };
+        InputSnapshot Target() => input with { MousePosition = tutorial.FieldTarget!.Value, LeftPressed = true };
+        void Send(InputSnapshot frame, TutorialStep expected)
+        {
+            var before = tutorial.Step;
+            Check.Equal(UiAction.None, ui.HandleTutorialInput(frame, tutorial), $"accepted input at {before}");
+            tutorial.Update(elapsed);
+            Check.Equal(expected, tutorial.Step, $"armor drill after {before}");
+        }
+        void WaitFor(TutorialStep expected)
+        {
+            for (var i = 0; i < 1200 && tutorial.Step != expected; i++) tutorial.Update(elapsed);
+            Check.Equal(expected, tutorial.Step, "advanced combat progression");
+        }
+
+        Check.Equal(TutorialStep.ChooseBreaker, tutorial.Step, "advanced practice starts independently");
+        Send(input with { TowerHotkey = 6 }, TutorialStep.PlaceBreaker);
+        Send(input with { RightPressed = true }, TutorialStep.ChooseBreaker);
+        Send(input with { TowerHotkey = 6 }, TutorialStep.PlaceBreaker);
+        Send(Target(), TutorialStep.SelectRail);
+        Send(Target(), TutorialStep.TargetRail);
+        Send(input with { TargetPressed = true }, TutorialStep.TargetRail);
+        Check.True(ui.IsTargetPickerOpen, "T opens the target picker");
+        Send(input with { TowerHotkey = 2 }, TutorialStep.TargetRail);
+        Send(input with { EscapePressed = true }, TutorialStep.TargetRail);
+        Check.True(!ui.IsTargetPickerOpen, "Escape closes the target picker");
+        Send(input with { TargetPressed = true }, TutorialStep.TargetRail);
+        Send(input with { TowerHotkey = session.AvailableTargetModes.ToList().IndexOf(TargetMode.Armored) + 1 },
+            TutorialStep.StartWave);
+        Check.True(session.Towers[0].TargetMode == TargetMode.First && session.Towers[1].TargetMode == TargetMode.Armored
+            && session.Towers[2].TargetMode == TargetMode.Armored, "split coverage across the formation");
+        Send(input with { StartWavePressed = true }, TutorialStep.Approach);
+        if (doubleSpeed) Send(input with { SpeedPressed = true }, TutorialStep.Approach);
+        WaitFor(TutorialStep.InspectBrute);
+        var held = session.Statistics.SimulatedSeconds;
+        Send(Target() with { IsMouseOverLogicalCanvas = false }, TutorialStep.InspectBrute);
+        Send(Target(), TutorialStep.SelectBreaker);
+        var brute = ui.SelectedEnemyIntelTarget(session);
+        Check.True(brute is { EffectiveArmor: 4 } && session.Enemies.Count(e => e.BaseArmor > 0) == 2,
+            "a Brute with intact armor is pinned before the Protocol");
+        Send(Target(), TutorialStep.BreachOrder);
+        Send(input with { AutoProtocolPressed = true }, TutorialStep.BreachOrder);
+        Send(input with { OverdrivePressed = true }, TutorialStep.InspectBreak);
+        Send(Target(), TutorialStep.CompareArmor);
+        Check.True(ui.SelectedEnemyIntelTarget(session) == brute && brute!.EffectiveArmor == 0 &&
+                   session.Enemies.All(e => e.EffectiveArmor == 0), "the same Brute and its partner lose armor");
+        Check.Equal(held, session.Statistics.SimulatedSeconds, "reading and inspecting armor consumes no effect time");
+        Send(input with { StartWavePressed = true }, TutorialStep.Defend);
+        WaitFor(TutorialStep.Complete);
+        Check.True(session.Economy.TotalKills == 4 && session.Economy.EscapedEnemies == 0 &&
+            session.Towers.All(t => t.LifetimeDamage > 0), "all three towers contribute to a clean defense");
+        Check.True(new GameSession(content, "foundry_loop").Waves.GetAuthoredWave(1)!.Groups.Single().EnemyId == "t1_crawler",
+            "the campaign retains its original first wave");
     }
 }

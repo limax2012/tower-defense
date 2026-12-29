@@ -26,6 +26,11 @@ public sealed partial class VisualVerificationGame
         }
         ui.HandleGameplayInput(Pointer(0, 0), campaign);
         var checksum = SessionChecksum.Compute(campaign, 0);
+        scenes.Add(Capture("hint-signal-targeting.png", ui, GameState.Playing, campaign));
+        var gotIt = UIManager.CampaignHintDismissButton.Center;
+        Require(ui.HandleGameplayInput(Pointer(gotIt.X, gotIt.Y, true), campaign) == UiAction.DismissCampaignHint,
+            "The Signal Gauntlet tip can be dismissed to restore empty Intel.", assertions);
+        ui.HandleGameplayInput(Pointer(0, 0), campaign);
         var normal = RenderPixels(ui, GameState.Playing, campaign);
         var tacticalShadow = ColorBounds(normal, new Rectangle(990, 194, 60, 8), ColorPalette.Canvas);
         var towersTitle = ColorBounds(normal, new Rectangle(980, 207, 90, 20), ColorPalette.Paper);

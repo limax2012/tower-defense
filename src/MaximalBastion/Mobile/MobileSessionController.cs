@@ -396,7 +396,7 @@ public sealed class MobileSessionController
     {
         if (Suspended || (Session is not null && _tutorial is null))
             throw new InvalidOperationException("Start the tutorial from the main menu.");
-        var tutorial = new DefenseTutorial(_content);
+        var tutorial = new DefenseTutorial(_content, TutorialKind.Touch);
         Assign(tutorial.Session, tutorial: tutorial);
         return true;
     }

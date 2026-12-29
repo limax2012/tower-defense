@@ -85,7 +85,8 @@ internal static class Program
         {
             ("fixed gameplay cadence and frame pacing", SimulationCadenceTests.Run),
             ("wave checkpoints and retry", WaveCheckpointTests.Run),
-            ("guided practice wave", DefenseTutorialTests.Run),
+            ("basic and advanced defense tutorials", DefenseTutorialTests.Run),
+            ("contextual campaign hints", CampaignHintTests.Run),
             ("campaign and Endless accomplishments", CampaignProgressionTests.Run),
             ("planner checkpoint and replay", PlannerAdapterTests.Run),
             ("authenticated visual trace playback", PlanningTracePlayerTests.Run),

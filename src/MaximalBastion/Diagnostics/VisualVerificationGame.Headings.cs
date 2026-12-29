@@ -18,7 +18,7 @@ public sealed partial class VisualVerificationGame
     {
         if (ui.LastMenuHeading is not { } heading)
         {
-            if (state is GameState.MainMenu or GameState.ReleaseNotes or GameState.GameSetup or GameState.LoadingTransition or
+            if (state is GameState.MainMenu or GameState.Tutorials or GameState.ReleaseNotes or GameState.GameSetup or GameState.LoadingTransition or
                 GameState.Settings or GameState.SaveSlots or GameState.RunHistory or GameState.Paused or GameState.Victory or GameState.Defeat)
                 _menuHeadingMeasurements.Add(new MenuHeadingMeasurement(fileName, $"Missing {state} heading", renderScale,
                     "unreported", "unreported", 0, 0, null, 0, null, null, null, false));

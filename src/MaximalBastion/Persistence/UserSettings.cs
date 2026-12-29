@@ -3,6 +3,24 @@ using MaximalBastion.Core;
 
 namespace MaximalBastion.Persistence;
 
+[Flags]
+public enum CampaignHintId
+{
+    None = 0,
+    Runners = 1 << 0,
+    Armor = 1 << 1,
+    Shields = 1 << 2,
+    Regeneration = 1 << 3,
+    Boss = 1 << 4,
+    Apex = 1 << 5,
+    Conditions = 1 << 6,
+    Plates = 1 << 7,
+    Selling = 1 << 8,
+    Nodes = 1 << 9,
+    Signals = 1 << 10,
+    All = Runners | Armor | Shields | Regeneration | Boss | Apex | Conditions | Plates | Selling | Nodes | Signals
+}
+
 public sealed class UserSettings
 {
     public const int CurrentSchemaVersion = 1;
@@ -16,6 +34,8 @@ public sealed class UserSettings
     public float MusicVolume { get; set; } = 0.20f;
     public bool ReducedEffects { get; set; }
     public bool ShowHotkeyBadges { get; set; }
+    public bool ShowCampaignHints { get; set; } = true;
+    public CampaignHintId DismissedCampaignHints { get; set; }
     public bool AutoStartWaves { get; set; }
     public int AutoStartDelaySeconds { get; set; }
 
@@ -25,6 +45,7 @@ public sealed class UserSettings
         WindowHeight = Math.Clamp(WindowHeight, 180, 4320);
         SfxVolume = float.IsFinite(SfxVolume) ? Math.Clamp(SfxVolume, 0, 1) : 0.65f;
         MusicVolume = float.IsFinite(MusicVolume) ? Math.Clamp(MusicVolume, 0, 1) : 0.20f;
+        DismissedCampaignHints &= CampaignHintId.All;
         if (!AutoStartDelayPresets.Contains(AutoStartDelaySeconds))
             AutoStartDelaySeconds = AutoStartDelayPresets.MinBy(delay => Math.Abs(delay - AutoStartDelaySeconds));
     }

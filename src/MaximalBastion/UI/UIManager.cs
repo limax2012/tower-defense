@@ -17,6 +17,8 @@ public enum UiAction
     None,
     OpenGameSetup,
     Tutorial,
+    BasicDefense,
+    AdvancedDefense,
     Play,
     ReleaseNotes,
     Settings,
@@ -43,7 +45,8 @@ public enum UiAction
     ViewField,
     ViewResults,
     MainMenu,
-    Exit
+    Exit,
+    DismissCampaignHint
 }
 
 public sealed partial class UIManager
@@ -229,6 +232,8 @@ public sealed partial class UIManager
     private readonly Rectangle _effectsButton = new(350, 382, 580, 54);
     private readonly Rectangle _autoStartButton = new(350, 242, 580, 54);
     private readonly Rectangle _hotkeyBadgesButton = new(350, 312, 580, 54);
+    internal static readonly Rectangle CampaignHintsSetting = new(350, 382, 580, 54);
+    internal static readonly Rectangle ResetCampaignHintsButton = new(500, 452, 280, 42);
     private readonly Rectangle _volumeButton = new(350, 242, 580, 54);
     private readonly Rectangle _musicVolumeButton = new(350, 312, 580, 54);
     private readonly Rectangle _settingsBackButton = new(500, 526, 280, 48);
@@ -546,7 +551,7 @@ public sealed partial class UIManager
                 _activeVolumeSlider = -1;
                 return UiAction.None;
             }
-        for (var index = 0; index < 8; index++)
+        for (var index = 0; index <= 9; index++)
         {
             if (!SettingVisible(index) || !SettingsOptionRectangle(index).Contains(point)) continue;
             if (index is 3 or 4)
@@ -585,6 +590,14 @@ public sealed partial class UIManager
             case 6:
                 _settings.ShowHotkeyBadges = !_settings.ShowHotkeyBadges;
                 break;
+            case 8:
+                _settings.ShowCampaignHints = !_settings.ShowCampaignHints;
+                break;
+            case 9:
+                if (_settings.DismissedCampaignHints == CampaignHintId.None) return UiAction.None;
+                _settings.DismissedCampaignHints = CampaignHintId.None;
+                _settings.ShowCampaignHints = true;
+                break;
             default:
                 return UiAction.None;
         }
@@ -620,6 +633,8 @@ public sealed partial class UIManager
         5 => _autoStartButton,
         6 => _hotkeyBadgesButton,
         7 => _settingsBackButton,
+        8 => CampaignHintsSetting,
+        9 => ResetCampaignHintsButton,
         _ => Rectangle.Empty
     };
 
@@ -884,6 +899,7 @@ public sealed partial class UIManager
     {
         UpdateBattlefieldPointer(input);
         var point = input.MousePosition.ToPoint();
+        if (HandleCampaignHintInput(input, session) is { } hintAction) return hintAction;
         var selectedEnemy = SelectedEnemyIntelTarget(session);
         if (selectedEnemy is not null && (input.RightPressed || input.EscapePressed))
         {
@@ -1344,7 +1360,7 @@ public sealed partial class UIManager
         }
         _restartArmed = !_restartArmed;
         if (_restartArmed) return UiAction.None;
-        if (Tutorial is not null) return UiAction.Tutorial;
+        if (Tutorial is not null) return Tutorial.Advanced ? UiAction.AdvancedDefense : UiAction.BasicDefense;
         return session.IsSandbox ? UiAction.Restart : UiAction.RestartWave;
     }
 
@@ -1538,9 +1554,9 @@ public sealed partial class UIManager
         }
         var battlefieldTooltips = (state == GameState.Playing || _readOnlyInspection) && session is not null;
         if (!battlefieldTooltips) ResetTooltip();
-        if (state == GameState.MainMenu)
+        if (state is GameState.MainMenu or GameState.Tutorials)
         {
-            DrawMainMenu(batch, p, transform ?? Matrix.Identity);
+            DrawMainMenu(batch, p, transform ?? Matrix.Identity, state == GameState.Tutorials);
             return;
         }
         if (state == GameState.ReleaseNotes)
@@ -1588,6 +1604,7 @@ public sealed partial class UIManager
                     2 * (int)MathF.Ceiling(prospective * .20f), 1);
         }
         DrawHud(batch, p, session);
+        PrepareCampaignHint(state, session);
         DrawSidebar(batch, p, session);
         if (state == GameState.Playing && Tutorial is { } tutorial)
         {
@@ -1832,6 +1849,9 @@ public sealed partial class UIManager
         DrawSidebarHeading(batch, session.IsSandbox ? "Targets" : _archivedLayoutInspection ? "Defense archive" : "Defenses",
             980, session.IsSandbox ? 73 : 77,
             session.IsSandbox ? .9f : _archivedLayoutInspection ? 0.88f : 1.0f);
+        if (_campaignHint is { } hint)
+            DrawButton(batch, p, CampaignHintButton, hint.Label, true, ColorPalette.Gold, ColorPalette.Gold,
+                selected: _readingHint);
         if (session.IsSandbox) DrawSandboxBar(batch, p, session);
         else DrawTacticalBar(batch, p, session);
 
@@ -2056,6 +2076,11 @@ public sealed partial class UIManager
         _sandboxRemoveTowerButton = _sandboxToggleTowerButton = Rectangle.Empty;
         _targetModeButtons.Clear();
         _targetPickerBounds = Rectangle.Empty;
+        if (_readingHint && _campaignHint is { } hint)
+        {
+            DrawCampaignHint(batch, p, hint);
+            return;
+        }
         if (!_targetPickerOpen && SelectedEnemyIntelTarget(session) is { } selectedEnemy)
         {
             DrawEnemyIntel(batch, p, session, selectedEnemy);
@@ -2100,6 +2125,11 @@ public sealed partial class UIManager
             if (_hoveredPowerNode is not null)
             {
                 DrawSurgeZoneIntel(batch, p, _hoveredPowerNode);
+                return;
+            }
+            if (_campaignHint is { } idleHint)
+            {
+                DrawCampaignHint(batch, p, idleHint);
                 return;
             }
             var intelArea = new Rectangle(972, 474, 296, 238);
@@ -2472,7 +2502,7 @@ public sealed partial class UIManager
             session.SellingEnabled, ColorPalette.Orange, hotkey: session.SellingEnabled ? "DEL" : null);
     }
 
-    private void DrawMainMenu(SpriteBatch batch, PrimitiveRenderer p, Matrix transform)
+    private void DrawMainMenu(SpriteBatch batch, PrimitiveRenderer p, Matrix transform, bool tutorials)
     {
         var time = _settings.ReducedEffects ? 0 : _visualTimeSeconds;
         DefenseTerminalArt.Background(batch, p, time);
@@ -2490,6 +2520,11 @@ public sealed partial class UIManager
         DrawWordmark(batch, p, new Vector2(640, 167.5f), time);
         LastMenuHeading = new MenuHeadingLayout("Maximal Bastion", new Rectangle(430, 26, 420, 254),
             new Rectangle(430, 40, 420, 230), "Console frame", "Wires", 0, IsArtwork: true);
+        if (tutorials)
+        {
+            DrawTutorialMenu(batch, p);
+            return;
+        }
         foreach (var item in MainMenuActions())
             DrawButton(batch, p, MainMenuActionBounds(item.Action), item.Label, item.Action != UiAction.LoadGame || _saveAvailable,
                 MainMenuActionAccent(item.Action),

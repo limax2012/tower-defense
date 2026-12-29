@@ -1,6 +1,7 @@
 using MaximalBastion.Analytics;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
+using MaximalBastion.Persistence;
 using MaximalBastion.Rendering;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -36,7 +37,7 @@ public sealed partial class UIManager
     private static readonly (UiAction Action, string Label)[] HomeActions =
     [
         (UiAction.OpenGameSetup, "PLAY"),
-        (UiAction.Tutorial, "TUTORIAL"),
+        (UiAction.Tutorial, "TUTORIALS"),
         (UiAction.LoadGame, "LOAD"),
         (UiAction.RunHistory, "HISTORY"),
         (UiAction.Settings, "SETTINGS"),
@@ -80,7 +81,7 @@ public sealed partial class UIManager
     {
         0 => index is 0 or 1 or 2,
         1 => index is 3 or 4,
-        _ => index is 5 or 6
+        _ => index is 5 or 6 or 8 or 9
     };
 
     private static string ModeSummary(string id) => id switch
@@ -171,6 +172,9 @@ public sealed partial class UIManager
         {
             DrawSetting(b, p, _autoStartButton, "Auto waves", null);
             DrawSetting(b, p, _hotkeyBadgesButton, "Hotkey labels", _settings.ShowHotkeyBadges);
+            DrawSetting(b, p, CampaignHintsSetting, "Campaign hints", _settings.ShowCampaignHints);
+            DrawButton(b, p, ResetCampaignHintsButton, "RESET HINTS",
+                _settings.DismissedCampaignHints != CampaignHintId.None, ColorPalette.Gold);
         }
         DrawButton(b, p, _settingsBackButton, "BACK", true, ColorPalette.CardOutline);
         if (!string.IsNullOrWhiteSpace(_settingsStatus)) DrawMenuStatus(b, _settingsStatus, ColorPalette.Muted);

@@ -50,6 +50,7 @@ public static class GameConstants
 public enum GameState
 {
     MainMenu,
+    Tutorials,
     ReleaseNotes,
     GameSetup,
     LoadingTransition,

@@ -62,7 +62,7 @@ public sealed class Game1 : Game
     private string _lastRecordedResultKey = "";
     private bool _windowSizeSavePending;
     private float _windowSizeSaveRemaining;
-    private bool _pendingTutorial;
+    private TutorialKind? _pendingTutorial;
     private int? _pendingDefenseSaveSlot;
     private bool _pendingMainMenuTransition;
     private int _loadingTransitionPhase;
@@ -196,7 +196,7 @@ public sealed class Game1 : Game
         var elapsedSeconds = (float)gameTime.ElapsedGameTime.TotalSeconds;
         AdvanceWindowSizePersistence(elapsedSeconds);
         _ui.AdvanceVisualTime(elapsedSeconds);
-        if (_state == GameState.MainMenu) _ui.AdvanceMainMenuBattle(elapsedSeconds);
+        if (_state is GameState.MainMenu or GameState.Tutorials) _ui.AdvanceMainMenuBattle(elapsedSeconds);
         _audio?.Update(elapsedSeconds, _state == GameState.Playing && advanceGame && _ui.Tutorial?.HoldingWave != true);
 
         if (_loadError is not null)
@@ -212,6 +212,9 @@ public sealed class Game1 : Game
         {
             case GameState.MainMenu:
                 HandleMenuAction(WithUiAudio(_ui.HandleMainMenu(input)));
+                break;
+            case GameState.Tutorials:
+                HandleMenuAction(WithUiAudio(_ui.HandleTutorialMenu(input)));
                 break;
             case GameState.ReleaseNotes:
                 HandleMenuAction(WithUiAudio(_ui.HandleReleaseNotes(input)));
@@ -287,6 +290,7 @@ public sealed class Game1 : Game
         var action = WithUiAudio(tutorial is null
             ? _ui.HandleGameplayInput(input, _session)
             : _ui.HandleTutorialInput(input, tutorial));
+        if (action == UiAction.DismissCampaignHint) SaveUserSettings();
         if (action == UiAction.Pause)
         {
             _ui.PreparePauseScreen();
@@ -296,7 +300,7 @@ public sealed class Game1 : Game
         if (tutorial is not null)
         {
             if (action == UiAction.MainMenu) BeginMainMenuTransition();
-            else if (action == UiAction.OpenGameSetup)
+            else if (action is UiAction.OpenGameSetup or UiAction.AdvancedDefense)
             {
                 CloseDefense();
                 PlatformServices.RuntimeStageSetter?.Invoke("main menu");
@@ -330,10 +334,10 @@ public sealed class Game1 : Game
             _ui.PrepareGameSetup();
             _state = GameState.GameSetup;
         }
-        else if (action is UiAction.Play or UiAction.Tutorial)
-        {
-            BeginDefenseLoading(action == UiAction.Tutorial);
-        }
+        else if (action == UiAction.Tutorial) _state = GameState.Tutorials;
+        else if (action == UiAction.Play) BeginDefenseLoading(null);
+        else if (action == UiAction.BasicDefense) BeginDefenseLoading(TutorialKind.Basic);
+        else if (action == UiAction.AdvancedDefense) BeginDefenseLoading(TutorialKind.Advanced);
         else if (action == UiAction.ReleaseNotes) _state = GameState.ReleaseNotes;
         else if (action == UiAction.Settings)
         {
@@ -346,7 +350,7 @@ public sealed class Game1 : Game
         else if (action == UiAction.Exit) Exit();
     }
 
-    private void BeginDefenseLoading(bool tutorial)
+    private void BeginDefenseLoading(TutorialKind? tutorial)
     {
         PlatformServices.RuntimeStageSetter?.Invoke("defense loading");
         if (!PlatformCapabilities.StagedRuntimeTransitions)
@@ -396,7 +400,7 @@ public sealed class Game1 : Game
                 _loadingTransitionPhase = 3;
                 return;
             default:
-                _pendingTutorial = false;
+                _pendingTutorial = null;
                 _state = GameState.Playing;
                 PlatformServices.LoadingTransitionCompleter?.Invoke();
                 PlatformServices.RuntimeStageSetter?.Invoke("gameplay");
@@ -407,7 +411,7 @@ public sealed class Game1 : Game
     private void BeginSaveSlotLoading(int slot)
     {
         PlatformServices.RuntimeStageSetter?.Invoke("save loading");
-        _pendingTutorial = false;
+        _pendingTutorial = null;
         _pendingDefenseSaveSlot = slot;
         _pendingMainMenuTransition = false;
         _loadingTransitionPhase = 0;
@@ -457,7 +461,7 @@ public sealed class Game1 : Game
         }
 
         PlatformServices.RuntimeStageSetter?.Invoke("menu loading");
-        _pendingTutorial = false;
+        _pendingTutorial = null;
         _pendingDefenseSaveSlot = null;
         _pendingMainMenuTransition = true;
         _loadingTransitionPhase = 0;
@@ -499,9 +503,9 @@ public sealed class Game1 : Game
         PlatformServices.LoadingTransitionSetter?.Invoke(_ui.LoadingTransitionTitle, status);
     }
 
-    private void InitializeDefenseSession(bool tutorial)
+    private void InitializeDefenseSession(TutorialKind? tutorial)
     {
-        var guide = tutorial ? new DefenseTutorial(_content) : null;
+        var guide = tutorial is { } kind ? new DefenseTutorial(_content, kind) : null;
         AssignSession(guide?.Session ?? new GameSession(_content, _ui.SelectedMapId,
             _ui.SelectedDifficultyId, _ui.SelectedChallengeId), tutorial: guide);
         _activeSaveSlot = null;
@@ -554,7 +558,10 @@ public sealed class Game1 : Game
                 _state = GameState.Settings;
                 break;
             case UiAction.RestartWave: RestartWave(); break;
-            case UiAction.Tutorial: BeginDefenseLoading(tutorial: true); break;
+            case UiAction.BasicDefense:
+            case UiAction.AdvancedDefense:
+                HandleMenuAction(action);
+                break;
             case UiAction.Restart when _session?.IsSandbox == true: Restart(); break;
             case UiAction.MainMenu: BeginMainMenuTransition(); break;
         }
@@ -1048,7 +1055,11 @@ public sealed class Game1 : Game
             }
         }
         else ApplyPresentationSettings();
+        SaveUserSettings();
+    }
 
+    private void SaveUserSettings()
+    {
         try
         {
             UserSettingsStore.Save(_settings);

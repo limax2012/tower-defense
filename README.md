@@ -4,9 +4,14 @@ Maximal Bastion is an industrial cyberpunk tower-defense game built with C# and 
 
 ## Learn to play
 
-Select **Tutorial** on the main menu for a guided practice wave on Cinderworks. Follow the gold highlights to build a Needle Turret, choose both of its upgrades, add a Shard Fan, and place a Pulse Plate on the road. The wave pauses while you select the turret and activate Rapid Cycle. On a phone, tap the gold ring and confirm with **Place here**.
+Select **Tutorials** on the main menu to practice on Cinderworks. Start with either lesson and follow the gold highlights.
 
-You can leave at any time and replay the lesson from the menu. Practice leaves your saves, run history, and career records untouched. After the wave, **New defense** opens campaign setup.
+- **Basic Defense** covers building, both upgrade choices, overlapping fire and Pulse Plates. The wave pauses so you can activate Rapid Cycle with `E` and arm Auto with `A`. Auto uses the same cooldown as manual activation. Each tower has its own trigger.
+- **Advanced Defense** starts with two Needles facing Brutes and Runners. Add a Breaker Cannon, use `T` to set the Piercing Rail to Armored and click a Brute to inspect its defenses. Activate Breach Order and inspect the same Brute again to see what changed.
+
+You can exit, restart or replay either lesson. Practice leaves saves, run history and career records untouched. **New Defense** opens campaign setup. On phones, **Tutorial** offers the first practice wave with touch controls. Tap the gold ring and confirm with **Place here**.
+
+In a campaign, look for **Tip** beside Defenses. Tips appear in idle Intel or open over a selection when you click the button. **Got It** dismisses that topic across runs. In **Settings → Gameplay**, toggle **Campaign hints** or use **Reset Hints** to bring back dismissed tips.
 
 ## Current feature set
 
@@ -22,7 +27,7 @@ You can leave at any time and replay the lesson from the menu. Practice leaves y
 - Night Grid art direction: furnace works, rain-soaked rooftop skybridges, virtual hard-light platforms, reactor infrastructure, mechanical defense hardware, hostile drones, dark tactical panels, and bounded energy effects. All art is generated at runtime; no external asset downloads are required. A shuffled gameplay soundtrack and menu music accompany effects that combine harmonic glow, concise arcade gestures, and tactile contacts through embedded, offline-authored samples.
 - Headless deterministic agents, isolated regression tests, and a hidden UI renderer for verification without taking desktop focus. Verified strategy traces can be [exported as timelapse replay videos](docs/strategy-solver.md#timelapse-replay-videos).
 
-The main menu centers Play, Tutorial, Load, History, Settings, and Quit (where supported) in one evenly spaced column. The taller Play button opens the arena, difficulty, and mode choices. Select Start to begin the run. Two framed live defense feeds flank its action list. Menus share graphite command surfaces, peripheral service infrastructure, Barlow/Oxanium typography, and restrained ambient motion. Action buttons use subdued accents, with cyan highlights for selected run options. The pause menu uses the same evenly spaced column. The animated title uses an armored prism tower emblem. Mode and difficulty explanations appear consistently on hover. Settings use Display, Audio, and Gameplay tabs. Selected towers show complete current statistics with optional lifetime details, and results offer overview and statistics views. Achievements, medals, and records have separate tabs. See the [interface design system](docs/interface-design.md). Reduced Effects freezes decorative menu motion and suppresses decorative combat lighting in the feeds.
+The main menu centers Play, Tutorials, Load, History, Settings, and Quit (where supported) in one evenly spaced column. The taller Play button opens the arena, difficulty, and mode choices. Select Start to begin the run. Two framed live defense feeds flank its action list. Menus share graphite command surfaces, peripheral service infrastructure, Barlow/Oxanium typography, and restrained ambient motion. Action buttons use subdued accents, with cyan highlights for selected run options. The pause menu uses the same evenly spaced column. The animated title uses an armored prism tower emblem. Mode and difficulty explanations appear consistently on hover. Settings use Display, Audio, and Gameplay tabs. Selected towers show complete current statistics with optional lifetime details, and results offer overview and statistics views. Achievements, medals, and records have separate tabs. See the [interface design system](docs/interface-design.md). Reduced Effects freezes decorative menu motion and suppresses decorative combat lighting in the feeds.
 
 ## Build and run
 
@@ -199,7 +204,7 @@ Persistent data lives under `%LocalAppData%\MaximalBastion`:
 - `Saves\autosave.json` is the single rolling autosave.
 - `Saves\slot-n.json` files are expandable manual slots.
 - `History` stores run summaries and read-only final defense layouts.
-- `settings.json` stores display, audio, effects, hotkey-badge, and auto-start preferences.
+- `settings.json` stores display, audio, effects, hotkey labels, auto-start, campaign hint preferences and dismissed topics.
 - `Logs\latest-crash.log` stores the latest unexpected top-level failure.
 
 Save and settings writes are atomic and retain one bounded `.bak` recovery generation. Saves can be duplicated into a manual slot, including the autosave, and deleted with confirmation.
