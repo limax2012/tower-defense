@@ -14,7 +14,7 @@ internal sealed class CampaignHints
     private readonly CampaignHint[] _forecasts;
     private readonly CampaignHint _plates;
     private int? _plateWave;
-    private int? _conditionWave;
+    private (int Wave, CampaignHint Hint)? _firstDebuff;
     private int? _sellingWave;
 
     internal CampaignHints(GameSession session)
@@ -83,11 +83,6 @@ internal sealed class CampaignHints
         }
     }
 
-    private static readonly CampaignHint Conditions = new(CampaignHintId.Conditions, "TIP · DEBUFFS",
-        "Read enemy effects", "Colored clouds mark debuffs.",
-        "Armor Break helps all your towers.", "Click an enemy to pin its Intel",
-        "and see effects and time left.");
-
     private static readonly CampaignHint Selling = new(CampaignHintId.Selling, "TIP · SELLING",
         "Reclaim a spot", $"Selling returns {GameConstants.SellRatio * 100:0}% of the credits",
         "spent on a tower and its upgrades.", "Select a tower or Forge to check",
@@ -112,8 +107,14 @@ internal sealed class CampaignHints
         if (Session.TacticalSystemsEnabled && Session.Statistics.EmergencyDeployments > 0) _plateWave ??= wave;
         if (Session.SellingEnabled && (Session.SelectedTower is not null || Session.SelectedGenerator is not null))
             _sellingWave ??= wave;
-        if (!_conditionWave.HasValue && Available(CampaignHintId.Conditions) &&
-            Session.Enemies.Exists(enemy => enemy.StatusEffects.Active.Count > 0)) _conditionWave = wave;
+        if (_firstDebuff is null && Available(CampaignHintId.Conditions) &&
+            Session.Enemies.Find(enemy => enemy.StatusEffects.Active.Count > 0) is { } affected)
+        {
+            var effect = DebuffInfo.ForStatus(affected.StatusEffects.Active[0].Type);
+            _firstDebuff = (wave, new(CampaignHintId.Conditions, "TIP · DEBUFFS", $"{effect.Name} applied",
+                effect.Fact, effect.Detail, "Click an enemy to pin its Intel.",
+                "Hover a debuff for details."));
+        }
 
         foreach (var hint in _forecasts)
         {
@@ -123,7 +124,7 @@ internal sealed class CampaignHints
 
         // Keep short-lived events readable through the next planning break without queuing stale tips.
         if (Recent(_plateWave) && Available(_plates.Id)) return _plates;
-        if (Recent(_conditionWave) && Available(Conditions.Id)) return Conditions;
+        if (_firstDebuff is { } first && Recent(first.Wave) && Available(first.Hint.Id)) return first.Hint;
         if (wave == 1 && Session.SupportTargetingEnabled && Available(Signals.Id)) return Signals;
         if (wave == 1 && Session.Map.Definition.PowerNodes.Count > 0 && Available(Nodes.Id)) return Nodes;
         if (Recent(_sellingWave) && Available(Selling.Id)) return Selling;

@@ -16,11 +16,8 @@ internal static class DefenseTutorialTests
                 PlayLesson(content, doctrine, specialization, false);
                 PlayLesson(content, doctrine, specialization, true);
             }
-        foreach (var demonstrateArmorBreak in new[] { true, false })
-        {
-            PlayAdvanced(content, 1d / 60, false, demonstrateArmorBreak);
-            PlayAdvanced(content, .25, true, demonstrateArmorBreak);
-        }
+        PlayAdvanced(content, 1d / 60, false);
+        PlayAdvanced(content, .25, true);
     }
 
     private static void CheckWaitsForPlayer(DefenseTutorial tutorial)
@@ -161,14 +158,13 @@ internal static class DefenseTutorialTests
         Check.Equal(finished, session.Statistics.SimulatedSeconds, "the completion screen holds the field");
     }
 
-    private static void PlayAdvanced(GameContent content, double elapsed, bool doubleSpeed, bool demonstrateArmorBreak)
+    private static void PlayAdvanced(GameContent content, double elapsed, bool doubleSpeed)
     {
         var tutorial = new DefenseTutorial(content, TutorialKind.Advanced);
         var session = tutorial.Session;
         var ui = new UIManager(null!) { Tutorial = tutorial };
         var input = new InputSnapshot { IsMouseOverLogicalCanvas = true };
         InputSnapshot Target() => input with { MousePosition = tutorial.FieldTarget!.Value, LeftPressed = true };
-        InputSnapshot Click(Rectangle button) => input with { MousePosition = button.Center.ToVector2(), LeftPressed = true };
         void Send(InputSnapshot frame, TutorialStep expected)
         {
             var before = tutorial.Step;
@@ -192,8 +188,10 @@ internal static class DefenseTutorialTests
         Send(start, TutorialStep.Approach);
         if (doubleSpeed) Send(input with { SpeedPressed = true }, TutorialStep.Approach);
         WaitFor(TutorialStep.InspectBrute);
-        Check.True(session.Towers[0].LifetimeDamage > 0 && session.Enemies.Count == 1,
+        Check.True(session.Towers[0].LifetimeDamage > 0 && session.Towers[1].LifetimeDamage == 0 && session.Enemies.Count == 1,
             "one Brute shows the effect of the basic Needle before adding the Breaker");
+        var held = session.Statistics.SimulatedSeconds;
+        Send(Target() with { IsMouseOverLogicalCanvas = false }, TutorialStep.InspectBrute);
         Send(Target(), TutorialStep.ReadArmor);
         Check.True(ui.SelectedEnemyIntelTarget(session) is { EffectiveArmor: 4 },
             "the first Brute stays pinned during the armor explanation");
@@ -202,6 +200,7 @@ internal static class DefenseTutorialTests
         Send(Target(), TutorialStep.ReadPierce);
         Check.True(session.SelectedTower == session.Towers[1], "the Piercing Rail stays selected for comparison");
         CheckWaitsForPlayer(tutorial);
+        Check.Equal(held, session.Statistics.SimulatedSeconds, "armor and Pierce share one combat pause");
         Send(start, TutorialStep.Defend);
         WaitFor(TutorialStep.WaveClear);
         Check.True(session.Economy.TotalKills == 1 && session.Towers.Count == 2,
@@ -226,37 +225,18 @@ internal static class DefenseTutorialTests
         Check.True(!ui.IsTargetPickerOpen, "Escape closes the target picker");
         Send(input with { TargetPressed = true }, TutorialStep.TargetRail);
         Send(input with { TowerHotkey = session.AvailableTargetModes.ToList().IndexOf(TargetMode.Armored) + 1 },
-            TutorialStep.ArmorBreakChoice);
+            TutorialStep.StartWave);
         Check.True(session.Towers[0].TargetMode == TargetMode.First && session.Towers[1].TargetMode == TargetMode.Armored
             && session.Towers[2].TargetMode == TargetMode.Armored, "split coverage across the formation");
         CheckWaitsForPlayer(tutorial);
-        var showDemo = doubleSpeed ? Click(UIManager.TutorialPlay) : start;
-        Send(demonstrateArmorBreak ? showDemo : Click(UIManager.TutorialNext), TutorialStep.StartWave);
-        Check.True(session.CurrentWave == 1 && !session.Waves.IsActive, "the choice leaves wave two ready to start");
-        Send(start, demonstrateArmorBreak ? TutorialStep.Approach : TutorialStep.Defend);
+        Check.True(session.CurrentWave == 1 && !session.Waves.IsActive, "targeting leaves wave two ready to start");
+        Check.Equal(6, tutorial.Current.Number, "the player starts the mixed wave after targeting");
+        Send(start, TutorialStep.Defend);
+        Check.Equal(tutorial.Total, tutorial.Current.Number, "watching the mixed wave is the final lesson");
         Check.Equal(doubleSpeed ? 2f : 1f, session.Speed, "wave two uses the selected practice speed");
-        if (demonstrateArmorBreak)
-        {
-            WaitFor(TutorialStep.InspectBrute);
-            var held = session.Statistics.SimulatedSeconds;
-            Send(Target() with { IsMouseOverLogicalCanvas = false }, TutorialStep.InspectBrute);
-            Send(Target(), TutorialStep.SelectBreaker);
-            var brute = ui.SelectedEnemyIntelTarget(session);
-            Check.True(brute is { EffectiveArmor: 4 } && session.Enemies.Count(e => e.BaseArmor > 0) == 2,
-                "a Brute with intact armor is pinned before the Protocol");
-            Send(Target(), TutorialStep.BreachOrder);
-            Send(input with { AutoProtocolPressed = true }, TutorialStep.BreachOrder);
-            Send(input with { OverdrivePressed = true }, TutorialStep.InspectBreak);
-            Send(Target(), TutorialStep.CompareArmor);
-            Check.True(ui.SelectedEnemyIntelTarget(session) == brute && brute!.EffectiveArmor == 0 &&
-                       session.Enemies.All(e => e.EffectiveArmor == 0), "the same Brute and its partner lose armor");
-            CheckWaitsForPlayer(tutorial);
-            Check.Equal(held, session.Statistics.SimulatedSeconds, "reading and inspecting armor consumes no effect time");
-            Send(start, TutorialStep.Defend);
-        }
+        Send(input with { OverdrivePressed = true }, TutorialStep.Defend);
         WaitFor(TutorialStep.Complete);
-        Check.Equal(demonstrateArmorBreak ? 1 : 0, session.Statistics.ProtocolActivations,
-            "only the optional demonstration activates Breach Order");
+        Check.Equal(0, session.Statistics.ProtocolActivations, "the towers handle the mixed wave with regular shots");
         Check.True(session.CurrentWave == 2 && session.Economy.TotalKills == 5 && session.Economy.EscapedEnemies == 0 &&
             session.Towers.All(t => t.LifetimeDamage > 0), "all three towers contribute to a clean defense");
         Check.True(new GameSession(content, "foundry_loop").Waves.GetAuthoredWave(1)!.Groups.Single().EnemyId == "t1_crawler",

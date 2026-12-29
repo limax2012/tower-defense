@@ -4,14 +4,16 @@ Maximal Bastion is an industrial cyberpunk tower-defense game built with C# and 
 
 ## Learn to play
 
-Select **Tutorials** on the main menu to practice on Cinderworks. Start with either lesson and follow the gold highlights. In Intel, gold outlines mark the stats and debuffs the lesson is explaining.
+Select **Tutorials** on the main menu to practice on Cinderworks. Start with either lesson and follow the gold highlights. In Intel, gold outlines mark the stats the lesson is explaining.
 
 - **Basic Defense** has three short waves. Build overlapping coverage and activate Rapid Cycle with `E` in the first. Specialize your Needle and watch a Pulse Plate fire in the second. In the third, arm Auto with `A` and watch the Needle trigger Rapid Cycle on its own.
-- **Advanced Defense** has two waves. Compare a basic Needle and a Piercing Rail against one Brute. Add a Breaker Cannon, check its built-in Pierce in Intel and use `T` to assign Armored targeting to the Rail. Choose **Try It** to inspect a Brute before and after Breach Order or **Skip Demo** to watch wave two without interruption.
+- **Advanced Defense** has two waves. Compare a basic Needle and a Piercing Rail against one Brute. Add a Breaker Cannon, check its built-in Pierce in Intel and use `T` to assign Armored targeting to the Rail. Watch the second wave play through as the Breaker and Rail prioritize Brutes and the basic Needle covers Runners.
 
 At a reading pause, click **Continue** or **Resume**, or press `Space` when ready. You start each wave yourself, even with Auto waves enabled. You can exit, restart or replay either lesson. Practice leaves saves, run history and career records untouched. **New Defense** opens campaign setup. On phones, **Tutorial** offers a single practice wave with touch controls. Tap the gold ring and confirm with **Place here**.
 
 In a campaign, look for **Tip** beside Defenses. Tips appear in idle Intel or open over a selection when you click the button. **Got It** dismisses that topic across runs. In **Settings → Gameplay**, toggle **Campaign hints** or use **Reset Hints** to bring back dismissed tips.
+
+The first debuff tip explains the effect that appeared in your run. Click an enemy to pin Intel, then hover a debuff to learn what it does. You can also hover a selected tower's Pierce or debuff stats, an upgrade that adds a debuff, or a Protocol that applies one.
 
 ## Current feature set
 

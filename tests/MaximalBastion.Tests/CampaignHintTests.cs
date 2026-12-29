@@ -52,7 +52,12 @@ internal static class CampaignHintTests
         preferences.DismissedCampaignHints = CampaignHintId.Plates;
         campaign.SpawnEnemy("t1_crawler", 1, 1);
         campaign.Enemies[0].ApplyStatus(new StatusApplication { Type = StatusType.Slow, Magnitude = .25f, Duration = 1 });
-        Check.True(tips.Current(preferences)?.Id == CampaignHintId.Conditions, "debuff explains pinned Intel");
+        var slow = tips.Current(preferences);
+        Check.True(slow is { Id: CampaignHintId.Conditions, Title: "Slow applied" } &&
+                   slow.Fact.Contains("speed") && !slow.Detail.Contains("Armor Break"),
+            "the first debuff explains the effect the player actually saw");
+        campaign.Enemies[0].ApplyStatus(new StatusApplication { Type = StatusType.ArmorBreak, Magnitude = 4, Duration = 2 });
+        Check.Equal(slow!, tips.Current(preferences)!, "new effects do not replace a tip while it is being read");
         campaign.Waves.RestoreSaveData(new WaveSaveData { CurrentWaveNumber = 4 });
         Check.True(tips.Current(preferences)?.Id == CampaignHintId.Armor, "forecast takes priority a wave early");
         preferences.ShowCampaignHints = false;
@@ -67,7 +72,36 @@ internal static class CampaignHintTests
             == CampaignHintId.Signals, "Signal Gauntlet explains Support targeting");
         Check.True(new CampaignHints(new(content, "relay_divide", "easy", "standard")).Current(new())?.Id
             == CampaignHintId.Nodes, "Helix explains shared nodes");
+        VerifyDebuffs(content);
         VerifyPreferences(preferences);
+    }
+
+    private static void VerifyDebuffs(GameContent content)
+    {
+        foreach (var (status, name) in new[]
+                 {
+                     (StatusType.Stun, "Stun"), (StatusType.Slow, "Slow"), (StatusType.Exposed, "Expose"),
+                     (StatusType.Burn, "Burn"), (StatusType.ArmorBreak, "Armor Break")
+                 })
+        {
+            var session = new GameSession(content, "foundry_loop", "easy", "standard");
+            session.SpawnEnemy("t1_crawler", 1, 1);
+            var hints = new CampaignHints(session);
+            var settings = new UserSettings();
+            Check.True(hints.Current(settings) is null, "an unaffected enemy does not teach a debuff");
+            session.Enemies[0].ApplyStatus(new StatusApplication { Type = status, Magnitude = 1, Duration = 2 });
+            Check.Equal($"{name} applied", hints.Current(settings)!.Title, "specific first debuff");
+            settings.DismissedCampaignHints = CampaignHintId.Conditions;
+            Check.True(hints.Current(settings) is null, "debuff tip respects dismissal");
+        }
+
+        var breaker = content.Towers["breaker_cannon"];
+        Check.True(breaker.Levels.Take(2).All(level => DebuffInfo.ForStat(level, "BREAK") is null) &&
+                   breaker.Specializations.All(s => DebuffInfo.ForStat(s.Level, "BREAK")?.Name == "Armor Break"),
+            "only specialized Breaker shots explain Armor Break");
+        var mortar = content.Towers["siege_mortar"];
+        Check.Equal(1, mortar.Specializations.Count(s => DebuffInfo.ForStat(s.Level, "SLOW") is not null),
+            "only the slowing Mortar specialty teaches Slow");
     }
 
     private static void VerifyPreferences(UserSettings preferences)

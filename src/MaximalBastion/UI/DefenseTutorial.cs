@@ -13,9 +13,8 @@ internal enum TutorialStep
     ChooseNeedle, PlaceNeedle, Doctrine, Specialization, ChooseFan, PlaceFan,
     ChoosePlate, PlacePlate, StartWave, Approach, SelectNeedle, Protocol, Defend, Complete,
     AutoProtocol, ChooseBreaker, PlaceBreaker, SelectRail, TargetRail, InspectBrute,
-    SelectBreaker, BreachOrder, InspectBreak, CompareArmor, ReviewDoctrine, WatchUpgrade,
-    ReviewSpecialty, WatchPlate, PlateFired, WaitForAuto, AutoFired, WaveClear, ReadArmor, ReadPierce,
-    ReviewBreaker, ArmorBreakChoice
+    ReviewDoctrine, WatchUpgrade, ReviewSpecialty, WatchPlate, PlateFired, WaitForAuto,
+    AutoFired, WaveClear, ReadArmor, ReadPierce, ReviewBreaker
 }
 
 /// <summary>Guided practice advances on live combat events, accepted actions and player acknowledgments.</summary>
@@ -29,9 +28,6 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
     internal GameSession Session { get; } = kind == TutorialKind.Touch
         ? new(content, "foundry_loop", "easy", "standard") : CreatePractice(content, kind);
     private readonly HashSet<(int Wave, TutorialStep Step)> _reviewed = [];
-    private bool _inspectedArmor;
-    private bool _inspectedBreak;
-    private bool _skipArmorBreak;
 
     private static GameSession CreatePractice(GameContent content, TutorialKind kind)
     {
@@ -137,49 +133,32 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
         var rail = Session.Towers[1];
         if (rail.TargetMode != TargetMode.Armored)
             return Session.SelectedTower == rail ? TutorialStep.TargetRail : TutorialStep.SelectRail;
-        return Reviewed(TutorialStep.ArmorBreakChoice) ? TutorialStep.StartWave : TutorialStep.ArmorBreakChoice;
+        return TutorialStep.StartWave;
     }
 
     private TutorialStep ArmorCombat()
     {
-        if (Session.CurrentWave == 1)
-        {
-            if (Session.Towers[0].LifetimeDamage == 0) return TutorialStep.Approach;
-            if (!_inspectedArmor) return TutorialStep.InspectBrute;
-            if (!Reviewed(TutorialStep.ReadArmor)) return TutorialStep.ReadArmor;
-            if (Session.SelectedTower != Session.Towers[1]) return TutorialStep.SelectRail;
-            return Reviewed(TutorialStep.ReadPierce) ? TutorialStep.Defend : TutorialStep.ReadPierce;
-        }
-
-        if (_skipArmorBreak || Reviewed(TutorialStep.CompareArmor)) return TutorialStep.Defend;
-        if (!_inspectedArmor)
-            return Session.Enemies.Any(enemy => enemy.Definition.Id == BruteId && enemy.DistanceAlongPath >= 210)
-                ? TutorialStep.InspectBrute : TutorialStep.Approach;
-        if (Session.Statistics.ProtocolActivations == 0)
-            return Session.SelectedTower == Session.Towers[2] ? TutorialStep.BreachOrder : TutorialStep.SelectBreaker;
-        return _inspectedBreak ? TutorialStep.CompareArmor : TutorialStep.InspectBreak;
+        if (Session.CurrentWave == 2 || Reviewed(TutorialStep.ReadPierce)) return TutorialStep.Defend;
+        if (Session.Towers[0].LifetimeDamage == 0) return TutorialStep.Approach;
+        if (!Reviewed(TutorialStep.InspectBrute)) return TutorialStep.InspectBrute;
+        if (!Reviewed(TutorialStep.ReadArmor)) return TutorialStep.ReadArmor;
+        return Session.SelectedTower == Session.Towers[1] ? TutorialStep.ReadPierce : TutorialStep.SelectRail;
     }
 
     internal void InspectArmor()
     {
-        if (Step == TutorialStep.InspectBrute) _inspectedArmor = true;
-        else if (Step == TutorialStep.InspectBreak) _inspectedBreak = true;
+        if (Step == TutorialStep.InspectBrute) _reviewed.Add((Session.CurrentWave, TutorialStep.InspectBrute));
     }
 
     private bool Reviewed(TutorialStep step) => _reviewed.Contains((Session.CurrentWave, step));
 
     internal bool AwaitingContinue => Step is TutorialStep.WaveClear or TutorialStep.ReviewDoctrine
         or TutorialStep.ReviewSpecialty or TutorialStep.PlateFired or TutorialStep.AutoFired
-        or TutorialStep.ReadArmor or TutorialStep.ReadPierce or TutorialStep.CompareArmor
-        or TutorialStep.ReviewBreaker or TutorialStep.ArmorBreakChoice;
+        or TutorialStep.ReadArmor or TutorialStep.ReadPierce or TutorialStep.ReviewBreaker;
 
-    internal void Resume(bool skipArmorBreak = false)
+    internal void Resume()
     {
-        if (!AwaitingContinue) return;
-        var step = Step;
-        _reviewed.Add((Session.CurrentWave, step));
-        if (step == TutorialStep.ArmorBreakChoice) _skipArmorBreak = skipArmorBreak;
-        if (step == TutorialStep.WaveClear) _inspectedArmor = false;
+        if (AwaitingContinue) _reviewed.Add((Session.CurrentWave, Step));
     }
 
     private TutorialStep TouchStep
@@ -215,9 +194,7 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
         TutorialStep.SelectNeedle => Session.Towers[0].Position,
         TutorialStep.PlaceBreaker => new Vector2(245, 175),
         TutorialStep.SelectRail => Session.Towers[1].Position,
-        TutorialStep.SelectBreaker => Session.Towers[2].Position,
-        TutorialStep.InspectBrute or TutorialStep.InspectBreak =>
-            Session.Enemies.First(enemy => enemy.Definition.Id == BruteId).Position,
+        TutorialStep.InspectBrute => Session.Enemies.First(enemy => enemy.Definition.Id == BruteId).Position,
         _ => null
     };
 
@@ -238,7 +215,7 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
     }
 
     internal readonly record struct Lesson(int Number, string Title, string Action, string Detail);
-    internal int Total => kind switch { TutorialKind.Basic => 12, TutorialKind.Advanced => 10, _ => 8 };
+    internal int Total => kind switch { TutorialKind.Basic => 12, TutorialKind.Advanced => 7, _ => 8 };
     internal Lesson Current => Advanced ? ArmorLesson : kind == TutorialKind.Touch ? TouchLesson : BasicLesson;
 
     private Lesson BasicLesson => Step switch
@@ -346,10 +323,10 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
         TutorialStep.StartWave when Session.CurrentWave == 0 => new(1, "Meet a Brute",
             "Start wave 1 to test your two Needles.",
             "The left Needle is basic. The right has Piercing Rail."),
-        TutorialStep.Approach when Session.CurrentWave == 1 => new(1, "Watch the Brute",
+        TutorialStep.Approach => new(1, "Watch the Brute",
             "Follow it around the first corner.",
             "The wave will pause after the basic Needle hits."),
-        TutorialStep.InspectBrute when Session.CurrentWave == 1 => new(2, "Inspect the enemy",
+        TutorialStep.InspectBrute => new(2, "Inspect the enemy",
             "Click the Brute in the gold ring.",
             "Its defenses will stay visible in Intel."),
         TutorialStep.ReadArmor => new(2, "Armored enemies",
@@ -366,7 +343,7 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
             "Watch the Brute's health bar when they land."),
         TutorialStep.WaveClear => new(3, "First Brute stopped",
             "Piercing Rail helped your Needles stop the Brute.",
-            "Next, help every tower hit an armored group."),
+            "Next, split your fire between Brutes and Runners."),
         TutorialStep.ChooseBreaker => new(4, "Bring in the Breaker",
             $"Select the Breaker Cannon ({Session.Content.Towers[BreakerId].PurchaseCost} credits).",
             "It has Pierce just like the upgraded Needle."),
@@ -382,40 +359,15 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
         TutorialStep.TargetRail => new(5, "Open targeting",
             "Click FIRST or press T.",
             "First means the enemy closest to the exit."),
-        TutorialStep.ArmorBreakChoice => new(6, "Armor Break helps all towers",
-            "Both Breaker specialties add it to regular shots.",
-            "Try it next wave with the Breach Order Protocol?"),
         TutorialStep.StartWave => new(6, "Split the work",
             "Start wave 2 to send in Brutes and Runners.",
             "The basic Needle stays on First to catch Runners."),
-        TutorialStep.Approach => new(6, "Watch the formation",
-            "Follow the Brutes into the bend.",
-            "The wave will pause when both are in reach."),
-        TutorialStep.InspectBrute => new(7, "Check the armor",
-            "Click the Brute in the gold ring.",
-            "Look at Armor in Intel before using the Breaker."),
-        TutorialStep.SelectBreaker => new(8, "The armor is still there",
-            "Select the Breaker Cannon in the ring.",
-            "Piercing shots leave the enemy's armor intact."),
-        TutorialStep.BreachOrder => new(8, "Weaken both Brutes",
-            "Activate Breach Order with the button or E.",
-            "It temporarily breaks armor on nearby enemies."),
-        TutorialStep.InspectBreak => new(9, "Inspect the Brute again",
-            "Click the same Brute to see Armor Break.",
-            "The timer shows how long the effect will last."),
-        TutorialStep.CompareArmor => new(9, "The whole defense benefits",
-            "Now even the basic Needle hits at full strength.",
-            "When Armor Break wears off, the armor returns."),
-        TutorialStep.Defend when _skipArmorBreak => new(10, "Watch the split",
+        TutorialStep.Defend => new(7, "Watch the split",
             "The Breaker and the Rail prioritize Brutes.",
             "Watch the basic Needle cover the Runners."),
-        TutorialStep.Defend => new(10, "Finish the defense",
-            "Watch the towers fire together.",
-            "The gold cloud marks enemies with Armor Break."),
-        TutorialStep.Complete => new(10, "Advanced defense complete",
+        TutorialStep.Complete => new(7, "Advanced defense complete",
             $"{Session.Economy.TotalKills} enemies stopped   ·   {Session.Economy.Lives} lives left",
-            _skipArmorBreak ? "The Breaker starts with Pierce and targets armor."
-                : "Pierce helps one tower. Armor Break helps them all."),
+            "The Breaker starts with Pierce and targets armor."),
         _ => throw new InvalidOperationException()
     };
 

@@ -11,7 +11,6 @@ namespace MaximalBastion.Diagnostics;
 
 public sealed partial class VisualVerificationGame
 {
-    // Check below the condition name because Armor Break already uses gold for its heading.
     private static readonly Rectangle FirstEffectTimer = new(975, 617, 143, 24);
 
     private void VerifyTutorial(GameContent content, SpriteFont font, SpriteFont display,
@@ -132,7 +131,7 @@ public sealed partial class VisualVerificationGame
         Show(TutorialStep.ReadArmor);
         CheckIntel(("Armor", armor));
         Require(ui.SelectedEnemyIntelTarget(session)?.EffectiveArmor == 4,
-            "The first Brute's Intel shows its armor while both Needles are firing.", assertions);
+            "The first Brute's Intel shows its armor after the basic Needle hits.", assertions);
         ContinueTo(TutorialStep.SelectRail);
         ClickTarget();
         Show(TutorialStep.ReadPierce);
@@ -159,27 +158,10 @@ public sealed partial class VisualVerificationGame
         Require(ui.IsTargetPickerOpen, "The Rail opens its targeting options.", assertions);
         scenes.Add(Capture("advanced-choose-armored.png", ui, GameState.Playing, session));
         Click(ui.TargetModeButtonBounds[TargetMode.Armored].Center);
-        Show(TutorialStep.ArmorBreakChoice);
-        Click(UIManager.TutorialPlay.Center);
-        StartWave(TutorialStep.Approach);
-        PlayUntil(TutorialStep.InspectBrute);
-        ClickTarget();
-        Show(TutorialStep.SelectBreaker);
-        CheckIntel(("Armor", armor));
-        var brute = ui.SelectedEnemyIntelTarget(session);
-        Require(brute?.EffectiveArmor == 4, "The Brute's four armor is visible before Breach Order.", assertions);
-        ClickTarget();
-        Show(TutorialStep.BreachOrder);
-        Click(ui.ProtocolButtonBounds.Center);
-        Show(TutorialStep.InspectBreak);
-        ClickTarget();
-        Show(TutorialStep.CompareArmor);
-        CheckIntel(("Armor", armor), ("Armor Break timer", FirstEffectTimer));
-        Require(ui.SelectedEnemyIntelTarget(session) == brute && brute!.EffectiveArmor == 0,
-            "The same Brute's Intel shows the active debuff and its effect on armor.", assertions);
-        ContinueTo(TutorialStep.Defend);
+        StartWave(TutorialStep.Defend);
         PlayUntil(TutorialStep.Complete);
         Require(session.CurrentWave == 2 && session.Economy.TotalKills == 5 && session.Economy.EscapedEnemies == 0 &&
+            session.Statistics.ProtocolActivations == 0 &&
             Click(UIManager.TutorialPlay.Center) == UiAction.OpenGameSetup &&
             Click(UIManager.TutorialExit.Center) == UiAction.MainMenu, "Advanced practice ends safely.", assertions);
         VerifyCampaignHints(content, font, display, assertions, scenes);
@@ -281,11 +263,44 @@ public sealed partial class VisualVerificationGame
                 ui.SelectedEnemyIntelTarget(session) == crawler &&
                 CountColorPixels(RenderPixels(ui, GameState.Playing, session), FirstEffectTimer, ColorPalette.Gold) == 0,
             "Dismissing the debuff tip clears the timer highlight without unpinning the Crawler.", assertions);
+        HoverNote(FirstEffectTimer.Center, "Slow cuts", "intel-pinned-slow.png");
+
+        session = new GameSession(content, "foundry_loop", "easy", "standard");
+        session.Economy.AddCredits(1_000);
+        Require(session.TryPlaceTower(DefenseTutorial.BreakerId, new Vector2(245, 175)), "Breaker Intel opens.", assertions);
+        var breaker = session.SelectedTower!;
+        var breakCell = new Point(1000, 605);
+        HoverNote(breakCell, "");
+        HoverNote(ui.ProtocolButtonBounds.Center, "Breach Order applies Armor Break", "intel-breaker-protocol.png");
+        Require(session.TryChooseTowerDoctrine(breaker.Id, "breaker_repeater"), "Breaker can specialize.", assertions);
+        HoverNote(new Point(1160, 700), "This upgrade adds Armor Break", "intel-breaker-preview.png");
+        Require(session.TrySpecializeTower(breaker.Id, "shatter_shell"), "Armor Shatter installed.", assertions);
+        HoverNote(breakCell, "Armor Break lowers armor", "intel-breaker-stat.png");
+
+        session = new GameSession(content, "foundry_loop", "easy", "no_reserves");
+        Require(session.TryPlaceTower(DefenseTutorial.BreakerId, new Vector2(245, 175)),
+            "Entrenched allows the Breaker.", assertions);
+        HoverNote(new Point(1080, 180), "");
         var category = UIManager.SettingsCategoryBounds(2).Center;
         ui.HandleSettingsInput(Pointer(category.X, category.Y, true));
         scenes.Add(Capture("hint-settings.png", ui, GameState.Settings, null));
         var reset = UIManager.ResetCampaignHintsButton.Center;
         Require(ui.HandleSettingsInput(Pointer(reset.X, reset.Y, true)) == UiAction.ApplySettings &&
             settings.DismissedCampaignHints == CampaignHintId.None, "Gameplay settings can reset dismissed hints.", assertions);
+
+        void HoverNote(Point point, string expected, string? screenshot = null)
+        {
+            var input = Pointer(point.X, point.Y);
+            ui.HandleGameplayInput(input, session);
+            RenderPixels(ui, GameState.Playing, session);
+            ui.AdvanceVisualTime(.71f);
+            ui.HandleGameplayInput(input, session);
+            RenderPixels(ui, GameState.Playing, session);
+            Require(expected.Length == 0 ? ui.TooltipBounds is null :
+                    ui.TooltipText.StartsWith(expected, StringComparison.Ordinal) && ui.TooltipBounds is { } bounds &&
+                    new Rectangle(0, 0, GameConstants.SidebarX, GameConstants.LogicalHeight).Contains(bounds),
+                $"Intel at {point} explains available effects only. Expected '{expected}', got '{ui.TooltipText}'.", assertions);
+            if (screenshot is not null) scenes.Add(Capture(screenshot, ui, GameState.Playing, session));
+        }
     }
 }

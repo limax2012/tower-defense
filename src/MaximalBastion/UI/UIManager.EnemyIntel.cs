@@ -102,8 +102,7 @@ public sealed partial class UIManager
         DrawFittedText(batch, $"HEALTH  {enemy.Health:0} / {enemy.MaxHealth:0}",
             new Vector2(980, 535), ColorPalette.Paper, .66f, 274);
         var pinned = _selectedEnemyIntel == enemy;
-        var lesson = pinned ? Tutorial?.Step : null;
-        if (lesson is TutorialStep.ReadArmor or TutorialStep.SelectBreaker or TutorialStep.CompareArmor)
+        if (pinned && Tutorial?.Step == TutorialStep.ReadArmor)
         {
             var width = _font.MeasureString($"ARMOR {enemy.EffectiveArmor:0.#}").X * .56f * GameConstants.FontDrawScale;
             DrawIntelHighlight(batch, p, new Rectangle(975, 554, (int)MathF.Ceiling(width) + 9, 17));
@@ -125,13 +124,12 @@ public sealed partial class UIManager
             var accent = condition == EnemyCondition.Exposed ? EnemyConditionPresentation.ExposeAccent(session, enemy) :
                 EnemyConditionPresentation.Accent(condition);
             var (x, y, scale, detailY) = EnemyConditionRow(index, count);
-            var showDebuffs = pinned && _campaignHint?.Id == CampaignHintId.Conditions &&
-                condition is EnemyCondition.Stun or EnemyCondition.Slow or EnemyCondition.Burn
-                    or EnemyCondition.ArmorBreak or EnemyCondition.Exposed;
-            if (showDebuffs || lesson == TutorialStep.CompareArmor && condition == EnemyCondition.ArmorBreak)
+            if (pinned && DebuffInfo.ForCondition(condition) is { } effect)
             {
                 var height = count > 6 ? 25 : count > 4 ? 32 : 38;
-                DrawIntelHighlight(batch, p, new Rectangle(x - 5, y - 2, 141, height));
+                var bounds = new Rectangle(x - 5, y - 2, 141, height);
+                if (HoverIntel(bounds, effect.Description) || _campaignHint?.Id == CampaignHintId.Conditions)
+                    DrawIntelHighlight(batch, p, bounds);
             }
             var heading = condition == EnemyCondition.Acceleration && enemy.BossPhaseActive
                 ? enemy.FormationSpeedMultiplier > 1.001f ? "OVERDRIVE + SIGNAL" : "OVERDRIVE"

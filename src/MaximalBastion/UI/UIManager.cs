@@ -1,6 +1,7 @@
 using MaximalBastion.Core;
 using MaximalBastion.Analytics;
 using MaximalBastion.Data;
+using MaximalBastion.Effects;
 using MaximalBastion.Enemies;
 using MaximalBastion.Persistence;
 using MaximalBastion.Rendering;
@@ -891,7 +892,8 @@ public sealed partial class UIManager
     {
         _hudPointer = input.IsMouseOverLogicalCanvas ? input.MousePosition : new Vector2(-1, -1);
         _hudPressed = input.LeftPressed;
-        if (!HudThreatBounds.Contains(_hudPointer.ToPoint()) && !_autoProtocolButton.Contains(_hudPointer.ToPoint()))
+        if (!HudThreatBounds.Contains(_hudPointer.ToPoint()) && !_autoProtocolButton.Contains(_hudPointer.ToPoint()) &&
+            _intelHover?.Bounds.Contains(_hudPointer.ToPoint()) != true)
             SetTooltipHover(_lockedApexButton, ApexUnlockTooltipText);
     }
 
@@ -1605,6 +1607,7 @@ public sealed partial class UIManager
         }
         DrawHud(batch, p, session);
         PrepareCampaignHint(state, session);
+        _intelHover = null;
         DrawSidebar(batch, p, session);
         if (state == GameState.Playing && Tutorial is { } tutorial)
         {
@@ -1635,6 +1638,7 @@ public sealed partial class UIManager
             else if (_autoProtocolButton.Contains(_hudPointer.ToPoint()) && session.SelectedTower is null &&
                      session.Towers.FirstOrDefault(t => t.Id == session.AutoOverdriveTowerId) is { } armed)
                 SetTooltipHover(_autoProtocolButton, $"Auto · {armed.Definition.DisplayName}");
+            else if (_intelHover is { } note) SetTooltipHover(note.Bounds, note.Text);
             else SetTooltipHover(_lockedApexButton, ApexUnlockTooltipText);
             DrawHoverTooltip(batch, p);
         }
@@ -1738,6 +1742,7 @@ public sealed partial class UIManager
         {
             _emergencyButton = platesBounds;
             _generatorButton = forgeBounds;
+            HoverIntel(platesBounds, "Pulse Plates briefly stun nearby enemies and slow their movement.");
             DrawButton(batch, p, _emergencyButton, PulsePlateButtonLabel(session), session.CanBeginPulsePlatePlacement,
                 ColorPalette.Gold, ColorPalette.Ink, "Q", centerHotkeyVertically: true,
                 selected: session.TacticalPlacement == TacticalPlacementKind.PulsePlate);
@@ -1780,6 +1785,12 @@ public sealed partial class UIManager
         }
         _overdriveButton = protocolBounds;
         _autoProtocolButton = autoBounds;
+        if (selected is not null && protocolBounds.Contains(_hudPointer.ToPoint()) &&
+            Enum.TryParse<StatusType>(selected.Protocol.BurstStatus, true, out var burstEffect))
+        {
+            var effect = DebuffInfo.ForStatus(burstEffect);
+            HoverIntel(protocolBounds, $"{selected.Protocol.DisplayName} applies {effect.Name} to nearby enemies.");
+        }
         var selectedApexCooldown = selected?.ApexProtocolCooldownRemaining ?? 0;
         var overdriveReady = selected is not null &&
             session.OverdriveCooldownRemaining <= 0 && !selected.IsOverdriven && selectedApexCooldown <= 0;
@@ -2141,6 +2152,12 @@ public sealed partial class UIManager
         }
 
         var hasBranchChoice = tower.RequiresDoctrine || tower.RequiresSpecialization;
+        if (hasBranchChoice && !_readOnlyInspection)
+        {
+            // The Intel grid and the upgrade controls share the preview's hover target.
+            _specializationAButton = new Rectangle(1074, 650, 192, 28);
+            _specializationBButton = new Rectangle(1074, 686, 192, 28);
+        }
         var intelCard = new Rectangle(972, 474, 296, hasBranchChoice && !_readOnlyInspection ? 172 : 196);
         p.FillRect(batch, intelCard, ColorPalette.PanelAlt);
 
@@ -2195,8 +2212,6 @@ public sealed partial class UIManager
         _upgradeButton = new Rectangle(1074, 678, 92, 30);
         _sellButton = new Rectangle(1172, 678, 94, 30);
         _sandboxRemoveTowerButton = Rectangle.Empty;
-        _specializationAButton = Rectangle.Empty;
-        _specializationBButton = Rectangle.Empty;
         var canManage = !_readOnlyInspection;
         if (hasBranchChoice)
         {
@@ -2206,8 +2221,6 @@ public sealed partial class UIManager
             _targetButton = tower.IsSupport ? Rectangle.Empty : new Rectangle(980, 650, 88, 28);
             _sellButton = new Rectangle(980, 686, 88, 28);
             if (session.IsSandbox) _sandboxRemoveTowerButton = _sellButton;
-            _specializationAButton = new Rectangle(1074, 650, 192, 28);
-            _specializationBButton = new Rectangle(1074, 686, 192, 28);
             // The full authored names fit these wide controls and are much easier
             // to understand than terse internal labels such as CALIB or APERT.
             var firstLabel = tower.RequiresDoctrine ? tower.Definition.Tier2Doctrines[0].DisplayName : tower.Definition.Specializations[0].DisplayName;
@@ -2322,10 +2335,11 @@ public sealed partial class UIManager
             var column = index % columns;
             var row = index / columns;
             var position = new Vector2(980 + column * columnWidth, top + row * rowHeight);
-            var highlight = step.HasValue && selected is not null && IsLessonStat(step, selected, stat.Label);
-            if (highlight)
-                DrawIntelHighlight(batch, p, new Rectangle((int)position.X - 5, (int)position.Y + 1,
-                    columnWidth - 1, rowHeight + 1));
+            var bounds = new Rectangle((int)position.X - 5, (int)position.Y + 1, columnWidth - 1, rowHeight + 1);
+            var highlight = selected is not null && (step.HasValue
+                ? IsLessonStat(step, selected, stat.Label)
+                : HoverTowerStat(selected, stat.Label, bounds));
+            if (highlight) DrawIntelHighlight(batch, p, bounds);
             // Labels and values always receive separate lines. The larger base
             // scales matter when the 1280x720 canvas is displayed in a smaller
             // window; DrawFittedText only reduces individual long entries.

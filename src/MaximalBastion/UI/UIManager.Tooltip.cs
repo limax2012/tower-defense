@@ -1,5 +1,6 @@
 using MaximalBastion.Core;
 using MaximalBastion.Rendering;
+using MaximalBastion.Towers;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -11,17 +12,42 @@ public sealed partial class UIManager
     private const float TooltipFadeDuration = .1f;
     private const float TooltipScale = .64f;
     private const int TooltipPadding = 9;
-    private readonly record struct HoverTip(string Text, float Opacity);
+    private readonly record struct HoverTip(string Text, float Opacity, int? IntelCenterY);
     private Rectangle _tooltipTarget;
     private string _tooltipDescription = "";
     private Point _tooltipCursor;
+    private int? _intelNoteY;
     private float _tooltipHoverSeconds;
     private HoverTip? _outgoingTip;
     private float _tooltipFadeRemaining;
+    private (Rectangle Bounds, string Text)? _intelHover;
+
+    // Register the visible cell, but wait for its note before highlighting a passing cursor.
+    private bool HoverIntel(Rectangle bounds, string text)
+    {
+        if (Tutorial is not null || !bounds.Contains(_hudPointer.ToPoint())) return false;
+        _intelHover = (bounds, text);
+        return _tooltipTarget == bounds && _tooltipDescription == text && HoveredTip is { Opacity: > 0 };
+    }
+
+    private bool HoverTowerStat(TowerInstance tower, string label, Rectangle bounds)
+    {
+        if (_hoveredUpgradePreview is { } preview &&
+            DebuffInfo.ForStat(preview, label) is { } added && DebuffInfo.ForStat(tower.Level, label) is null)
+        {
+            var button = _specializationAButton.Contains(_hudPointer.ToPoint())
+                ? _specializationAButton : _specializationBButton;
+            return HoverIntel(button, $"This upgrade adds {added.Name} to regular hits. {added.Detail}");
+        }
+        if (!bounds.Contains(_hudPointer.ToPoint())) return false;
+        if (label == "PIERCE" && tower.Level.ArmorPierce > 0)
+            return HoverIntel(bounds, "Pierce bypasses some armor for this shot. The armor stays intact.");
+        return DebuffInfo.ForStat(tower.Level, label) is { } effect && HoverIntel(bounds, effect.Description);
+    }
 
     internal string TooltipText => VisibleTip?.Text ?? "";
     internal Rectangle? TooltipBounds => VisibleTip is { } tip
-        ? PlaceCursorTooltip(tip.Text) : null;
+        ? PlaceTooltip(tip) : null;
     internal Rectangle? PlacementTooltipBounds { get; private set; }
 
     private static float TooltipOpacity(float progress) => progress * (2f - progress);
@@ -32,7 +58,7 @@ public sealed partial class UIManager
         {
             if (_tooltipHoverSeconds < TooltipDelay || _tooltipDescription.Length == 0) return null;
             var progress = MathHelper.Clamp((_tooltipHoverSeconds - TooltipDelay) / TooltipFadeDuration, 0f, 1f);
-            return new HoverTip(_tooltipDescription, TooltipOpacity(progress));
+            return new HoverTip(_tooltipDescription, TooltipOpacity(progress), _intelNoteY);
         }
     }
 
@@ -69,11 +95,14 @@ public sealed partial class UIManager
         }
         _tooltipTarget = option;
         _tooltipDescription = description;
+        _intelNoteY = _intelHover?.Bounds == option ? option.Center.Y : null;
         if (_hudPointer.X >= 0 && _hudPointer.Y >= 0) _tooltipCursor = _hudPointer.ToPoint();
     }
 
     private void ResetTooltip()
     {
+        _intelHover = null;
+        _intelNoteY = null;
         _tooltipTarget = Rectangle.Empty;
         _tooltipDescription = "";
         _tooltipHoverSeconds = 0;
@@ -81,13 +110,20 @@ public sealed partial class UIManager
         _tooltipFadeRemaining = 0;
     }
 
-    private Rectangle PlaceCursorTooltip(string text)
+    private Rectangle PlaceTooltip(HoverTip tip)
     {
         var area = MenuFrameBounds;
         area.Inflate(-6, -6);
-        var textWidth = _font.MeasureString(text).X * TooltipScale * GameConstants.FontDrawScale;
-        return PositionCursorTooltip(_tooltipCursor, area, (int)MathF.Ceiling(textWidth) + 2 * TooltipPadding,
-            24, new Point(12, 16), 10);
+        var textWidth = _font.MeasureString(tip.Text).X * TooltipScale * GameConstants.FontDrawScale;
+        var width = (int)MathF.Ceiling(textWidth) + 2 * TooltipPadding;
+        if (tip.IntelCenterY is { } centerY)
+        {
+            // Keep adjacent upgrade choices and live effect timers visible.
+            var right = GameConstants.SidebarX - 6;
+            width = Math.Min(width, right - area.Left);
+            return new Rectangle(right - width, Math.Clamp(centerY - 12, area.Top, area.Bottom - 24), width, 24);
+        }
+        return PositionCursorTooltip(_tooltipCursor, area, width, 24, new Point(12, 16), 10);
     }
 
     private static Rectangle PositionCursorTooltip(Point cursor, Rectangle area, int width, int height, Point offset, int aboveGap)
@@ -182,7 +218,7 @@ public sealed partial class UIManager
     private void DrawHoverTooltip(SpriteBatch batch, PrimitiveRenderer p)
     {
         if (VisibleTip is not { } tip) return;
-        var rect = PlaceCursorTooltip(tip.Text);
+        var rect = PlaceTooltip(tip);
         var opacity = tip.Opacity;
         p.FillRect(batch, new Rectangle(rect.X + 1, rect.Y + 2, rect.Width, rect.Height), ColorPalette.Canvas * (.65f * opacity));
         p.FillRect(batch, rect, ColorPalette.Navy * opacity);

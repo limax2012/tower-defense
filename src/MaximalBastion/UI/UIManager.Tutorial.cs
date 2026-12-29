@@ -90,7 +90,7 @@ public sealed partial class UIManager
         TutorialStep.ChoosePlate => _emergencyButton,
         TutorialStep.Doctrine or TutorialStep.Specialization => _specializationAButton,
         TutorialStep.StartWave => _startWaveButton,
-        TutorialStep.Protocol or TutorialStep.BreachOrder => _overdriveButton,
+        TutorialStep.Protocol => _overdriveButton,
         TutorialStep.AutoProtocol => _autoProtocolButton,
         TutorialStep.TargetRail => _targetPickerOpen ? _targetModeButtons.GetValueOrDefault(TargetMode.Armored) : _targetButton,
         _ => Rectangle.Empty
@@ -119,11 +119,6 @@ public sealed partial class UIManager
             return UiAction.OpenGameSetup;
         if (step == TutorialStep.Complete && !tutorial.Advanced && input.LeftPressed && TutorialNext.Contains(point))
             return UiAction.AdvancedDefense;
-        if (step == TutorialStep.ArmorBreakChoice && input.LeftPressed && TutorialNext.Contains(point))
-        {
-            tutorial.Resume(skipArmorBreak: true);
-            return UiAction.None;
-        }
         if (tutorial.AwaitingContinue && (input.StartWavePressed || input.LeftPressed && TutorialPlay.Contains(point)))
         {
             tutorial.Resume();
@@ -153,7 +148,7 @@ public sealed partial class UIManager
             AlternateUpgradePressed = !click && upgrade && !input.UpgradePressed && input.AlternateUpgradePressed,
             EmergencyPressed = !click && step == TutorialStep.ChoosePlate && input.EmergencyPressed,
             StartWavePressed = !click && step == TutorialStep.StartWave && input.StartWavePressed,
-            OverdrivePressed = !click && step is (TutorialStep.Protocol or TutorialStep.BreachOrder) && input.OverdrivePressed,
+            OverdrivePressed = !click && step == TutorialStep.Protocol && input.OverdrivePressed,
             AutoProtocolPressed = !click && step == TutorialStep.AutoProtocol && input.AutoProtocolPressed,
             SpeedPressed = !click && speed && input.SpeedPressed
         };
@@ -170,7 +165,7 @@ public sealed partial class UIManager
                 LeftPressed = hit && input.LeftPressed
             };
             session.HandleWorldInput(fieldInput);
-            if (fieldInput.LeftPressed && step is TutorialStep.InspectBrute or TutorialStep.InspectBreak)
+            if (fieldInput.LeftPressed && step == TutorialStep.InspectBrute)
             {
                 SelectEnemyIntel(session, target);
                 if (SelectedEnemyIntelTarget(session)?.Position == target) tutorial.InspectArmor();
@@ -234,15 +229,10 @@ public sealed partial class UIManager
             if (!tutorial.Advanced)
                 DrawButton(batch, p, TutorialNext, "ADVANCED", true, ColorPalette.Cyan);
         }
-        else if (step == TutorialStep.ArmorBreakChoice)
-        {
-            DrawButton(batch, p, TutorialPlay, "TRY IT", true, ColorPalette.Gold, primary: true, hotkey: "SPC");
-            DrawButton(batch, p, TutorialNext, "SKIP DEMO", true, ColorPalette.Cyan);
-        }
         else if (tutorial.AwaitingContinue)
         {
             var resume = step is TutorialStep.ReviewDoctrine or TutorialStep.ReadPierce or TutorialStep.PlateFired
-                or TutorialStep.AutoFired or TutorialStep.CompareArmor;
+                or TutorialStep.AutoFired;
             DrawButton(batch, p, TutorialPlay, resume ? "RESUME" : "CONTINUE", true, ColorPalette.Gold, hotkey: "SPC");
             DrawFittedText(batch, tutorial.Session.Waves.IsActive ? "Wave paused" : "Take your time",
                 new Vector2(186, 615), ColorPalette.Muted, .66f, 106);
