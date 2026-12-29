@@ -30,6 +30,8 @@ The game generates shape masks, icons, tower/enemy silhouettes, visual effects, 
 
 `Game1` coordinates application screens, loaded content, settings, persistence, audio, input, rendering, and the active `GameSession`.
 
+`DefenseTutorial` owns a separate Cinderworks session. Desktop, browser, and mobile derive the current lesson and placement marker from that session's accepted actions and wave state. The interfaces limit input to the current exercise. The tutorial holds simulation time during the Protocol prompt and after the clear. Practice bypasses the checkpoint callback, automatic waves, manual saves, and terminal history writes. Lesson progress stays outside the simulation and save schemas.
+
 `GameSession` is the authoritative match aggregate. It owns:
 
 - `MapRuntime`

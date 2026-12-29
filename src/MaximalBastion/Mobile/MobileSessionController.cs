@@ -30,6 +30,7 @@ public sealed class MobileSessionController
     private long _requestFloor;
     private readonly WaveCheckpointFlow _checkpoints;
     private readonly Action<GameSession> _afterStep;
+    private DefenseTutorial? _tutorial;
     private string? _recordedResult;
 
     public MobileSessionController(GameContent content, string persistenceRoot)
@@ -44,6 +45,7 @@ public sealed class MobileSessionController
     }
 
     public GameSession? Session { get; private set; }
+    internal Vector2? TutorialTarget => _tutorial?.FieldTarget;
     public UserSettings Settings { get; private set; }
     public bool Paused { get; private set; }
     public bool Suspended { get; private set; }
@@ -54,6 +56,11 @@ public sealed class MobileSessionController
     public void Update(double elapsedSeconds)
     {
         if (Session is not { } session || Suspended || InspectingHistory || Paused || session.IsVictory || session.IsDefeat) return;
+        if (_tutorial is not null)
+        {
+            _tutorial.Update(elapsedSeconds);
+            return;
+        }
         session.Update(elapsedSeconds, _afterStep);
         if (session.IsVictory || session.IsDefeat) PersistProgress();
     }
@@ -97,9 +104,12 @@ public sealed class MobileSessionController
                 if (Session is not null && Text(request, "runId") != Session.RunId)
                     throw new InvalidOperationException("The run changed. Please repeat the action.");
             }
+            if (_tutorial is not null && action is ("save" or "load" or "duplicateSave" or "deleteSave" or "inspect"))
+                throw new InvalidOperationException("Leave the tutorial to manage saved defenses.");
             object? result = action switch
             {
                 "catalog" => Catalog(),
+                "tutorial" => StartTutorial(),
                 "newRun" => NewRun(data),
                 "load" => Load(Integer(data, "slot")),
                 "retryWave" => RetryWave(),
@@ -235,18 +245,21 @@ public sealed class MobileSessionController
         var session = Session;
         if (session is null) return new { screen = "menu", notice = Notice, settings = Settings };
         var wave = session.Waves.ActiveWave ?? session.Waves.NextWave;
-        var showAnnouncement = session.HasVisibleAnnouncement;
+        var showAnnouncement = _tutorial is null && session.HasVisibleAnnouncement;
         return new
         {
             screen = InspectingHistory ? "inspect" : session.IsDefeat ? "defeat" : session.IsVictory ? "victory" : "playing",
+            tutorial = _tutorial?.Guide,
             session.RunId, session.Map.Definition.DisplayName, mapId = session.Map.Definition.Id,
             session.DifficultyId, session.ChallengeId, session.IsSandbox, session.IsEndlessMode,
             session.CurrentWave, session.TotalWaves, credits = session.Economy.Credits, lives = session.Economy.Lives,
-            session.Economy.StartingLives, session.EnemiesRemaining, session.CanStartWave,
-            session.CanSaveCheckpoint, session.IntermissionRemaining, session.Speed,
+            session.Economy.StartingLives, session.EnemiesRemaining,
+            canStartWave = session.CanStartWave && (_tutorial is null || _tutorial.Step == TutorialStep.StartWave),
+            canSaveCheckpoint = _tutorial is null && session.CanSaveCheckpoint, session.IntermissionRemaining, session.Speed,
             canRetryWave = !InspectingHistory && _checkpoints.ForRetry(session) is not null,
             canRestartWave = CanRequestRestart && _checkpoints.ForRestart(session) is not null,
-            waveButtonLabel = UIManager.WaveButtonLabel(session, Settings.AutoStartWaves, Settings.AutoStartDelaySeconds),
+            waveButtonLabel = _tutorial?.Step == TutorialStep.Complete ? "COMPLETE" :
+                UIManager.WaveButtonLabel(session, _tutorial is null && Settings.AutoStartWaves, Settings.AutoStartDelaySeconds),
             waveActive = session.Waves.IsActive, paused = Paused, suspended = Suspended,
             mutable = CanMutate, notice = Notice, settings = Settings,
             selected = SelectedTower(session),
@@ -379,6 +392,15 @@ public sealed class MobileSessionController
         return Session!;
     }
 
+    private bool StartTutorial()
+    {
+        if (Suspended || (Session is not null && _tutorial is null))
+            throw new InvalidOperationException("Start the tutorial from the main menu.");
+        var tutorial = new DefenseTutorial(_content);
+        Assign(tutorial.Session, tutorial: tutorial);
+        return true;
+    }
+
     private bool NewRun(JsonElement data)
     {
         var map = Text(data, "mapId");
@@ -418,9 +440,10 @@ public sealed class MobileSessionController
         return true;
     }
 
-    private void Assign(GameSession session, bool loadedCheckpoint = false)
+    private void Assign(GameSession session, bool loadedCheckpoint = false, DefenseTutorial? tutorial = null)
     {
         Session = session;
+        _tutorial = tutorial;
         Paused = false;
         InspectingHistory = false;
         _checkpoints.Reset(loadedCheckpoint ? session : null);
@@ -443,6 +466,7 @@ public sealed class MobileSessionController
     {
         PersistProgress(refreshCheckpoint: true);
         Session = null;
+        _tutorial = null;
         InspectingHistory = false;
         Paused = false;
         _checkpoints.Reset();
@@ -461,11 +485,19 @@ public sealed class MobileSessionController
     private bool BeginPlacement(JsonElement data)
     {
         var session = MutableSession();
-        switch (Text(data, "kind"))
+        var kind = Text(data, "kind");
+        var towerId = Text(data, "towerId");
+        if (_tutorial is not null && (_tutorial.Step, kind, towerId) is not
+            ((TutorialStep.ChooseNeedle, "tower", DefenseTutorial.NeedleId) or
+             (TutorialStep.ChooseFan, "tower", DefenseTutorial.FanId) or
+             (TutorialStep.ChoosePlate, "plate", _)))
+            throw new InvalidOperationException("Choose the defense shown in the tutorial.");
+        if (_tutorial is not null) session.HandleWorldInput(default);
+        switch (kind)
         {
             case "tower":
-                if (!_content.Towers.ContainsKey(Text(data, "towerId"))) throw new ArgumentException("Unknown tower.");
-                session.BeginPlacement(Text(data, "towerId"));
+                if (!_content.Towers.ContainsKey(towerId)) throw new ArgumentException("Unknown tower.");
+                session.BeginPlacement(towerId);
                 break;
             case "plate": session.BeginEmergencyPlacement(); break;
             case "forge": session.BeginGeneratorPlacement(); break;
@@ -483,7 +515,18 @@ public sealed class MobileSessionController
         var commit = Boolean(data, "commit");
         var placing = session.PlacementTowerId is not null || session.TacticalPlacement != TacticalPlacementKind.None;
         if (placing && commit) MutableSession();
-        if (!placing && commit)
+        if (_tutorial is not null)
+        {
+            if (!CanMutate || _tutorial.FieldTarget is not { } target) return false;
+            if (!_tutorial.PointsAtTarget(point, 52))
+            {
+                // A missed touch clears the previous preview so it cannot be confirmed by accident.
+                if (placing) session.HandleWorldInput(default);
+                return false;
+            }
+            point = target;
+        }
+        else if (!placing && commit)
         {
             var radius = Math.Clamp(Number(data, "radius", 24), 22, 100);
             var nearby = session.Towers.Where(tower => Vector2.DistanceSquared(tower.Position, point) <= radius * radius)
@@ -512,6 +555,9 @@ public sealed class MobileSessionController
 
     private bool Cancel()
     {
+        if (_tutorial is not null && (!CanMutate ||
+            Session is { PlacementTowerId: null, TacticalPlacement: TacticalPlacementKind.None }))
+            return false;
         Session?.CancelPlacement();
         Session?.HandleWorldInput(default(InputSnapshot) with { EscapePressed = true });
         return true;
@@ -521,6 +567,8 @@ public sealed class MobileSessionController
     {
         var session = Session ?? throw new InvalidOperationException("No active run.");
         var command = data.Deserialize<GameCommand>(JsonOptions) ?? throw new ArgumentException("Missing command.");
+        if (_tutorial is not null && !AllowsTutorialCommand(_tutorial.Step, command, session.SelectedTower))
+            throw new InvalidOperationException("Follow the current tutorial step.");
         if (command.Type == GameCommandType.ContinueEndless)
         {
             if (!session.IsVictory || InspectingHistory) throw new InvalidOperationException("Complete the campaign first.");
@@ -532,6 +580,17 @@ public sealed class MobileSessionController
         if (command.Type == GameCommandType.ContinueEndless) _checkpoints.Capture(session);
         return true;
     }
+
+    private static bool AllowsTutorialCommand(TutorialStep step, GameCommand command, TowerInstance? selected) =>
+        (step, command.Type) switch
+        {
+            (TutorialStep.Doctrine, GameCommandType.ChooseDoctrine) or
+            (TutorialStep.Specialization, GameCommandType.SpecializeTower) or
+            (TutorialStep.Protocol, GameCommandType.OverdriveTower) => command.EntityId == selected?.Id,
+            (TutorialStep.StartWave, GameCommandType.StartWave) => true,
+            (TutorialStep.Approach or TutorialStep.Defend, GameCommandType.SetSpeed) => true,
+            _ => false
+        };
 
     private int Save(int slot)
     {
@@ -593,7 +652,7 @@ public sealed class MobileSessionController
 
     private void PersistProgress(bool refreshCheckpoint = false)
     {
-        if (Session is not { } session || InspectingHistory) return;
+        if (Session is not { } session || InspectingHistory || _tutorial is not null) return;
         try
         {
             if (refreshCheckpoint) _checkpoints.Capture(session, refresh: true);

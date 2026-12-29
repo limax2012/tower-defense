@@ -3,6 +3,7 @@ using MaximalBastion.Combat;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Mobile;
+using MaximalBastion.Persistence;
 using Microsoft.Xna.Framework;
 
 namespace MaximalBastion.Tests;
@@ -209,6 +210,7 @@ internal static class MobileControllerTests
                    planning.Waves.IsActive && planning.Towers.Single().Definition.Id == "frost_spire",
                 "Replaying a restart receipt cannot rewind the next attempt.");
             Assert(Send("history").GetProperty("result").GetArrayLength() == 0, "Restart never records a defeat.");
+            VerifyTutorial();
             Send("settings", new { autoStartWaves = false });
 
             Send("newRun", new { mapId = "foundry_loop", difficultyId = "normal", challengeId = "sandbox_lab" });
@@ -225,6 +227,72 @@ internal static class MobileControllerTests
             Assert(mobile.Session!.EmergencyDefenses.Count == 1 && mobile.Session.EmergencyInventory == 0 &&
                    mobile.Session.EmergencyDirectPurchasesThisWave == 0,
                 "Sandbox touch placement deploys a free Plate without campaign inventory.");
+
+            void VerifyTutorial()
+            {
+                Send("menu");
+                var saves = new SaveSlotRepository(directory);
+                var autosave = File.ReadAllText(saves.GetSlotPath(SaveSlotRepository.AutosaveSlot));
+                var manual = File.ReadAllText(saves.GetSlotPath(1));
+                Send("tutorial");
+                var practice = mobile.Session!;
+                string? Step() => State().GetProperty("tutorial").GetProperty("step").GetString();
+                Assert(Step() == "ChooseNeedle" && !State().GetProperty("canSaveCheckpoint").GetBoolean(),
+                    "Practice starts with guided controls and no checkpoint.");
+                Send("save", new { slot = 1 }, accepted: false);
+                Send("command", new { type = "StartWave" }, accepted: false);
+                Send("beginPlacement", new { kind = "forge" }, accepted: false);
+                Send("beginPlacement", new { kind = "tower", towerId = "needle_turret" });
+                Send("cancel");
+                Assert(Step() == "ChooseNeedle", "Cancel returns to the matching tutorial choice.");
+                Send("beginPlacement", new { kind = "tower", towerId = "needle_turret" });
+                Send("pointer", new { x = 205, y = 185 });
+                Assert(practice.HasPlacementPreview && practice.PlacementPreviewPosition == mobile.TutorialTarget,
+                    "A near touch previews the marked position.");
+                Send("pointer", new { x = 500, y = 200 });
+                Send("pointer", new { x = 500, y = 200, commit = true });
+                Assert(!practice.HasPlacementPreview && practice.Towers.Count == 0,
+                    "An unmarked building pad neither places a tower nor retains an earlier preview.");
+                Place();
+                Send("pointer", new { x = 500, y = 200, commit = true });
+                Send("command", new { type = "SellTower", entityId = 1 }, accepted: false);
+                Send("command", new { type = "ChooseDoctrine", entityId = 1, doctrineId = "needle_calibrator" });
+                Send("command", new { type = "SpecializeTower", entityId = 1, specializationId = "rail_pin" });
+                Send("beginPlacement", new { kind = "tower", towerId = "shard_fan" });
+                Place();
+                Send("beginPlacement", new { kind = "plate" });
+                Place();
+                Assert(Step() == "StartWave" && practice.EmergencyInventory == 0, "Practice spends the stored Plate.");
+                mobile.SetSuspended(true);
+                mobile.SetSuspended(false);
+                Send("pause", new { paused = false });
+                Send("command", new { type = "StartWave" });
+                for (var frame = 0; frame < 60; frame++) mobile.Update(.25);
+                Assert(Step() == "SelectNeedle", "The lesson holds combat for touch selection.");
+                Send("pointer", new { x = 195, y = 175, commit = true });
+                Assert(Step() == "Protocol", "Selecting the indicated tower exposes its Protocol.");
+                Send("command", new { type = "OverdriveTower", entityId = 2 }, accepted: false);
+                Send("command", new { type = "OverdriveTower", entityId = 1 });
+                Send("command", new { type = "SetSpeed", speed = 2 });
+                for (var frame = 0; frame < 120; frame++) mobile.Update(.25);
+                Assert(Step() == "Complete" && practice.CurrentWave == 1 && practice.Economy.TotalKills == 8,
+                    "A completed tutorial stays on the first clear with automatic waves enabled.");
+                Send("command", new { type = "StartWave" }, accepted: false);
+                Send("tutorial");
+                Assert(mobile.Session != practice && Step() == "ChooseNeedle", "Replay creates a fresh practice session.");
+                Send("menu");
+                Assert(File.ReadAllText(saves.GetSlotPath(SaveSlotRepository.AutosaveSlot)) == autosave &&
+                       File.ReadAllText(saves.GetSlotPath(1)) == manual && Send("history").GetProperty("result").GetArrayLength() == 0,
+                    "Practice, suspension, replay and exit preserve the existing saves and history.");
+
+                void Place()
+                {
+                    var target = mobile.TutorialTarget!.Value;
+                    Send("pointer", new { x = target.X, y = target.Y });
+                    var preview = practice.PlacementPreviewPosition;
+                    Send("pointer", new { x = preview.X, y = preview.Y, commit = true });
+                }
+            }
 
             string Checksum() => SessionChecksum.Compute(mobile.Session!, 0);
             JsonElement State() => JsonDocument.Parse(mobile.GetStateJson()).RootElement.GetProperty("state");

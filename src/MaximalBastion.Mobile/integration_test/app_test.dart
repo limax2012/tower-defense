@@ -16,9 +16,76 @@ Future<void> until(
   expect(condition(), isTrue, reason: reason);
 }
 
+Future<void> playTutorial(WidgetTester tester, EngineBridge bridge) async {
+  Future<void> step(String expected) async {
+    await until(
+      tester,
+      () =>
+          bridge.state['tutorial']?['step'] == expected || bridge.error != null,
+      reason: 'Tutorial step $expected',
+    );
+    expect(bridge.error, isNull);
+    await tester.pump();
+  }
+
+  Future<void> tap(String label) async {
+    final action = find.text(label);
+    await tester.ensureVisible(action);
+    await tester.pump();
+    await tester.tap(action);
+    await tester.pump();
+  }
+
+  Future<void> field(double x, double y) async {
+    final area = tester.getRect(
+      find.byKey(const ValueKey('battlefield-input')),
+    );
+    await tester.tapAt(
+      area.topLeft + Offset(x * area.width / 960, y * area.height / 720),
+    );
+  }
+
+  Future<void> place(String choice, String target, double x, double y) async {
+    await tap(choice);
+    await step(target);
+    await field(x, y);
+    await until(tester, () => bridge.placement['hasPlacementPreview'] == true);
+    await tester.pump();
+    await tap('Place here');
+  }
+
+  await tap('Tutorial');
+  await step('ChooseNeedle');
+  await place('Needle Turret · 90', 'PlaceNeedle', 195, 175);
+  await step('Doctrine');
+  await tap('Choose upgrade');
+  await tap('Quick Feed');
+  await tap('Confirm · 45');
+  await step('Specialization');
+  await tap('Choose upgrade');
+  await tap('Ricochet Array');
+  await tap('Confirm · 80');
+  await step('ChooseFan');
+  await place('Shard Fan · 150', 'PlaceFan', 45, 195);
+  await step('ChoosePlate');
+  await place('Pulse Plate', 'PlacePlate', 65, 104);
+  await step('StartWave');
+  await tap('Start wave');
+  await step('SelectNeedle');
+  await field(195, 175);
+  await step('Protocol');
+  await tap('Rapid Cycle · Ready');
+  await step('Complete');
+  expect(bridge.state['currentWave'], 1);
+  expect(bridge.state['lives'], 20);
+  await tap('Main menu');
+  await until(tester, () => bridge.screen == 'menu');
+  await tester.pump();
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('Offline engine, touch placement, combat and checkpoint reload', (
+  testWidgets('Offline tutorial, touch placement, combat and checkpoint reload', (
     tester,
   ) async {
     final bridge = EngineBridge();
@@ -31,6 +98,7 @@ void main() {
     expect(bridge.fatal, isFalse, reason: bridge.error);
     expect(objects(bridge.catalog['towers']).length, 10);
     expect(objects(bridge.catalog['maps']).length, 4);
+    await playTutorial(tester, bridge);
     await tester.tap(find.text('New defense'));
     await tester.pump();
     await tester.ensureVisible(find.text('Deploy defense'));

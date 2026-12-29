@@ -77,6 +77,14 @@ public sealed partial class VisualVerificationGame : Game
         ConfigureUi(ui, content);
 
         var assertions = new List<string>();
+        if (Environment.GetEnvironmentVariable("MAXIMAL_BASTION_TUTORIAL_ONLY") == "1")
+        {
+            var tutorialScenes = new List<VisualVerificationScene>();
+            VerifyTutorial(content, font, typography.Display, assertions, tutorialScenes);
+            Console.WriteLine($"Tutorial verification passed: {tutorialScenes.Count} scenes, {assertions.Count} assertions.");
+            _complete = true;
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MAXIMAL_BASTION_ENEMY_HITS_ONLY") == "1")
         {
             var hitScenes = new List<VisualVerificationScene>();
@@ -350,6 +358,7 @@ public sealed partial class VisualVerificationGame : Game
             Capture("00-main-menu-battles.png", ui, GameState.MainMenu, null)
         };
         scenes.AddRange(hudScenes);
+        VerifyTutorial(content, font, typography.Display, assertions, scenes);
         AssertEffectiveSlowDisplay(content, font, typography.Display, assertions, scenes);
         AssertEnemyBreachIntel(content, font, typography.Display, assertions, scenes);
         AssertPathMarkingsCrossCorners(assertions, scenes);
@@ -424,7 +433,7 @@ public sealed partial class VisualVerificationGame : Game
             "The title crest and relay trace carry subtle ambient animation.", assertions);
         Require(CountChangedPixels(mainMenuAtRest, mainMenuInMotion, new Rectangle(470, 325, 340, 335)) == 0,
             "Ambient motion stays outside the main action list.", assertions);
-        var expectedMenuActions = new List<UiAction> { UiAction.OpenGameSetup };
+        var expectedMenuActions = new List<UiAction> { UiAction.OpenGameSetup, UiAction.Tutorial };
         expectedMenuActions.AddRange([UiAction.LoadGame, UiAction.RunHistory, UiAction.Settings]);
         if (PlatformCapabilities.ExitCommand) expectedMenuActions.Add(UiAction.Exit);
         Require(ui.MainMenuActions().Select(item => item.Action).SequenceEqual(expectedMenuActions),

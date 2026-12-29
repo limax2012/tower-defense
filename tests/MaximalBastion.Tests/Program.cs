@@ -85,6 +85,7 @@ internal static class Program
         {
             ("fixed gameplay cadence and frame pacing", SimulationCadenceTests.Run),
             ("wave checkpoints and retry", WaveCheckpointTests.Run),
+            ("guided practice wave", DefenseTutorialTests.Run),
             ("campaign and Endless accomplishments", CampaignProgressionTests.Run),
             ("planner checkpoint and replay", PlannerAdapterTests.Run),
             ("authenticated visual trace playback", PlanningTracePlayerTests.Run),
@@ -642,7 +643,7 @@ internal static class Program
         Check.Equal(UiAction.OpenGameSetup, ui.HandleMainMenu(WorldInput(ui.MainMenuActionBounds(UiAction.OpenGameSetup).Center.ToVector2()) with { LeftPressed = true }),
             "title mouse opens the new-game setup");
         ui.SetSaveState(true);
-        foreach (var action in new[] { UiAction.LoadGame, UiAction.RunHistory, UiAction.Settings, UiAction.Exit })
+        foreach (var action in new[] { UiAction.Tutorial, UiAction.LoadGame, UiAction.RunHistory, UiAction.Settings, UiAction.Exit })
             Check.Equal(action, ui.HandleMainMenu(WorldInput(ui.MainMenuActionBounds(action).Center.ToVector2()) with { LeftPressed = true }),
                 $"title opens {action} at its displayed position");
         ui.ConfigureMaps(content.Maps.Values);

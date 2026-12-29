@@ -2,6 +2,12 @@
 
 Maximal Bastion is an industrial cyberpunk tower-defense game built with C# and .NET 10. Windows uses MonoGame DesktopGL. The browser and Flutter mobile app run the same C# engine through WebAssembly and WebGL. The Flutter app adds a touch interface for phones. The game combines 30-wave campaigns, Endless play, branching tower upgrades, tactical devices, persistent progression, and deterministic balance tools.
 
+## Learn to play
+
+Select **Tutorial** on the main menu for a guided practice wave on Cinderworks. Follow the gold highlights to build a Needle Turret, choose both of its upgrades, add a Shard Fan, and place a Pulse Plate on the road. The wave pauses while you select the turret and activate Rapid Cycle. On a phone, tap the gold ring and confirm with **Place here**.
+
+You can leave at any time and replay the lesson from the menu. Practice leaves your saves, run history, and career records untouched. After the wave, **New defense** opens campaign setup.
+
 ## Current feature set
 
 - Four arenas with distinct route geometry, build areas, visual treatments, starting economies, and 30 campaign waves each.
@@ -16,7 +22,7 @@ Maximal Bastion is an industrial cyberpunk tower-defense game built with C# and 
 - Night Grid art direction: furnace works, rain-soaked rooftop skybridges, virtual hard-light platforms, reactor infrastructure, mechanical defense hardware, hostile drones, dark tactical panels, and bounded energy effects. All art is generated at runtime; no external asset downloads are required. A shuffled gameplay soundtrack and menu music accompany effects that combine harmonic glow, concise arcade gestures, and tactile contacts through embedded, offline-authored samples.
 - Headless deterministic agents, isolated regression tests, and a hidden UI renderer for verification without taking desktop focus. Verified strategy traces can be [exported as timelapse replay videos](docs/strategy-solver.md#timelapse-replay-videos).
 
-The main menu centers Play, Load, History, Settings, and Quit (where supported) in one evenly spaced column. The taller Play button opens the arena, difficulty, and mode choices. Select Start to begin the run. Two framed live defense feeds flank its action list. Menus share graphite command surfaces, peripheral service infrastructure, Barlow/Oxanium typography, and restrained ambient motion. Action buttons use subdued accents, with cyan highlights for selected run options. The pause menu uses the same evenly spaced column. The animated title uses an armored prism tower emblem. Mode and difficulty explanations appear consistently on hover. Settings use Display, Audio, and Gameplay tabs. Selected towers show complete current statistics with optional lifetime details, and results offer overview and statistics views. Achievements, medals, and records have separate tabs. See the [interface design system](docs/interface-design.md). Reduced Effects freezes decorative menu motion and suppresses decorative combat lighting in the feeds.
+The main menu centers Play, Tutorial, Load, History, Settings, and Quit (where supported) in one evenly spaced column. The taller Play button opens the arena, difficulty, and mode choices. Select Start to begin the run. Two framed live defense feeds flank its action list. Menus share graphite command surfaces, peripheral service infrastructure, Barlow/Oxanium typography, and restrained ambient motion. Action buttons use subdued accents, with cyan highlights for selected run options. The pause menu uses the same evenly spaced column. The animated title uses an armored prism tower emblem. Mode and difficulty explanations appear consistently on hover. Settings use Display, Audio, and Gameplay tabs. Selected towers show complete current statistics with optional lifetime details, and results offer overview and statistics views. Achievements, medals, and records have separate tabs. See the [interface design system](docs/interface-design.md). Reduced Effects freezes decorative menu motion and suppresses decorative combat lighting in the feeds.
 
 ## Build and run
 

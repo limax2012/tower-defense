@@ -16,6 +16,7 @@ public enum UiAction
 {
     None,
     OpenGameSetup,
+    Tutorial,
     Play,
     ReleaseNotes,
     Settings,
@@ -1336,13 +1337,14 @@ public sealed partial class UIManager
 
     private UiAction ActivatePauseRestart(GameSession session)
     {
-        if (!session.IsSandbox && !session.CanRestartWave)
+        if (Tutorial is null && !session.IsSandbox && !session.CanRestartWave)
         {
             _restartArmed = false;
             return UiAction.None;
         }
         _restartArmed = !_restartArmed;
         if (_restartArmed) return UiAction.None;
+        if (Tutorial is not null) return UiAction.Tutorial;
         return session.IsSandbox ? UiAction.Restart : UiAction.RestartWave;
     }
 
@@ -1354,8 +1356,8 @@ public sealed partial class UIManager
         {
             0 => UiAction.Resume,
             1 => UiAction.Settings,
-            2 when session.CanSaveCheckpoint => UiAction.SaveGame,
-            3 when _saveAvailable => UiAction.LoadGame,
+            2 when Tutorial is null && session.CanSaveCheckpoint => UiAction.SaveGame,
+            3 when Tutorial is null && _saveAvailable => UiAction.LoadGame,
             5 => UiAction.MainMenu,
             _ => UiAction.None
         };
@@ -1587,6 +1589,11 @@ public sealed partial class UIManager
         }
         DrawHud(batch, p, session);
         DrawSidebar(batch, p, session);
+        if (state == GameState.Playing && Tutorial is { } tutorial)
+        {
+            DrawTutorial(batch, p, tutorial);
+            return;
+        }
         if (state == GameState.Playing && session.PlacementTowerId is null &&
             session.TacticalPlacement == TacticalPlacementKind.None)
             DrawAnnouncement(batch, p, session);
@@ -1650,12 +1657,14 @@ public sealed partial class UIManager
         _startWaveButton = new Rectangle(450, 9, 170, 38);
         _speedButton = new Rectangle(630, 9, 76, 38);
         _pauseButton = new Rectangle(716, 9, 90, 38);
-        var startWaveLabel = session.IsSandbox
+        var startWaveLabel = Tutorial?.Step == TutorialStep.Complete ? "COMPLETE" : session.IsSandbox
             ? session.SandboxWaveActive ? $"DEPLOYING W{_sandboxWaveNumber}" : $"SEND TEST W{_sandboxWaveNumber}"
             : WaveButtonLabel(session, _settings.AutoStartWaves, _settings.AutoStartDelaySeconds);
-        DrawButton(batch, p, _startWaveButton, startWaveLabel, session.CanStartWave, ColorPalette.Green,
+        DrawButton(batch, p, _startWaveButton, startWaveLabel,
+            session.CanStartWave && Tutorial?.Step is null or TutorialStep.StartWave, ColorPalette.Green,
             session.IsSandbox ? ColorPalette.Paper : null, "SPC");
-        DrawButton(batch, p, _speedButton, session.Speed >= 1.5f ? "2x" : "1x", true, ColorPalette.Violet,
+        DrawButton(batch, p, _speedButton, session.Speed >= 1.5f ? "2x" : "1x",
+            Tutorial?.Step is null or TutorialStep.Approach or TutorialStep.Defend, ColorPalette.Violet,
             session.IsSandbox ? ContrastAwareButtonTextColor(ColorPalette.Violet) : null, "S");
         DrawButton(batch, p, _pauseButton, "PAUSE", true, ColorPalette.Coral,
             session.IsSandbox ? ContrastAwareButtonTextColor(ColorPalette.Coral) : null, "P");
@@ -1889,7 +1898,7 @@ public sealed partial class UIManager
         DrawSidebarDivider(batch, p, 449);
         DrawSidebarHeading(batch, "Intel", 980, 461.5f, .78f);
         DrawTowerIntel(batch, p, session);
-        if ((session.PlacementTowerId is not null || session.TacticalPlacement != TacticalPlacementKind.None) &&
+        if (Tutorial is null && (session.PlacementTowerId is not null || session.TacticalPlacement != TacticalPlacementKind.None) &&
             !GameSession.IsInteractiveBattlefieldPosition(_hudPointer))
         {
             var (prompt, color) = PlacementStatus(session);
@@ -3158,6 +3167,7 @@ public sealed partial class UIManager
 
     private string PauseRestartLabel(GameSession session)
     {
+        if (Tutorial is not null) return _restartArmed ? "RESTART TUTORIAL?" : "RESTART TUTORIAL";
         if (session.IsSandbox) return _restartArmed ? "CONFIRM RESET" : "RESET LAB";
         return _restartArmed ? $"RESTART WAVE {session.CurrentWave}?" : "RESTART WAVE";
     }
@@ -3176,14 +3186,15 @@ public sealed partial class UIManager
 
         DrawButton(batch, p, PauseResumeBounds, "RESUME", true, ColorPalette.Gold, primary: true);
         DrawButton(batch, p, PauseSettingsBounds, "SETTINGS", true, ColorPalette.Muted);
-        DrawButton(batch, p, PauseSaveBounds, "SAVE", session.CanSaveCheckpoint, ColorPalette.Green);
-        DrawButton(batch, p, PauseLoadBounds, "LOAD", _saveAvailable, ColorPalette.Cobalt);
+        DrawButton(batch, p, PauseSaveBounds, "SAVE", Tutorial is null && session.CanSaveCheckpoint, ColorPalette.Green);
+        DrawButton(batch, p, PauseLoadBounds, "LOAD", Tutorial is null && _saveAvailable, ColorPalette.Cobalt);
         DrawButton(batch, p, PauseRestartBounds, PauseRestartLabel(session),
-            session.IsSandbox || session.CanRestartWave, ColorPalette.Coral);
+            Tutorial is not null || session.IsSandbox || session.CanRestartWave, ColorPalette.Coral);
         DrawButton(batch, p, PauseMainMenuBounds, "MAIN MENU", true, ColorPalette.Violet);
 
         if (_restartArmed)
-            DrawFittedCenteredText(batch, session.IsSandbox ? "Clears towers and targets." : "Undoes changes since the checkpoint.",
+            DrawFittedCenteredText(batch, Tutorial is not null ? "Starts the lesson from the beginning." :
+                session.IsSandbox ? "Clears towers and targets." : "Undoes changes since the checkpoint.",
                 PauseRestartConfirmationBounds.Center.ToVector2(),
                 ColorPalette.Coral, 0.48f, 360);
     }

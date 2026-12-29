@@ -36,6 +36,7 @@ public sealed partial class UIManager
     private static readonly (UiAction Action, string Label)[] HomeActions =
     [
         (UiAction.OpenGameSetup, "PLAY"),
+        (UiAction.Tutorial, "TUTORIAL"),
         (UiAction.LoadGame, "LOAD"),
         (UiAction.RunHistory, "HISTORY"),
         (UiAction.Settings, "SETTINGS"),
@@ -50,7 +51,7 @@ public sealed partial class UIManager
     internal Rectangle MainMenuActionBounds(UiAction action)
     {
         var items = MainMenuActions();
-        const int gap = 12;
+        var gap = items.Count > 5 ? 10 : 12;
         var height = items.Sum(item => MenuActionHeight(item.Action)) + (items.Count - 1) * gap;
         var y = 470 - (height + ButtonShadowDepth) / 2;
         for (var i = 0; i < items.Count; i++)
@@ -62,12 +63,13 @@ public sealed partial class UIManager
         }
         return Rectangle.Empty;
 
-        static int MenuActionHeight(UiAction item) => item == UiAction.OpenGameSetup ? 56 : 48;
+        int MenuActionHeight(UiAction item) => item == UiAction.OpenGameSetup ? 56 : items.Count > 5 ? 44 : 48;
     }
 
     private static Color MainMenuActionAccent(UiAction action) => action switch
     {
         UiAction.OpenGameSetup => ColorPalette.Gold,
+        UiAction.Tutorial => ColorPalette.Violet,
         UiAction.LoadGame => ColorPalette.Cobalt,
         UiAction.RunHistory => ColorPalette.Green,
         UiAction.Exit => ColorPalette.Coral,

@@ -3,6 +3,7 @@ using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.Mobile;
 using MaximalBastion.Rendering;
+using MaximalBastion.UI;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Audio;
 using Microsoft.Xna.Framework.Graphics;
@@ -107,6 +108,9 @@ public sealed class MobileGame : Game
             _renderer.Draw(_batch, _primitives, session, showTransientCombat: !Controller.InspectingHistory,
                 presentationLeadSeconds: Controller.Paused || Controller.Suspended || Controller.InspectingHistory
                     ? 0 : session.PresentationLeadSeconds);
+        if (Controller.TutorialTarget is { } target)
+            DefenseTutorial.DrawMarker(_batch, _primitives, target, _renderer.ReducedEffects || Controller.Paused,
+                (float)gameTime.TotalGameTime.TotalSeconds);
         _batch.End();
         base.Draw(gameTime);
     }

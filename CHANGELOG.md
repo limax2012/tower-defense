@@ -2,7 +2,7 @@
 
 ## 0.3.0 · Unreleased
 
-Added live Enemy Intel and improved the interface, combat visuals, and sound effects.
+Added a playable tutorial and live Enemy Intel, and improved the interface, combat visuals, and sound effects.
 
 ## 0.2.0 · 2026-09-26
 

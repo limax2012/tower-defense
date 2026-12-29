@@ -62,9 +62,7 @@ public sealed class Game1 : Game
     private string _lastRecordedResultKey = "";
     private bool _windowSizeSavePending;
     private float _windowSizeSaveRemaining;
-    private string? _pendingDefenseMapId;
-    private string? _pendingDefenseDifficultyId;
-    private string? _pendingDefenseChallengeId;
+    private bool _pendingTutorial;
     private int? _pendingDefenseSaveSlot;
     private bool _pendingMainMenuTransition;
     private int _loadingTransitionPhase;
@@ -199,7 +197,7 @@ public sealed class Game1 : Game
         AdvanceWindowSizePersistence(elapsedSeconds);
         _ui.AdvanceVisualTime(elapsedSeconds);
         if (_state == GameState.MainMenu) _ui.AdvanceMainMenuBattle(elapsedSeconds);
-        _audio?.Update(elapsedSeconds, _state == GameState.Playing && advanceGame);
+        _audio?.Update(elapsedSeconds, _state == GameState.Playing && advanceGame && _ui.Tutorial?.HoldingWave != true);
 
         if (_loadError is not null)
         {
@@ -285,11 +283,26 @@ public sealed class Game1 : Game
     {
         if (_session is null) return;
         _debug.Update(input);
-        var action = WithUiAudio(_ui.HandleGameplayInput(input, _session));
+        var tutorial = _ui.Tutorial;
+        var action = WithUiAudio(tutorial is null
+            ? _ui.HandleGameplayInput(input, _session)
+            : _ui.HandleTutorialInput(input, tutorial));
         if (action == UiAction.Pause)
         {
             _ui.PreparePauseScreen();
             _state = GameState.Paused;
+            return;
+        }
+        if (tutorial is not null)
+        {
+            if (action == UiAction.MainMenu) BeginMainMenuTransition();
+            else if (action == UiAction.OpenGameSetup)
+            {
+                CloseDefense();
+                PlatformServices.RuntimeStageSetter?.Invoke("main menu");
+                HandleMenuAction(action);
+            }
+            else tutorial.Update(gameTime.ElapsedGameTime.TotalSeconds);
             return;
         }
 
@@ -317,9 +330,9 @@ public sealed class Game1 : Game
             _ui.PrepareGameSetup();
             _state = GameState.GameSetup;
         }
-        else if (action == UiAction.Play)
+        else if (action is UiAction.Play or UiAction.Tutorial)
         {
-            BeginDefenseLoading(_ui.SelectedMapId, _ui.SelectedDifficultyId, _ui.SelectedChallengeId);
+            BeginDefenseLoading(action == UiAction.Tutorial);
         }
         else if (action == UiAction.ReleaseNotes) _state = GameState.ReleaseNotes;
         else if (action == UiAction.Settings)
@@ -333,20 +346,18 @@ public sealed class Game1 : Game
         else if (action == UiAction.Exit) Exit();
     }
 
-    private void BeginDefenseLoading(string mapId, string difficultyId, string challengeId)
+    private void BeginDefenseLoading(bool tutorial)
     {
         PlatformServices.RuntimeStageSetter?.Invoke("defense loading");
         if (!PlatformCapabilities.StagedRuntimeTransitions)
         {
-            InitializeDefenseSession(mapId, difficultyId, challengeId);
+            InitializeDefenseSession(tutorial);
             _state = GameState.Playing;
             PlatformServices.RuntimeStageSetter?.Invoke("gameplay");
             return;
         }
 
-        _pendingDefenseMapId = mapId;
-        _pendingDefenseDifficultyId = difficultyId;
-        _pendingDefenseChallengeId = challengeId;
+        _pendingTutorial = tutorial;
         _pendingDefenseSaveSlot = null;
         _pendingMainMenuTransition = false;
         _loadingTransitionPhase = 0;
@@ -374,10 +385,7 @@ public sealed class Game1 : Game
                 _loadingTransitionPhase = 1;
                 return;
             case 1:
-                InitializeDefenseSession(
-                    _pendingDefenseMapId ?? throw new InvalidOperationException("Defense loading has no pending map."),
-                    _pendingDefenseDifficultyId ?? throw new InvalidOperationException("Defense loading has no pending difficulty."),
-                    _pendingDefenseChallengeId ?? throw new InvalidOperationException("Defense loading has no pending mode."));
+                InitializeDefenseSession(_pendingTutorial);
                 SetLoadingPresentationStatus("RENDERING DEFENSE GRID");
                 _loadingTransitionPhase = 2;
                 return;
@@ -388,9 +396,7 @@ public sealed class Game1 : Game
                 _loadingTransitionPhase = 3;
                 return;
             default:
-                _pendingDefenseMapId = null;
-                _pendingDefenseDifficultyId = null;
-                _pendingDefenseChallengeId = null;
+                _pendingTutorial = false;
                 _state = GameState.Playing;
                 PlatformServices.LoadingTransitionCompleter?.Invoke();
                 PlatformServices.RuntimeStageSetter?.Invoke("gameplay");
@@ -401,9 +407,7 @@ public sealed class Game1 : Game
     private void BeginSaveSlotLoading(int slot)
     {
         PlatformServices.RuntimeStageSetter?.Invoke("save loading");
-        _pendingDefenseMapId = null;
-        _pendingDefenseDifficultyId = null;
-        _pendingDefenseChallengeId = null;
+        _pendingTutorial = false;
         _pendingDefenseSaveSlot = slot;
         _pendingMainMenuTransition = false;
         _loadingTransitionPhase = 0;
@@ -453,9 +457,7 @@ public sealed class Game1 : Game
         }
 
         PlatformServices.RuntimeStageSetter?.Invoke("menu loading");
-        _pendingDefenseMapId = null;
-        _pendingDefenseDifficultyId = null;
-        _pendingDefenseChallengeId = null;
+        _pendingTutorial = false;
         _pendingDefenseSaveSlot = null;
         _pendingMainMenuTransition = true;
         _loadingTransitionPhase = 0;
@@ -497,9 +499,11 @@ public sealed class Game1 : Game
         PlatformServices.LoadingTransitionSetter?.Invoke(_ui.LoadingTransitionTitle, status);
     }
 
-    private void InitializeDefenseSession(string mapId, string difficultyId, string challengeId)
+    private void InitializeDefenseSession(bool tutorial)
     {
-        AssignSession(new GameSession(_content, mapId, difficultyId, challengeId));
+        var guide = tutorial ? new DefenseTutorial(_content) : null;
+        AssignSession(guide?.Session ?? new GameSession(_content, _ui.SelectedMapId,
+            _ui.SelectedDifficultyId, _ui.SelectedChallengeId), tutorial: guide);
         _activeSaveSlot = null;
     }
 
@@ -550,6 +554,7 @@ public sealed class Game1 : Game
                 _state = GameState.Settings;
                 break;
             case UiAction.RestartWave: RestartWave(); break;
+            case UiAction.Tutorial: BeginDefenseLoading(tutorial: true); break;
             case UiAction.Restart when _session?.IsSandbox == true: Restart(); break;
             case UiAction.MainMenu: BeginMainMenuTransition(); break;
         }
@@ -772,7 +777,7 @@ public sealed class Game1 : Game
 
     private void RecordTerminalRun()
     {
-        if (_session is null || (!_session.IsVictory && !_session.IsDefeat)) return;
+        if (_session is null || _ui.Tutorial is not null || (!_session.IsVictory && !_session.IsDefeat)) return;
         var resultKey = $"{_session.RunId}:{_session.IsVictory}:{_session.IsDefeat}:{_session.CurrentWave}:{_session.Economy.TotalKills}:{_session.Economy.Lives}";
         if (resultKey == _lastRecordedResultKey) return;
         // Mark the terminal state before touching disk. If local history storage is
@@ -1240,10 +1245,12 @@ public sealed class Game1 : Game
     }
 #endif
 
-    private void AssignSession(GameSession? session, bool preserveMusic = false, bool loadedCheckpoint = false)
+    private void AssignSession(GameSession? session, bool preserveMusic = false, bool loadedCheckpoint = false,
+        DefenseTutorial? tutorial = null)
     {
         _session = session;
-        if (!loadedCheckpoint && session is { CurrentWave: 0 })
+        if (_ui is not null) _ui.Tutorial = tutorial;
+        if (tutorial is null && !loadedCheckpoint && session is { CurrentWave: 0 })
             _checkpoints.BeginRun(session);
         else
             _checkpoints.Reset(loadedCheckpoint ? session : null);

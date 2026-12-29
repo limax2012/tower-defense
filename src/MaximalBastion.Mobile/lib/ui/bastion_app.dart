@@ -96,6 +96,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
   Offset? _queuedPointer;
   DateTime _lastPointer = DateTime.fromMillisecondsSinceEpoch(0);
   String? _lastRunId;
+  String? get _tutorialStep => engine.state['tutorial']?['step'] as String?;
 
   @override
   void initState() {
@@ -204,6 +205,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
 
   Future<void> _newRun() async {
     if (engine.screen == 'playing' &&
+        _tutorialStep == null &&
         !await _confirm(
           'Start a new defense?',
           'The current defense will be replaced. Its latest checkpoint remains in Saves.',
@@ -278,6 +280,12 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
   }
 
   Future<void> _tapField(Offset global) async {
+    if (_tutorialStep != null &&
+        (!engine.canMutate ||
+            (engine.placement['active'] != true &&
+                _tutorialStep != 'SelectNeedle'))) {
+      return;
+    }
     final point = _worldPoint(global);
     if (point == null) return;
     final placing = engine.placement['active'] == true;
@@ -354,7 +362,14 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
                                 children: [
                                   Expanded(child: _battlefield()),
                                   SizedBox(
-                                    width: _hasSelection ? 244 : 132,
+                                    width: _tutorialStep != null
+                                        ? math.min(
+                                            320,
+                                            constraints.maxWidth * .4,
+                                          )
+                                        : _hasSelection
+                                        ? 244
+                                        : 132,
                                     child: _dock(true),
                                   ),
                                 ],
@@ -363,7 +378,12 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
                                 children: [
                                   Expanded(child: _battlefield()),
                                   SizedBox(
-                                    height: _hasSelection
+                                    height: _tutorialStep != null
+                                        ? math.min(
+                                            252,
+                                            constraints.maxHeight * .4,
+                                          )
+                                        : _hasSelection
                                         ? 224
                                         : math.min(
                                             constraints.maxHeight * .38,
@@ -530,6 +550,11 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 28),
               _button('New defense', () => _open('setup'), primary: true),
+              _menuButton(
+                'Tutorial',
+                Icons.school_outlined,
+                () => engine.issue('tutorial'),
+              ),
               _menuButton('Saves', Icons.save_outlined, () => _open('saves')),
               _menuButton('History', Icons.history, () => _open('history')),
               _menuButton(
@@ -615,7 +640,11 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
               foregroundColor: paper,
               minimumSize: const Size(48, 48),
             ),
-            onPressed: engine.canMutate
+            onPressed:
+                engine.canMutate &&
+                    (_tutorialStep == null ||
+                        _tutorialStep == 'Approach' ||
+                        _tutorialStep == 'Defend')
                 ? () => engine.command('SetSpeed', {
                     'speed': number(s['speed']) >= 1.5 ? 1 : 2,
                   })
@@ -670,7 +699,9 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
                             behavior: HitTestBehavior.opaque,
                             onTapUp: (details) =>
                                 _tapField(details.globalPosition),
-                            onPanUpdate: engine.placement['active'] == true
+                            onPanUpdate:
+                                engine.placement['active'] == true &&
+                                    (_tutorialStep == null || engine.canMutate)
                                 ? (details) => _preview(details.globalPosition)
                                 : null,
                             onPanEnd: engine.placement['active'] == true
@@ -696,7 +727,10 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
             Expanded(
               child: Row(
                 children: [
-                  if (engine.tactical['pulsePlatesEnabled'] == true)
+                  if (_tutorialStep != null)
+                    Expanded(child: _tutorialProgress()),
+                  if (_tutorialStep == null &&
+                      engine.tactical['pulsePlatesEnabled'] == true)
                     Flexible(
                       child: TextButton(
                         style: TextButton.styleFrom(
@@ -725,7 +759,8 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
-                  if (engine.tactical['tacticalSystemsEnabled'] == true)
+                  if (_tutorialStep == null &&
+                      engine.tactical['tacticalSystemsEnabled'] == true)
                     TextButton(
                       style: TextButton.styleFrom(
                         foregroundColor: paper,
@@ -784,7 +819,9 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     color: paper,
     child: Padding(
       padding: const EdgeInsets.all(8),
-      child: _showPlacementPanel
+      child: _tutorialStep != null
+          ? _tutorialDock()
+          : _showPlacementPanel
           ? _placementPanel()
           : engine.selected.isNotEmpty
           ? _towerPanel()
@@ -836,22 +873,128 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
                 ),
                 if (!_sandboxFree) ...[
                   const SizedBox(height: 4),
-                  _button(
-                    _friendly(
-                      engine.state['waveButtonLabel']?.toString() ??
-                          'Start wave',
-                    ),
-                    engine.canMutate && engine.state['canStartWave'] == true
-                        ? () => engine.command('StartWave')
-                        : null,
-                    primary: true,
-                    dock: true,
-                  ),
+                  _startWaveButton(),
                 ],
               ],
             ),
     ),
   );
+
+  Widget _startWaveButton() => _button(
+    _friendly(engine.state['waveButtonLabel']?.toString() ?? 'Start wave'),
+    engine.canMutate && engine.state['canStartWave'] == true
+        ? () => engine.command('StartWave')
+        : null,
+    primary: true,
+    dock: true,
+  );
+
+  Widget _tutorialProgress() {
+    final guide = object(engine.state['tutorial']);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Tutorial · ${guide['number']} of ${guide['total']}',
+            style: const TextStyle(color: paper, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 4),
+          LinearProgressIndicator(
+            value: number(guide['number']) / number(guide['total'], 1),
+            color: const Color(0xfff6d679),
+            backgroundColor: actionBorder,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tutorialDock() {
+    final guide = object(engine.state['tutorial']);
+    return SingleChildScrollView(
+      key: ValueKey(_tutorialStep),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              guide['title'].toString(),
+              style: const TextStyle(
+                color: navy,
+                fontWeight: FontWeight.w700,
+                fontSize: 19,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(guide['hint'].toString()),
+          const SizedBox(height: 12),
+          switch (_tutorialStep) {
+            'ChooseNeedle' => _tutorialTower('needle_turret'),
+            'ChooseFan' => _tutorialTower('shard_fan'),
+            'ChoosePlate' => _button(
+              'Pulse Plate',
+              engine.canMutate &&
+                      engine.tactical['canBeginPulsePlatePlacement'] == true
+                  ? () => engine.issue('beginPlacement', {'kind': 'plate'})
+                  : null,
+              primary: true,
+            ),
+            'PlaceNeedle' || 'PlaceFan' || 'PlacePlate' => Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _placeButton(engine.placement)),
+                IconButton(
+                  tooltip: 'Cancel placement',
+                  onPressed: engine.canMutate
+                      ? () => engine.issue('cancel')
+                      : null,
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            'Doctrine' || 'Specialization' => _button(
+              'Choose upgrade',
+              engine.canMutate ? () => _open('upgrades') : null,
+              primary: true,
+            ),
+            'StartWave' => _startWaveButton(),
+            'Protocol' => _protocolButton(engine.selected),
+            'Approach' || 'Defend' => Text(
+              'Enemies remaining · ${engine.state['enemiesRemaining']}',
+              style: const TextStyle(color: navy, fontWeight: FontWeight.w600),
+            ),
+            'Complete' => Column(
+              children: [
+                _button('New defense', () => _open('setup'), primary: true),
+                _button('Replay tutorial', () => engine.issue('tutorial')),
+                _button('Main menu', () => engine.issue('menu')),
+              ],
+            ),
+            _ => const SizedBox.shrink(),
+          },
+        ],
+      ),
+    );
+  }
+
+  Widget _tutorialTower(String id) {
+    final tower = objects(engine.catalog['towers'])
+        .firstWhere((t) => t['id'] == id);
+    return _button(
+      '${tower['displayName']} · ${tower['purchaseCost']}',
+      engine.canMutate
+          ? () =>
+                engine.issue('beginPlacement', {'kind': 'tower', 'towerId': id})
+          : null,
+      leading: TowerGlyph(tower: tower),
+      primary: true,
+    );
+  }
 
   bool get _sandboxFree => engine.state['isSandbox'] == true;
 
@@ -1018,17 +1161,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
           objects(p['nodes']).map((node) => node['displayName']).join(' · '),
         ),
       const SizedBox(height: 8),
-      _button(
-        'Place here',
-        valid && engine.canMutate
-            ? () => engine.issue('pointer', {
-                'x': p['x'],
-                'y': p['y'],
-                'commit': true,
-              })
-            : null,
-        primary: true,
-      ),
+      _placeButton(p),
       if (tower != null && valid)
         StatRows(
           stats: objects(p['stats'])
@@ -1050,10 +1183,38 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     ]);
   }
 
-  Widget _towerPanel() {
-    final t = engine.selected, protocol = object(t['protocol']);
+  Widget _placeButton(JsonMap placement) => _button(
+    'Place here',
+    placement['hasPlacementPreview'] == true &&
+            placement['failure'] == 'None' &&
+            engine.canMutate
+        ? () => engine.issue('pointer', {
+            'x': placement['x'],
+            'y': placement['y'],
+            'commit': true,
+          })
+        : null,
+    primary: true,
+  );
+
+  Widget _protocolButton(JsonMap tower) {
+    final protocol = object(tower['protocol']);
     final active = number(protocol['overdriveRemaining']);
     final cooldown = number(protocol['cooldown']);
+    return _button(
+      '${protocol['displayName']} · ${active > 0
+          ? '${active.ceil()}s active'
+          : cooldown > 0
+          ? '${cooldown.ceil()}s'
+          : 'Ready'}',
+      engine.canMutate && protocol['ready'] == true
+          ? () => engine.command('OverdriveTower', {'entityId': tower['id']})
+          : null,
+    );
+  }
+
+  Widget _towerPanel() {
+    final t = engine.selected, protocol = object(t['protocol']);
     final upgrades = objects(t['upgrades']);
     final singleUpgrade = upgrades.length == 1 ? upgrades.first : null;
     final apexLocked =
@@ -1116,16 +1277,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
         _button('Target · ${t['targetMode']}', () => _open('target')),
       if (engine.tactical['protocolsEnabled'] == true ||
           protocol['self'] == true) ...[
-        _button(
-          '${protocol['displayName']} · ${active > 0
-              ? '${active.ceil()}s active'
-              : cooldown > 0
-              ? '${cooldown.ceil()}s'
-              : 'Ready'}',
-          engine.canMutate && protocol['ready'] == true
-              ? () => engine.command('OverdriveTower', {'entityId': t['id']})
-              : null,
-        ),
+        _protocolButton(t),
         if (protocol['self'] == true)
           const Text(
             'Self-activating Protocol',
@@ -1241,7 +1393,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
 
   String _pageTitle(String page) => switch (page) {
     'setup' => 'Prepare your defense',
-    'pause' => 'Defense paused',
+    'pause' => _tutorialStep == null ? 'Defense paused' : 'Tutorial paused',
     'saves' => 'Saved defenses',
     'history' => 'Run history',
     'career' => 'Career',
@@ -1392,17 +1544,22 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
       ),
       const SizedBox(height: 16),
       if (engine.screen == 'playing')
-        _button('Resume defense', () {
-          _resumeAfterPage = false;
-          setState(() => _pages.clear());
-          engine.issue('pause', {'paused': false});
-        }, primary: true),
-      _button('Saves', () => _open('saves')),
+        _button(
+          _tutorialStep == null ? 'Resume defense' : 'Resume tutorial',
+          () {
+            _resumeAfterPage = false;
+            setState(() => _pages.clear());
+            engine.issue('pause', {'paused': false});
+          },
+          primary: true,
+        ),
+      if (_tutorialStep == null) _button('Saves', () => _open('saves')),
       _button('Settings', () => _open('settings')),
-      if (engine.state['canRestartWave'] == true)
+      if (_tutorialStep == null && engine.state['canRestartWave'] == true)
         _button('Restart wave', _restartWave),
       _button('Main menu', () async {
         if (engine.screen == 'playing' &&
+            _tutorialStep == null &&
             !await _confirm(
               'Return to menu?',
               'Your last completed-wave checkpoint remains available in Saves.',
@@ -2247,6 +2404,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
     bool primary = false,
     bool dock = false,
     IconData? icon,
+    Widget? leading,
     IconAlignment iconAlignment = IconAlignment.start,
   }) => Padding(
     padding: EdgeInsets.only(bottom: dock ? 0 : 10),
@@ -2272,7 +2430,7 @@ class _BastionHomeState extends State<BastionHome> with WidgetsBindingObserver {
           ),
         ),
         onPressed: onPressed,
-        icon: icon == null ? null : Icon(icon, size: 20),
+        icon: leading ?? (icon == null ? null : Icon(icon, size: 20)),
         iconAlignment: iconAlignment,
         label: dock
             ? FittedBox(

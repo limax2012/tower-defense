@@ -30,7 +30,8 @@ Tower Intel shows the complete upgrade path below the tower name. Sandbox places
 
 | Screen | Default information and primary action | Additional information |
 | --- | --- | --- |
-| Home | Play, Load, History, Settings, and Quit where supported | Decorative live defense feeds and a link to What's New |
+| Home | Play, Tutorial, Load, History, Settings, and Quit where supported | Decorative live defense feeds and a link to What's New |
+| Tutorial | Eight steps on Cinderworks with gold markers for the current action | Upgrade comparisons, a paused Protocol exercise, and a summary with links to setup and home |
 | Run setup | Map, difficulty, mode, Start | The rule summary shows the hovered difficulty or mode in cyan semibold text |
 | Settings | Display, Audio, Gameplay tabs | Switches, volume sliders, and Auto waves delay arrows |
 | Achievements | Name, completion state, progress, short requirement | Medals and Records tabs; independent pages |
@@ -40,7 +41,9 @@ Tower Intel shows the complete upgrade path below the tower name. Sandbox places
 | Results | Outcome, run identity, key totals, continuation/retry | Statistics and battlefield inspection |
 | Loading | Loading state and activity indicator | No implementation diagnostics |
 
-Home actions use 12-unit gaps. The complete column, including its drop shadows, is centered inside the wire enclosure on platforms with and without Quit. What's New is centered in the service strip below it. Its screen pairs each of the three most recent changelog entries with a tower, version number, and release date or an Unreleased label.
+Home actions use 10-unit gaps with Quit and 12-unit gaps without it. The complete column, including its drop shadows, is centered inside the wire enclosure. What's New is centered in the service strip below it. Its screen pairs each of the three most recent changelog entries with a tower, version number, and release date or an Unreleased label.
+
+Tutorial instructions occupy the lower-left deck clear of the route. Gold outlines identify available actions and a ring marks the placement or selection point. The pause menu disables Save and Load and offers Restart Tutorial. The hidden renderer exercises the lesson with pointer input during full verification or with `MAXIMAL_BASTION_TUTORIAL_ONLY=1` and `--verify-ui`.
 
 Pause actions use a consistent width and 12-unit vertical gaps. Resume is taller than the remaining actions, with a gold accent distinct from the coral Restart Wave button. Restart Wave is disabled between waves. Sandbox Lab offers Reset Lab instead.
 

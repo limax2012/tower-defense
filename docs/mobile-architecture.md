@@ -35,6 +35,8 @@ This is a hybrid Flutter application. It ships the WebAssembly runtime and a Web
 
 The home screen uses the prism app icon and the bundled Oxanium font. The arena picker traces the map's authored path using its district accent.
 
+Tutorial opens the shared Cinderworks practice session. The touch dock follows the engine's current lesson, shows the relevant controls, and retains the usual placement and upgrade confirmation steps. The battlefield renderer draws the gold target in map coordinates so it follows zoom and pan. Pausing, suspending, and leaving practice preserve the player's campaign saves.
+
 The full map fits on screen. Pinch to zoom, drag to pan, and use Fit whole map to reset the camera. Rotate to landscape for a wider field. The tower dock sits below the map in portrait and beside it in landscape. The dock sizes rows to fit the roster when space permits. Short screens and enlarged text can scroll the roster independently of the wave action.
 
 - Tower choices show their icon and, when credits are required, their price. Tap an icon then tap the map, or drag an icon onto the map. The placement panel shows changed stats for the snapped pad. Node and Beacon bonuses use the same calculation as the range preview. Place here commits the purchase.
@@ -90,4 +92,4 @@ flutter test
 flutter test integration_test/app_test.dart -d <android-device-id>
 ```
 
-The C# regression suite compares the mobile adapter with direct shared-session commands using deterministic checksums, including combat, speed changes, pause/suspend, request replay and save operations. Flutter tests cover responsive layouts, enlarged text, bridge ordering and native file recovery. The device integration test boots the packaged runtime, places a tower through the touch interface, runs combat, suspends, restarts the engine and restores a checkpoint.
+The C# regression suite compares the mobile adapter with direct shared-session commands using deterministic checksums, including combat, speed changes, pause/suspend, request replay and save operations. Flutter tests cover responsive layouts, enlarged text, bridge ordering and native file recovery. The device integration test boots the packaged runtime, completes the touch tutorial, starts a defense, places a tower, runs combat, suspends, restarts the engine and restores a checkpoint.

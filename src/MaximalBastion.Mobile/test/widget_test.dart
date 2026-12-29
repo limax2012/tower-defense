@@ -9,9 +9,11 @@ import 'package:maximal_bastion_mobile/ui/tower_glyph.dart';
 class _DragBridge extends EngineBridge {
   final actions = <String>[];
   final commands = <JsonMap>[];
+  JsonMap? lastData;
   @override
   Future<dynamic> request(String action, [JsonMap? data]) async {
     actions.add(action);
+    lastData = data;
     if (action == 'command' && data != null) commands.add(data);
   }
 }
@@ -51,6 +53,190 @@ EngineBridge playing([EngineBridge? bridge]) => (bridge ?? EngineBridge())
   };
 
 void main() {
+  for (final size in [const Size(320, 568), const Size(844, 390)]) {
+    testWidgets(
+      'Tutorial follows engine steps and keeps saves separate at $size',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final bridge = _DragBridge();
+        playing(bridge);
+        addTearDown(bridge.dispose);
+        bridge.catalog['towers'] = [
+          {
+            'id': 'needle_turret',
+            'displayName': 'Needle Turret',
+            'purchaseCost': 90,
+          },
+          {'id': 'shard_fan', 'displayName': 'Shard Fan', 'purchaseCost': 150},
+        ];
+        bridge.state
+          ..['screen'] = 'menu'
+          ..['waveButtonLabel'] = 'START WAVE'
+          ..['canRestartWave'] = true
+          ..['enemiesRemaining'] = 8;
+        bridge.state['tactical']['canBeginPulsePlatePlacement'] = true;
+        await tester.pumpWidget(
+          BastionApp(bridge: bridge, surface: const SizedBox()),
+        );
+        final field = find.byKey(const ValueKey('battlefield-input'));
+
+        Future<void> tap(String text) async {
+          final label = find.text(text);
+          await tester.ensureVisible(label);
+          await tester.tap(label);
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> step(String name, int number) async {
+          bridge.state
+            ..['screen'] = 'playing'
+            ..['tutorial'] = {
+              'step': name,
+              'number': number,
+              'total': 8,
+              'title': 'Protect the exit',
+              'hint': 'Each Crawler that gets through costs a life. Keep the road covered.',
+            };
+          bridge.receive(
+            jsonEncode({'type': 'state', 'protocol': 1, 'state': bridge.state}),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Tutorial · $number of 8'), findsOneWidget);
+          expect(find.text('Forge'), findsNothing);
+          expect(tester.takeException(), isNull);
+        }
+
+        await tap('Tutorial');
+        expect(bridge.actions.single, 'tutorial');
+        await step('ChooseNeedle', 1);
+        await tester.tap(field);
+        await tester.pump();
+        expect(bridge.actions, ['tutorial']);
+        await tester.tap(find.byTooltip('Pause'));
+        await tester.pumpAndSettle();
+        expect(find.text('Tutorial paused'), findsOneWidget);
+        expect(find.text('Saves'), findsNothing);
+        expect(find.text('Restart wave'), findsNothing);
+        await tap('Resume tutorial');
+        expect(bridge.lastData, {'paused': false});
+        await tap('Needle Turret · 90');
+        expect(bridge.lastData, {'kind': 'tower', 'towerId': 'needle_turret'});
+        bridge.state['placement'] = {
+          'active': true,
+          'hasPlacementPreview': false,
+        };
+        await step('PlaceNeedle', 1);
+        await tap('Place here');
+        expect(bridge.actions.last, 'beginPlacement');
+        await tester.tap(field);
+        await tester.pump();
+        expect(bridge.actions.last, 'pointer');
+        expect(bridge.lastData?['commit'], isFalse);
+        bridge.state['placement'] = {
+          'active': true,
+          'hasPlacementPreview': true,
+          'failure': 'None',
+          'x': 195,
+          'y': 175,
+        };
+        await step('PlaceNeedle', 1);
+        await tap('Place here');
+        expect(bridge.lastData, {'x': 195, 'y': 175, 'commit': true});
+
+        bridge.state['placement'] = {'active': false};
+        for (final (phase, number, command) in [
+          ('Doctrine', 2, 'ChooseDoctrine'),
+          ('Specialization', 3, 'SpecializeTower'),
+        ]) {
+          bridge.state['selected'] = {
+            'id': 1,
+            'upgrades': [
+              for (final id in ['a', 'b'])
+                {
+                  'name': 'Branch $id',
+                  'summary': 'Upgrade',
+                  'id': id,
+                  'command': command,
+                  'cost': 45,
+                  'unlocked': true,
+                },
+            ],
+          };
+          await step(phase, number);
+          await tap('Choose upgrade');
+          await tap('Branch b');
+          await tap('Confirm · 45');
+          expect(bridge.commands.last['type'], command);
+          expect(bridge.commands.last['entityId'], 1);
+          expect(
+            bridge.commands.last[number == 2
+                ? 'doctrineId'
+                : 'specializationId'],
+            'b',
+          );
+        }
+        await step('ChooseFan', 4);
+        await tap('Shard Fan · 150');
+        expect(bridge.lastData, {'kind': 'tower', 'towerId': 'shard_fan'});
+        bridge.state['placement'] = {'active': true};
+        await step('PlaceFan', 4);
+        await tester.ensureVisible(find.byTooltip('Cancel placement'));
+        await tester.tap(find.byTooltip('Cancel placement'));
+        await tester.pumpAndSettle();
+        expect(bridge.actions.last, 'cancel');
+        bridge.state['placement'] = {'active': false};
+        await step('ChoosePlate', 5);
+        await tap('Pulse Plate');
+        expect(bridge.lastData, {'kind': 'plate'});
+        bridge.state['placement'] = {
+          'active': true,
+          'hasPlacementPreview': true,
+          'failure': 'None',
+          'x': 65,
+          'y': 104,
+        };
+        await step('PlacePlate', 5);
+        await tap('Place here');
+        expect(bridge.lastData, {'x': 65, 'y': 104, 'commit': true});
+        bridge.state['placement'] = {'active': false};
+        await step('StartWave', 6);
+        await tap('Start wave');
+        expect(bridge.commands.last['type'], 'StartWave');
+        await step('Approach', 6);
+        await tap('1×');
+        expect(bridge.commands.last, {'type': 'SetSpeed', 'speed': 2});
+        await step('SelectNeedle', 7);
+        await tester.tap(field);
+        await tester.pump();
+        expect(bridge.lastData?['commit'], isTrue);
+        bridge.state['selected']['protocol'] = {
+          'displayName': 'Rapid Cycle',
+          'ready': true,
+        };
+        await step('Protocol', 7);
+        await tap('Rapid Cycle · Ready');
+        expect(bridge.commands.last, {'type': 'OverdriveTower', 'entityId': 1});
+        await step('Defend', 8);
+        expect(find.text('Enemies remaining · 8'), findsOneWidget);
+        await step('Complete', 8);
+        await tap('Replay tutorial');
+        expect(bridge.actions.last, 'tutorial');
+        await tap('New defense');
+        await tap('Deploy defense');
+        expect(bridge.actions.last, 'newRun');
+        await tap('Main menu');
+        expect(bridge.actions.last, 'menu');
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets('Restart wave requires a checkpoint and confirmation in pause', (
     tester,
   ) async {
