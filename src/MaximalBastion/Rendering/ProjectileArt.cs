@@ -79,7 +79,7 @@ public static class ProjectileArt
                                 accent, (stage == 4 ? 1.3f : .9f) * size);
                     if (stage == 4)
                         p.Line(batch, At(-4.4f, -3.3f), At(-4.4f, 3.3f), hot, 1.1f * size);
-                    Line(-3.7f * growth, 4.7f * growth, ColorPalette.Paper, 1 + stage * .15f);
+                    Line(-3.7f * growth, 4.7f * growth, hot, 1 + stage * .15f);
                 }
                 break;
             }
@@ -127,9 +127,8 @@ public static class ProjectileArt
             case "frost_spire":
             {
                 var pulse = 1 + .07f * MathF.Sin(phase * 24);
-                var charge = ColorPalette.FrostCharge;
                 var ice = (4.45f + .54f * stage) * size;
-                Halo(23, charge, .82f * pulse);
+                Halo(23, accent, .82f * pulse);
                 Wake(14 + stage * 2, 4.4f * growth, accent);
                 if (!reducedEffects)
                 {
@@ -137,11 +136,11 @@ public static class ProjectileArt
                     {
                         var ripple = MathF.Sin(phase * 21 + sign) * .85f;
                         p.LightShard(batch, At(-6 * growth, sign * (3.3f + ripple) * growth),
-                            ice * 2.7f, ice * .32f, angle + sign * .17f, charge * .76f);
+                            ice * 2.7f, ice * .32f, angle + sign * .17f, accent * .76f);
                     }
                 }
                 p.ArmorPolygon(batch, position, ice, 6, accent, angle + phase * 3);
-                p.Circle(batch, position, ice * .72f * pulse, charge);
+                p.Circle(batch, position, ice * .72f * pulse, Color.Lerp(accent, ColorPalette.FrostHighlight, .42f));
                 p.LightShard(batch, position, ice * (1.73f + stage * .17f), ice * 1.01f,
                     angle, ColorPalette.FrostHighlight);
                 if (stage >= 3)

@@ -28,6 +28,7 @@ public sealed partial class VisualVerificationGame
             foreach (var reduced in new[] { false, true })
             {
                 AssertMovingArmorShatter(content, cell, reduced, assertions);
+                AssertMortarLanding(content, cell, reduced, assertions);
                 using var board = new RenderTarget2D(GraphicsDevice, 1280, 1130, false,
                     SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
                 GraphicsDevice.SetRenderTarget(board);
@@ -159,6 +160,36 @@ public sealed partial class VisualVerificationGame
             }
         }
         finally { _renderer = originalRenderer; }
+    }
+
+    private void AssertMortarLanding(GameContent content, RenderTarget2D cell, bool reduced,
+        ICollection<string> assertions)
+    {
+        _renderer = new GameRenderer { ReducedEffects = reduced, HideEnemyHud = true };
+        var session = CreateBurstSession(content, "siege_mortar", 1, assertions);
+        var path = session.Map.Path;
+        var runner = new EnemyInstance(50, content.Enemies["t2_runner"], path, 10, 1);
+        runner.SetSandboxPathDistance(path.Project(new Vector2(250, 110)).DistanceAlongPath, path);
+        session.Enemies.Add(runner);
+        session.StepFixed();
+        var shot = session.Projectiles.Projectiles.Single();
+        for (var i = 1; i < 8; i++) session.StepFixed();
+        runner.ApplyStatus(new StatusApplication { Type = StatusType.Stun, Duration = 1, Magnitude = 1 });
+        for (var i = 0; i < 60 && !shot.IsExpired; i++) session.StepFixed();
+        var splash = session.Effects.Effects.Single(effect => effect.Kind == EffectKind.Splash);
+        Require(splash.TargetEnemy == runner && Vector2.Distance(runner.Position, shot.AimPoint) > shot.SplashRadius * .8f,
+            "A runner stopped mid-flight takes damage near the edge of the mortar blast.", assertions);
+
+        splash.Remaining = splash.Duration - .03f;
+        foreach (var lethal in new[] { false, true })
+        {
+            if (lethal) runner.ApplyHealthDamage(runner.MaxHealth);
+            var before = RenderAttackOcclusionCell(cell, session, shot.AimPoint, false);
+            var after = RenderAttackOcclusionCell(cell, session, shot.AimPoint, true);
+            var center = cell.Height / 2 * cell.Width + cell.Width / 2;
+            Require(after[center].G > before[center].G + 30 && _renderer.LastEnemyContactCount == (lethal ? 0 : 1),
+                $"Mortar detonation stays at the landing point with a {(lethal ? "dead" : "live")} recipient and {(reduced ? "Reduced" : "Full")} Effects.", assertions);
+        }
     }
 
     private void AssertMovingArmorShatter(GameContent content, RenderTarget2D cell, bool reduced,

@@ -6,6 +6,7 @@ using MaximalBastion.Audio;
 using MaximalBastion.Combat;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
+using MaximalBastion.Persistence;
 using MaximalBastion.Towers;
 using Microsoft.Xna.Framework;
 
@@ -17,6 +18,7 @@ internal static class AudioVerificationCli
     private const int FramesPerSecond = 60;
     private const int SamplesPerFrame = Rate / FramesPerSecond;
     private const float Seconds = 18;
+    private static readonly UserSettings Defaults = new();
 
     public static int ExportCores(string[] args)
     {
@@ -107,8 +109,8 @@ internal static class AudioVerificationCli
             {
                 sampleRate = Rate,
                 secondsPerScenario = Seconds,
-                sfxVolume = 0.65,
-                musicVolume = 0.20,
+                sfxVolume = Defaults.SfxVolume,
+                musicVolume = Defaults.MusicVolume,
                 rendering = "Real Sandbox simulation events through AudioDirector and SoundMixer; offline PCM rendering with shipped music. Device output and listening require a runtime audition.",
                 admission = "Starts count mixer admissions, including voices preempted before rendering. RenderedStarts counts voices contributing nonzero PCM, not perceptual audibility. Gain ratios separate per-voice mastering and admission from the shared combat mix gain.",
                 palette,
@@ -288,7 +290,7 @@ internal static class AudioVerificationCli
                 session.Enemies.Count(enemy => !enemy.IsDead && !enemy.HasEscaped),
                 session.Enemies.Any(enemy => enemy.IsBoss && !enemy.IsDead && !enemy.HasEscaped));
             activity += (target - activity) * (1 - MathF.Exp(-2.4f / FramesPerSecond));
-            musicGain[frame] = 0.20f * activity * 1.35f;
+            musicGain[frame] = AudioManager.MusicPlaybackVolume(Defaults.MusicVolume, activity, gameplayPlaylist: true);
         }
         director.Detach();
         Check.True(maxVoices <= SoundMixer.MaximumVoices && maxCombat <= SoundMixer.MaximumCombatVoices,
@@ -313,7 +315,7 @@ internal static class AudioVerificationCli
             musicOnly[index] = index < music.Length ? music[index] * gain : 0;
             mixed[index] = sfx[index] + musicOnly[index];
         }
-        Check.True(mixed.Max(MathF.Abs) < 1, scenario.Name + " retains output headroom with the unchanged music gain");
+        Check.True(mixed.Max(MathF.Abs) < 1, scenario.Name + " retains output headroom at default playback levels");
         WriteWave(Path.Combine(output, scenario.Name + "-sfx.wav"), sfx, 2);
         WriteWave(Path.Combine(output, scenario.Name + "-mix.wav"), mixed, 2);
         File.WriteAllText(Path.Combine(output, scenario.Name + "-events.json"),
@@ -375,7 +377,7 @@ internal static class AudioVerificationCli
             var source = voice.Sample.Samples;
             var rate = MathF.Pow(2, voice.Pitch);
             var first = voice.Age * Rate * rate;
-            var gain = voice.OutputGain * 0.65f / short.MaxValue;
+            var gain = voice.OutputGain * Defaults.SfxVolume / short.MaxValue;
             var left = MathF.Sqrt(1 - MathF.Max(0, voice.Pan));
             var right = MathF.Sqrt(1 + MathF.Min(0, voice.Pan));
             var rendered = false;

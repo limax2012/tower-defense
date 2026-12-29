@@ -25,17 +25,19 @@ public static class ImpactBurstArt
     }
 
     public static void DrawArea(SpriteBatch batch, PrimitiveRenderer p, string towerId, Vector2 position,
-        Color accent, float radius, float progress, bool reducedEffects, int stage, Vector2? patternOrigin = null)
+        Color accent, float radius, float progress, bool reducedEffects, int stage, Vector2? impactPoint = null)
     {
         if (progress <= 0 || radius <= 0) return;
         var age = 1 - MathHelper.Clamp(progress, 0, 1);
         var fire = towerId == "ember_coil";
         var mortar = towerId == "siege_mortar";
         var breaker = towerId == "breaker_cannon";
+        // The mortar wave stays at the landing point while the separate contact flash follows the armor.
+        var origin = impactPoint ?? position;
+        if (mortar) position = origin;
         var hot = Highlight(accent, fire);
         var strike = new Strike(batch, p, position, accent, hot, age, reducedEffects, stage);
-        // Carry the pattern with the recipient without reseeding it as the hull moves.
-        var phase = Seed(patternOrigin ?? position);
+        var phase = Seed(origin);
         if (!reducedEffects)
             DrawBlastLight(batch, p, towerId, position, accent, radius, progress);
         if (towerId == "frost_spire")

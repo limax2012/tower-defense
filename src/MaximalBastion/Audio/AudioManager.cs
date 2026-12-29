@@ -9,7 +9,8 @@ public sealed class AudioManager : IDisposable
 {
     private const int SampleRate = 44100;
     private const float MusicSourceGain = 1.8f;
-    private const float GameplayMusicGain = 1.35f;
+    private const float PlaylistGain = 0.95f;
+    private const float LoopGain = 0.70f;
     internal const float OneShotCompressionThreshold = 0.18f;
     internal const float OneShotCompressionRatio = 2.5f;
     internal const float OneShotPeakLimit = 0.22f;
@@ -83,8 +84,7 @@ public sealed class AudioManager : IDisposable
             var targetActivity = MusicActivityTarget(waveActive, liveEnemies, bossPresent);
             var blend = 1f - MathF.Exp(-MathF.Max(0, deltaSeconds) * 2.4f);
             _musicActivity = MathHelper.Lerp(_musicActivity, targetActivity, blend);
-            var playbackVolume = Math.Clamp(_musicVolume * _musicActivity *
-                (_gameplayPlaylistActive ? GameplayMusicGain : 1f), 0, 1);
+            var playbackVolume = MusicPlaybackVolume(_musicVolume, _musicActivity, _gameplayPlaylistActive);
             if (_gameplayPlaylistActive)
             {
                 MediaPlayer.Volume = playbackVolume;
@@ -206,6 +206,9 @@ public sealed class AudioManager : IDisposable
         try { instance.Dispose(); } catch { }
     }
 
+    internal static float MusicPlaybackVolume(float volume, float activity, bool gameplayPlaylist) =>
+        Math.Clamp(volume * activity * (gameplayPlaylist ? PlaylistGain : LoopGain), 0, 1);
+
     public static float MusicActivityTarget(bool waveActive, int liveEnemyCount, bool bossPresent)
     {
         if (!waveActive) return 0.68f;
@@ -293,7 +296,7 @@ public sealed class AudioManager : IDisposable
     {
         if (_gameplayShuffle is null || _gameplaySongs.Count == 0) return;
         MediaPlayer.Play(_gameplaySongs[_gameplayShuffle.Next()]);
-        MediaPlayer.Volume = Math.Clamp(_musicVolume * _musicActivity * GameplayMusicGain, 0, 1);
+        MediaPlayer.Volume = MusicPlaybackVolume(_musicVolume, _musicActivity, gameplayPlaylist: true);
         _playlistStartGrace = 0.5f;
     }
 

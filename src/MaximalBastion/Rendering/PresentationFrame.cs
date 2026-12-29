@@ -60,7 +60,7 @@ public readonly struct PresentationFrame
         var position = LeadSeconds == 0 ? projectile.Position :
             distance < .001f ? destination : destination - delta * (remaining / distance);
 
-        // Bend only the final approach. The shell still arrives on its simulation tick.
+        // Resolve contact and draw order during the final approach.
         const float approach = .18f;
         var fraction = 1 - remaining / (approach * projectile.Speed);
         if (fraction <= 0) return position;
@@ -95,7 +95,10 @@ public readonly struct PresentationFrame
             best = gap;
             nearest = enemy;
         }
-        return nearest is null ? aim : EnemyPositionAt(nearest, arrival);
+        // Mortars lead at launch. The nearest body sets draw order only, even if it changes mid-flight.
+        if (nearest is null || projectile.Appearance.Resolve(_session, projectile.Payload.SourceTowerId).TowerId == "siege_mortar")
+            return aim;
+        return EnemyPositionAt(nearest, arrival);
     }
 
     public float EffectRemaining(EffectInstance effect) => MathF.Max(0, effect.Remaining - LeadSeconds);

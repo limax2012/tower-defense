@@ -144,7 +144,7 @@ Admission first applies the one-shot mastering curve. A combat/detail voice may 
 
 The shipped assets are `MainMenuLoop.wav` and ten gameplay tracks: `BassyRollIn`, `ChillStroll`, `FocusedDanceParty`, `IcyInvestigation`, `KickbackHall`, `MildlyUpbeatArpeggios`, `NightclubHalo`, `QuietInvestigation`, `SneakFocusMission`, and `XylophoneBallad`. These names are asset metadata, not evidence of instrumentation, key, tempo, or perceived balance.
 
-The menu loop, gameplay shuffle, activity-dependent gain, separate volume control, and fallback music retain their existing playback behavior. All districts draw from the gameplay playlist. Effects leave the continuous musical role to that soundtrack: routine attacks have bounded duration and gain, support and hit details stay quieter, and important transitions can claim space from combat voices.
+All districts draw from the shuffled gameplay playlist. Playback multiplies the Music setting by a smoothed activity level and a gain of 0.95 for the playlist or 0.70 for the menu and fallback loops. Activity rises from 0.68 between waves to at most 1.0 during boss waves. This keeps the full slider range available during combat. The Sound setting controls effects independently.
 
 The shipped files have the following measured levels:
 

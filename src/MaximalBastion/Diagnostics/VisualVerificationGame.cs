@@ -2537,6 +2537,23 @@ public sealed partial class VisualVerificationGame : Game
                     $"{ids[index]} and {ids[other]} retain different core silhouettes without relying on hue.", assertions);
         }
 
+        static float Hue(Color c) => System.Drawing.Color.FromArgb(c.R, c.G, c.B).GetHue();
+        foreach (var id in new[] { "needle_turret", "frost_spire", "arc_relay" })
+        {
+            var towerHue = Hue(NightGridArt.TowerAccent(id));
+            foreach (var reduced in new[] { false, true })
+            for (var stage = 1; stage <= 4; stage++)
+            {
+                var pixels = PixelsAt(id, .18f, reduced, stage, content.Towers[id].Visual.PrimaryColor);
+                // Exclude the dim halo and near-white highlights when measuring the weapon color.
+                var colored = pixels.Where(c => Math.Max(c.G, c.B) > 120 && Math.Max(c.G, c.B) - c.R > 55).ToArray();
+                var matching = colored.Count(c => Math.Abs(Hue(c) - towerHue) <= 7);
+                Require(matching > colored.Length * .75f,
+                    $"{id}: stage {stage} matches the tower lighting with {(reduced ? "Reduced" : "Full")} Effects ({matching}/{colored.Length} colored pixels).",
+                    assertions);
+            }
+        }
+
         using var gallery = new RenderTarget2D(GraphicsDevice, 1600, 1000,
             false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
         GraphicsDevice.SetRenderTarget(gallery);
@@ -2573,7 +2590,7 @@ public sealed partial class VisualVerificationGame : Game
         scenes.Add(new VisualVerificationScene(fileName, gallery.Width, gallery.Height,
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))), galleryPixels.Count(pixel => pixel != ColorPalette.Canvas)));
 
-        Color[] PixelsAt(string id, float time, bool quiet)
+        Color[] PixelsAt(string id, float time, bool quiet, int stage = 1, Color? tint = null)
         {
             using var target = new RenderTarget2D(GraphicsDevice, 160, 160,
                 false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
@@ -2581,8 +2598,14 @@ public sealed partial class VisualVerificationGame : Game
             GraphicsDevice.Clear(ColorPalette.Canvas);
             _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
                 null, null, null, Matrix.CreateScale(4));
-            ProjectileArt.Draw(_batch, _primitives, id, new Vector2(20), Vector2.UnitX, RadiusFor(id),
-                ColorPalette.Cyan, time, quiet);
+            var accent = tint ?? ColorPalette.Cyan;
+            var level = Math.Min(stage, 3);
+            if (id == "arc_relay")
+                TowerAttackArt.DrawArc(_batch, _primitives, new Vector2(3, 20), new Vector2(37, 20),
+                    accent, .82f, time, quiet, level, stage == 4, drawContact: false);
+            else
+                ProjectileArt.Draw(_batch, _primitives, id, new Vector2(20), Vector2.UnitX, RadiusFor(id),
+                    accent, time, quiet, level, stage == 4);
             _batch.End();
             GraphicsDevice.SetRenderTarget(null);
             var pixels = new Color[target.Width * target.Height];

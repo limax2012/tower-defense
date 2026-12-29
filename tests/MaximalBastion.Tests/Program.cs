@@ -169,6 +169,7 @@ internal static class Program
             ("needle rapid ricochet", NeedleRapidRicochet),
             ("breaker breach punch through", BreakerBreachPunchThrough),
             ("mortar predictive aim", MortarPredictiveAim),
+            ("mortar flight and splash ownership", MortarFlightPresentation),
             ("economy telemetry", EconomyTelemetry),
             ("run statistics", RunStatistics),
             ("deep-run telemetry saturation", DeepRunTelemetrySaturation),
@@ -1407,6 +1408,12 @@ internal static class Program
             "active music rises with live battlefield pressure");
         Check.Nearly(1, AudioManager.MusicActivityTarget(true, 70, true),
             "boss pressure reaches the bounded music peak");
+        Check.Nearly(.38f, AudioManager.MusicPlaybackVolume(.4f, 1, gameplayPlaylist: true),
+            "the gameplay music control keeps headroom at peak activity");
+        Check.Nearly(.476f, AudioManager.MusicPlaybackVolume(1, .68f, gameplayPlaylist: false),
+            "the menu loop accounts for its louder master");
+        Check.True(AudioManager.MusicPlaybackVolume(.95f, 1, true) < AudioManager.MusicPlaybackVolume(1, 1, true),
+            "the last step of the music slider remains audible during boss waves");
         Check.True(AudioManager.CombatCueCooldown("needle_turret") < AudioManager.CombatCueCooldown("siege_mortar"),
             "rapid and heavy tower impact cues use different anti-crowding cadences");
         Check.True(AudioManager.CombatCueCooldown("signal_beacon") >= 0.4f,
@@ -5527,6 +5534,52 @@ internal static class Program
         directSession.Projectiles.Update(0.1f, directSession);
         Check.Equal(1, directSession.Effects.Effects.Count(effect => effect.Kind == EffectKind.Impact),
             "direct projectile hit emits a compact geometric impact cue");
+    }
+
+    private static void MortarFlightPresentation()
+    {
+        const float tick = DeterministicSessionRunner.FixedStepSeconds;
+        var content = new ContentLoader(Path.Combine(AppContext.BaseDirectory, "ContentData")).Load();
+        var session = new GameSession(content, "foundry_loop", "normal", "sandbox_lab");
+        var origin = new Vector2(195, 175);
+        Check.True(session.TryPlaceTower("siege_mortar", origin) &&
+                session.SpawnSandboxTargets("t2_runner", 2, 10, "Standard", false),
+            "mortar and runners share the first Cinderworks bend");
+        var leader = session.Enemies[0];
+        var follower = session.Enemies[1];
+        var corner = session.Map.Path.Project(new Vector2(120, 250)).DistanceAlongPath;
+        leader.SetSandboxPathDistance(corner - 8, session.Map.Path);
+        follower.SetSandboxPathDistance(corner - 32, session.Map.Path);
+        session.StepFixed();
+        var shell = session.Projectiles.Projectiles.Single();
+        var aim = shell.AimPoint;
+        var direction = Vector2.Normalize(aim - origin);
+        Check.True(shell.Target == leader && leader.Position.Y < aim.Y && aim.X > leader.Position.X + 20,
+            "the mortar leads a runner onto the next lane before it turns");
+
+        for (var step = 0; step < 60 && !shell.IsExpired; step++)
+        {
+            var remaining = Vector2.Distance(shell.Position, aim);
+            if (!leader.IsDead && remaining < shell.Speed * tick * 6)
+                leader.ApplyHealthDamage(leader.MaxHealth);
+            var checksum = SessionChecksum.Compute(session, step);
+            foreach (var lead in new[] { 0, tick * .5f, tick })
+            {
+                var frame = PresentationFrame.Create(session, lead);
+                var position = frame.ProjectilePosition(shell, out var forward, out var recipient);
+                var expected = aim - direction * MathF.Max(0, remaining - shell.Speed * lead);
+                Check.True(Vector2.Distance(position, expected) < .01f && Vector2.Dot(Vector2.Normalize(forward), direction) > .9999f,
+                    "the mortar shell and wake stay on the launch line through the last fraction of flight");
+                if (remaining <= shell.Speed * tick)
+                    Check.True(recipient == follower, "the incoming shell draws over the surviving splash recipient");
+            }
+            Check.Equal(checksum, SessionChecksum.Compute(session, step), "mortar presentation leaves combat unchanged");
+            session.StepFixed();
+        }
+        var splash = session.Effects.Effects.Single(effect => effect.Kind == EffectKind.Splash);
+        Check.True(splash.Start == aim && splash.TargetEnemy == follower && follower.Health < follower.MaxHealth &&
+                Vector2.Distance(follower.Position, aim) > 15,
+            "the blast hits the off-axis follower from the original predicted impact point");
     }
 
     private static void MortarPredictiveAim()

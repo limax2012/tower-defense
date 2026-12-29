@@ -31,13 +31,13 @@ Tower lighting, projectiles and impacts share each weapon's palette. A bright co
 
 | Tower | Shot or signal | Response |
 | --- | --- | --- |
-| Needle Turret | Short turquoise dart | A pinpoint strike sends a few fine sparks forward. |
+| Needle Turret | Short dart and trail in the turquoise of the barrel rails | A pinpoint strike sends a few fine sparks forward. |
 | Watchtower | Long white lance | A narrow reflection travels through the puncture. A crosswise glint and long sparks linger along the shot's path. |
 | Shard Fan | Spread of orange plasma beads | Pellets leave separate angled cuts on the hull. Overlapping hits share a concentrated orange glow. |
 | Breaker Cannon | Solid gold wedge with a white core | Small chips lift off the struck hull. A broken gold pressure wave spreads through the area of Piercing Round and Armor Shatter. |
-| Frost Spire | Faceted ice core with a cyan plasma wake | A brief flare spreads across the struck hull. Cyan mist thins outward while the blue Slow cloud stays on each affected body. |
+| Frost Spire | Faceted ice core with a shell and plasma wake that match the sky-blue coolant banks | A brief flare spreads across the struck hull. Cyan mist thins outward while the blue Slow cloud stays on each affected body. |
 | Ember Coil | Red flame with a hot core | A brief amber flash stands out against the red Burn cloud. Cinders scatter and rise as their tips cool to orange. |
-| Siege Mortar | Slow chartreuse plasma charge | Staggered pressure fronts move outward through streaks of light and tumbling metal. |
+| Siege Mortar | Slow chartreuse charge aimed ahead of the target | Pressure fronts spread from the predicted landing point. The strike lights the nearest damaged hull. |
 | Arc Relay | Thin, pale blue bolts edged in deep blue | Each link and its forks jolt independently between moving endpoints. The glow stays close to each bend and the narrow core holds until a quick cutoff. |
 | Prism Beam | Violet ray with a lavender core | A narrow flash cuts across the beam and splits into paired reflections. |
 | Signal Beacon | Emerald support pulse | Receiver lights on nearby towers echo the broadcast. |
