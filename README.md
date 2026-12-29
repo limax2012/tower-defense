@@ -6,10 +6,10 @@ Maximal Bastion is an industrial cyberpunk tower-defense game built with C# and 
 
 Select **Tutorials** on the main menu to practice on Cinderworks. Start with either lesson and follow the gold highlights.
 
-- **Basic Defense** covers building, both upgrade choices, overlapping fire and Pulse Plates. The wave pauses so you can activate Rapid Cycle with `E` and arm Auto with `A`. Auto uses the same cooldown as manual activation. Each tower has its own trigger.
-- **Advanced Defense** starts with two Needles facing Brutes and Runners. Add a Breaker Cannon, use `T` to set the Piercing Rail to Armored and click a Brute to inspect its defenses. Activate Breach Order and inspect the same Brute again to see what changed.
+- **Basic Defense** has three short waves. Build overlapping coverage and activate Rapid Cycle with `E` in the first. Specialize your Needle and watch a Pulse Plate fire in the second. In the third, arm Auto with `A` and watch the Needle trigger Rapid Cycle on its own.
+- **Advanced Defense** has two waves. Compare a basic Needle and a Piercing Rail against one Brute. Then add a Breaker Cannon, use `T` to assign Armored targeting to the Rail and inspect a Brute before and after Breach Order.
 
-You can exit, restart or replay either lesson. Practice leaves saves, run history and career records untouched. **New Defense** opens campaign setup. On phones, **Tutorial** offers the first practice wave with touch controls. Tap the gold ring and confirm with **Place here**.
+At a reading pause, click **Continue** or **Resume**, or press `Space` when ready. You start each wave yourself, even with Auto waves enabled. You can exit, restart or replay either lesson. Practice leaves saves, run history and career records untouched. **New Defense** opens campaign setup. On phones, **Tutorial** offers a single practice wave with touch controls. Tap the gold ring and confirm with **Place here**.
 
 In a campaign, look for **Tip** beside Defenses. Tips appear in idle Intel or open over a selection when you click the button. **Got It** dismisses that topic across runs. In **Settings → Gameplay**, toggle **Campaign hints** or use **Reset Hints** to bring back dismissed tips.
 

@@ -32,6 +32,7 @@ public sealed partial class VisualVerificationGame
         var tutorial = new DefenseTutorial(content);
         ui.Tutorial = tutorial;
         var session = tutorial.Session;
+        var sceneNumber = 0;
         var deck = UIManager.TutorialPanel;
         Require(session.Map.Path.DistanceToPath(deck.Center.ToVector2()) >
                     (deck.Size.ToVector2().Length() + session.Map.Definition.PathWidth) / 2 &&
@@ -55,35 +56,52 @@ public sealed partial class VisualVerificationGame
 
         Click(new Point(1042, 247));
         Show(TutorialStep.PlaceNeedle);
-        Click(new Point(195, 175));
-        Show(TutorialStep.Doctrine);
-        Click(new Point(1160, 664));
-        Show(TutorialStep.Specialization);
-        Click(new Point(1160, 700));
+        ClickTarget();
         Show(TutorialStep.ChooseFan);
         Click(new Point(1042, 290));
         Show(TutorialStep.PlaceFan);
-        Click(new Point(45, 195));
-        Show(TutorialStep.ChoosePlate);
+        ClickTarget();
+        StartWave(TutorialStep.Approach);
+        PlayUntil(TutorialStep.SelectNeedle);
+        ClickTarget();
+        Show(TutorialStep.Doctrine);
+        Click(new Point(1160, 664));
+        Show(TutorialStep.ReviewDoctrine);
+        ContinueTo(TutorialStep.WatchUpgrade);
+        PlayUntil(TutorialStep.Protocol);
+        Click(ui.ProtocolButtonBounds.Center);
+        Show(TutorialStep.Defend);
+        PlayUntil(TutorialStep.WaveClear);
+        ContinueTo(TutorialStep.Specialization);
+        Click(new Point(1160, 700));
+        Show(TutorialStep.ReviewSpecialty);
+        ContinueTo(TutorialStep.ChoosePlate);
         Click(new Point(1100, 112));
         Show(TutorialStep.PlacePlate);
-        Click(new Point(65, 104));
-        Show(TutorialStep.StartWave);
-        Click(new Point(530, 28));
-        for (var i = 0; i < 120; i++) tutorial.Update(1d / 60);
-        Show(TutorialStep.SelectNeedle);
-        Click(new Point(195, 175));
-        Show(TutorialStep.Protocol);
-        Click(new Point(1080, 180));
+        ClickTarget();
+        var pulses = 0;
+        session.EmergencyDefenseTriggered += (_, _) => pulses++;
+        StartWave(TutorialStep.WatchPlate);
+        PlayUntil(TutorialStep.PlateFired);
+        Require(pulses == 1, "The lesson stops at the first Pulse Plate discharge.", assertions);
+        ContinueTo(TutorialStep.Defend);
+        PlayUntil(TutorialStep.WaveClear);
+        ContinueTo(TutorialStep.SelectNeedle);
+        ClickTarget();
         Show(TutorialStep.AutoProtocol);
         Click(ui.AutoProtocolButtonBounds.Center);
         Require(session.AutoOverdriveTowerId == session.Towers[0].Id,
             "Arming the Needle uses the live Protocol control.", assertions);
-        for (var i = 0; i < 120; i++) tutorial.Update(1d / 60);
-        Show(TutorialStep.Defend);
-        for (var i = 0; i < 90; i++) tutorial.Update(.25);
-        Show(TutorialStep.Complete);
-        Require(session.CurrentWave == 1 && session.Economy.TotalKills == 8 &&
+        var automatic = false;
+        session.ProtocolActivated += (tower, origin) =>
+            automatic |= tower == session.Towers[0] && origin == ProtocolActivationOrigin.ArmedAutomatic;
+        StartWave(TutorialStep.WaitForAuto);
+        PlayUntil(TutorialStep.AutoFired);
+        Require(automatic && session.Towers[0].IsOverdriven,
+            "The armed Needle triggers Rapid Cycle automatically during the wave.", assertions);
+        ContinueTo(TutorialStep.Defend);
+        PlayUntil(TutorialStep.Complete);
+        Require(session.CurrentWave == 3 && session.Economy.TotalKills == 22 && session.Economy.EscapedEnemies == 0 &&
                 Click(UIManager.TutorialPlay.Center) == UiAction.OpenGameSetup &&
                 Click(UIManager.TutorialNext.Center) == UiAction.AdvancedDefense &&
                 Click(UIManager.TutorialExit.Center) == UiAction.MainMenu,
@@ -92,11 +110,27 @@ public sealed partial class VisualVerificationGame
         tutorial = new DefenseTutorial(content, TutorialKind.Advanced);
         ui.Tutorial = tutorial;
         session = tutorial.Session;
-        Show(TutorialStep.ChooseBreaker);
+        sceneNumber = 0;
         ui.PreparePauseScreen();
         Require(PauseClick(UIManager.PauseRestartBounds) == UiAction.None &&
                 PauseClick(UIManager.PauseRestartBounds) == UiAction.AdvancedDefense,
             "Restart stays in Advanced Defense.", assertions);
+        StartWave(TutorialStep.Approach);
+        PlayUntil(TutorialStep.InspectBrute);
+        ClickTarget();
+        Show(TutorialStep.ReadArmor);
+        Require(ui.SelectedEnemyIntelTarget(session)?.EffectiveArmor == 4,
+            "The first Brute's Intel shows its armor while both Needles are firing.", assertions);
+        ContinueTo(TutorialStep.SelectRail);
+        ClickTarget();
+        Show(TutorialStep.ReadPierce);
+        Require(session.SelectedTower == session.Towers[1],
+            "The upgraded Needle is selected to inspect its Pierce.", assertions);
+        ContinueTo(TutorialStep.Defend);
+        PlayUntil(TutorialStep.WaveClear);
+        Require(session.Economy.TotalKills == 1 && session.Towers.Count == 2,
+            "The two Needles stop a Brute before buying a Breaker.", assertions);
+        ContinueTo(TutorialStep.ChooseBreaker);
         Click(new Point(1190, 332));
         Show(TutorialStep.PlaceBreaker);
         ClickTarget();
@@ -107,40 +141,52 @@ public sealed partial class VisualVerificationGame
         Require(ui.IsTargetPickerOpen, "The Rail opens its targeting options.", assertions);
         scenes.Add(Capture("advanced-choose-armored.png", ui, GameState.Playing, session));
         Click(ui.TargetModeButtonBounds[TargetMode.Armored].Center);
-        Show(TutorialStep.StartWave);
-        Click(new Point(530, 28));
-        Show(TutorialStep.Approach);
-        for (var i = 0; i < 360; i++) tutorial.Update(1d / 60);
-        Show(TutorialStep.InspectBrute);
+        StartWave(TutorialStep.Approach);
+        PlayUntil(TutorialStep.InspectBrute);
         ClickTarget();
         Show(TutorialStep.SelectBreaker);
         var brute = ui.SelectedEnemyIntelTarget(session);
         Require(brute?.EffectiveArmor == 4, "The Brute's four armor is visible before Breach Order.", assertions);
         ClickTarget();
         Show(TutorialStep.BreachOrder);
-        Click(new Point(1080, 180));
+        Click(ui.ProtocolButtonBounds.Center);
         Show(TutorialStep.InspectBreak);
         ClickTarget();
         Show(TutorialStep.CompareArmor);
         Require(ui.SelectedEnemyIntelTarget(session) == brute && brute!.EffectiveArmor == 0,
             "The same Brute's Intel shows the active debuff and its effect on armor.", assertions);
-        Click(UIManager.TutorialPlay.Center);
-        Show(TutorialStep.Defend);
-        for (var i = 0; i < 60; i++) tutorial.Update(.25);
-        Show(TutorialStep.Complete);
-        Require(session.Economy.TotalKills == 4 && session.Economy.EscapedEnemies == 0 &&
+        ContinueTo(TutorialStep.Defend);
+        PlayUntil(TutorialStep.Complete);
+        Require(session.CurrentWave == 2 && session.Economy.TotalKills == 5 && session.Economy.EscapedEnemies == 0 &&
             Click(UIManager.TutorialPlay.Center) == UiAction.OpenGameSetup &&
             Click(UIManager.TutorialExit.Center) == UiAction.MainMenu, "Advanced practice ends safely.", assertions);
         VerifyCampaignHints(content, font, display, assertions, scenes);
 
         void ClickTarget() => Click(tutorial.FieldTarget!.Value.ToPoint());
         UiAction Click(Point point) => ui.HandleTutorialInput(Pointer(point.X, point.Y, true), tutorial);
+        void StartWave(TutorialStep expected)
+        {
+            Show(TutorialStep.StartWave);
+            Click(new Point(530, 28));
+            Show(expected);
+        }
+        void ContinueTo(TutorialStep expected)
+        {
+            Click(UIManager.TutorialPlay.Center);
+            Show(expected);
+        }
+        void PlayUntil(TutorialStep expected)
+        {
+            for (var tick = 0; tick < 60 * 60 && tutorial.Step != expected; tick++)
+                tutorial.Update(1d / 60);
+            Show(expected);
+        }
         void Show(TutorialStep expected)
         {
             Require(tutorial.Step == expected, $"Mouse walkthrough reaches {expected} (actual {tutorial.Step}).", assertions);
             ui.HandleTutorialInput(Pointer(500, 360), tutorial);
             var prefix = tutorial.Advanced ? "advanced" : "tutorial";
-            scenes.Add(Capture($"{prefix}-{expected}.png", ui, GameState.Playing, session));
+            scenes.Add(Capture($"{prefix}-{++sceneNumber:00}-{expected}.png", ui, GameState.Playing, session));
             if (tutorial.FieldTarget is not { } position) return;
             var pixels = RenderPixels(ui, GameState.Playing, session);
             var marker = new Rectangle((int)position.X - 30, (int)position.Y - 30, 60, 60);

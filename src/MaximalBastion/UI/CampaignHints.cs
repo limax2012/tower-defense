@@ -23,7 +23,6 @@ internal sealed class CampaignHints
         var brute = session.Content.Enemies["t3_brute"];
         var aegis = session.Content.Enemies["t4_aegis"];
         var regenerator = session.Content.Enemies["t5_regenerator"];
-        var needle = session.Content.Towers["needle_turret"].Levels[0];
         var plate = session.Content.Tactics.EmergencyDefense;
         _plates = new(CampaignHintId.Plates, "TIP · PLATES", "Restock your traps",
             $"In combat, Plates start at {plate.PurchaseCost} credits.",
@@ -33,18 +32,18 @@ internal sealed class CampaignHints
         _forecasts =
         [
             Forecast(CampaignHintId.Armor, "BRUTES", "Pierce their armor",
-                $"A Brute's {brute.Armor:0} armor cuts a basic",
-                $"Needle hit from {needle.Damage:0} damage to {MathF.Max(1, needle.Damage - brute.Armor):0}.",
+                "A Brute's armor cuts a basic",
+                "Needle's damage in half.",
                 "Try Piercing Rail on a Needle",
                 "or add a Breaker Cannon.", group => group.EnemyId == brute.Id),
             Forecast(CampaignHintId.Shields, "AEGIS", "Aegis breach",
-                $"Aegis has {aegis.Shield:0} shield over {aegis.Armor:0} armor.",
-                "Armor pierce cannot skip the shield.",
-                "Overlap fire to drain the shield.",
-                "Use Pierce against the armor.", group => group.EnemyId == aegis.Id),
+                "Aegis carries a shield over its armor.",
+                "Pierce cannot bypass the shield.",
+                "Focus fire to drain the shield.",
+                "Then Pierce helps against armor.", group => group.EnemyId == aegis.Id),
             Forecast(CampaignHintId.Regeneration, "REPAIR", "Regenerator breach",
-                "Regenerators repair themselves.",
-                "Health damage stops repair for 1s.",
+                "Regenerators heal between hits.",
+                "Hurting them interrupts repairs.",
                 "Overlap firing ranges or use burn",
                 "to keep them under fire.", group => group.EnemyId == regenerator.Id),
             Forecast(CampaignHintId.Boss, "BOSS", "Prepare for a boss",

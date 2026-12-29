@@ -31,7 +31,7 @@ Tower Intel shows the complete upgrade path below the tower name. Sandbox places
 | Screen | Default information and primary action | Additional information |
 | --- | --- | --- |
 | Home | Play, Tutorials, Load, History, Settings, and Quit where supported | Decorative live defense feeds and a link to What's New |
-| Tutorials | Basic Defense in nine steps or Advanced Defense in eight | Gold markers, paused exercises and links to setup, the next lesson or home |
+| Tutorials | Basic Defense in three waves or Advanced Defense in two | Gold markers, player-controlled reading pauses and links to setup, the next lesson or home |
 | Run setup | Map, difficulty, mode, Start | The rule summary shows the hovered difficulty or mode in cyan semibold text |
 | Settings | Display, Audio, Gameplay tabs | Switches, volume sliders, Auto waves delay arrows and Reset Hints |
 | Achievements | Name, completion state, progress, short requirement | Medals and Records tabs; independent pages |

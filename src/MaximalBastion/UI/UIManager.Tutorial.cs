@@ -41,9 +41,9 @@ public sealed partial class UIManager
     private void DrawTutorialMenu(SpriteBatch batch, PrimitiveRenderer p)
     {
         DrawFittedCenteredText(batch, "CHOOSE A TUTORIAL", new Vector2(640, 306), ColorPalette.Muted, .75f, 370);
-        DrawLesson(BasicLessonButton, "01   Basic Defense", "Build, upgrade, set a plate and arm Auto.",
+        DrawLesson(BasicLessonButton, "01   Basic Defense", "3 waves   ·   Towers, traps and Auto",
             DefenseTutorial.NeedleId, ColorPalette.Cyan);
-        DrawLesson(AdvancedLessonButton, "02   Advanced Defense", "Target Brutes, pierce armor and inspect effects.",
+        DrawLesson(AdvancedLessonButton, "02   Advanced Defense", "2 waves   ·   Armor, Pierce and targeting",
             DefenseTutorial.BreakerId, ColorPalette.Gold);
         DrawFittedCenteredText(batch, "Play either lesson freely. Your saves stay untouched.",
             new Vector2(640, 571), ColorPalette.Muted, .72f, 462);
@@ -101,7 +101,7 @@ public sealed partial class UIManager
             return UiAction.OpenGameSetup;
         if (step == TutorialStep.Complete && !tutorial.Advanced && input.LeftPressed && TutorialNext.Contains(point))
             return UiAction.AdvancedDefense;
-        if (step == TutorialStep.CompareArmor && (input.StartWavePressed || input.LeftPressed && TutorialPlay.Contains(point)))
+        if (tutorial.AwaitingContinue && (input.StartWavePressed || input.LeftPressed && TutorialPlay.Contains(point)))
         {
             tutorial.Resume();
             return UiAction.None;
@@ -110,7 +110,7 @@ public sealed partial class UIManager
         // Only forward controls taught at this step. In particular, an upgrade click and
         // its hotkey in the same frame must not purchase both tiers.
         var upgrade = step is TutorialStep.Doctrine or TutorialStep.Specialization;
-        var speed = step is TutorialStep.Approach or TutorialStep.Defend;
+        var speed = tutorial.Watching;
         var onControl = TutorialControl(step).Contains(point) || upgrade && _specializationBButton.Contains(point)
             || speed && _speedButton.Contains(point);
         var click = input.LeftPressed && onControl;
@@ -174,7 +174,12 @@ public sealed partial class UIManager
         if (step == TutorialStep.TargetRail && _targetPickerOpen)
         {
             DimControls(_targetPickerBounds);
-            lesson = lesson with { Action = "Choose ARMORED to focus fire on Brutes." };
+            lesson = lesson with
+            {
+                Title = "Prioritize Brutes",
+                Action = "Choose ARMORED for the Piercing Rail.",
+                Detail = "It will aim at armored targets before Runners."
+            };
         }
         if (!focus.IsEmpty)
         {
@@ -193,8 +198,9 @@ public sealed partial class UIManager
         DrawMenuPanel(batch, p, TutorialPanel, accent);
         var label = tutorial.Advanced ? "ADVANCED" : "BASIC";
         DrawDisplayText(batch, $"{label}   {lesson.Number:00} / {tutorial.Total:00}", new Vector2(40, 481), accent, .69f);
+        var stride = 180 / tutorial.Total;
         for (var i = 0; i < tutorial.Total; i++)
-            p.FillRect(batch, new Rectangle(424 - (tutorial.Total - i) * 21, 487, 17, 5),
+            p.FillRect(batch, new Rectangle(424 - (tutorial.Total - i) * stride, 487, stride - 4, 5),
                 i < lesson.Number ? accent : ColorPalette.CardOutline);
         DrawDisplayValue(batch, lesson.Title, new Vector2(40, 505), ColorPalette.Paper, 1.15f, 380);
         DrawFittedText(batch, lesson.Action, new Vector2(40, 543), accent, .86f, 380);
@@ -205,16 +211,22 @@ public sealed partial class UIManager
             if (!tutorial.Advanced)
                 DrawButton(batch, p, TutorialNext, "ADVANCED", true, ColorPalette.Cyan);
         }
-        else if (step == TutorialStep.CompareArmor)
-            DrawButton(batch, p, TutorialPlay, "RESUME", true, ColorPalette.Gold, hotkey: "SPACE");
+        else if (tutorial.AwaitingContinue)
+        {
+            var resume = step is TutorialStep.ReviewDoctrine or TutorialStep.ReadPierce or TutorialStep.PlateFired
+                or TutorialStep.AutoFired or TutorialStep.CompareArmor;
+            DrawButton(batch, p, TutorialPlay, resume ? "RESUME" : "CONTINUE", true, ColorPalette.Gold, hotkey: "SPC");
+            DrawFittedText(batch, tutorial.Session.Waves.IsActive ? "Wave paused" : "Take your time",
+                new Vector2(186, 615), ColorPalette.Muted, .66f, 106);
+        }
         else
         {
             var hint = step switch
             {
                 TutorialStep.PlaceNeedle or TutorialStep.PlaceFan or TutorialStep.PlacePlate or TutorialStep.PlaceBreaker =>
                     "Right-click to cancel",
-                _ when tutorial.HoldingWave => "Wave paused",
-                TutorialStep.Approach or TutorialStep.Defend => "Select 1x or 2x to change speed",
+                _ when tutorial.HoldingWave && tutorial.Session.Waves.IsActive => "Wave paused",
+                _ when tutorial.Watching => "Select 1x or 2x to change speed",
                 TutorialStep.Doctrine or TutorialStep.Specialization => "Hover to compare upgrades",
                 _ => "Practice only   ·   No saves"
             };

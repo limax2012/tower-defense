@@ -1674,14 +1674,16 @@ public sealed partial class UIManager
         _startWaveButton = new Rectangle(450, 9, 170, 38);
         _speedButton = new Rectangle(630, 9, 76, 38);
         _pauseButton = new Rectangle(716, 9, 90, 38);
-        var startWaveLabel = Tutorial?.Step == TutorialStep.Complete ? "COMPLETE" : session.IsSandbox
+        var startWaveLabel = Tutorial?.Step == TutorialStep.Complete ? "COMPLETE"
+            : Tutorial is not null && session.CanStartWave ? $"START WAVE {session.CurrentWave + 1}"
+            : session.IsSandbox
             ? session.SandboxWaveActive ? $"DEPLOYING W{_sandboxWaveNumber}" : $"SEND TEST W{_sandboxWaveNumber}"
             : WaveButtonLabel(session, _settings.AutoStartWaves, _settings.AutoStartDelaySeconds);
         DrawButton(batch, p, _startWaveButton, startWaveLabel,
             session.CanStartWave && Tutorial?.Step is null or TutorialStep.StartWave, ColorPalette.Green,
             session.IsSandbox ? ColorPalette.Paper : null, "SPC");
         DrawButton(batch, p, _speedButton, session.Speed >= 1.5f ? "2x" : "1x",
-            Tutorial?.Step is null or TutorialStep.Approach or TutorialStep.Defend, ColorPalette.Violet,
+            Tutorial is null || Tutorial.Watching, ColorPalette.Violet,
             session.IsSandbox ? ContrastAwareButtonTextColor(ColorPalette.Violet) : null, "S");
         DrawButton(batch, p, _pauseButton, "PAUSE", true, ColorPalette.Coral,
             session.IsSandbox ? ContrastAwareButtonTextColor(ColorPalette.Coral) : null, "P");
