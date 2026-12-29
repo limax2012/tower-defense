@@ -32,8 +32,8 @@ internal sealed class CampaignHints
         _forecasts =
         [
             Forecast(CampaignHintId.Armor, "BRUTES", "Pierce their armor",
-                "A Brute's armor cuts a basic",
-                "Needle's damage in half.",
+                "Brutes have armor that",
+                "resists damage.",
                 "Try Piercing Rail on a Needle",
                 "or add a Breaker Cannon.", group => group.EnemyId == brute.Id),
             Forecast(CampaignHintId.Shields, "AEGIS", "Aegis breach",
