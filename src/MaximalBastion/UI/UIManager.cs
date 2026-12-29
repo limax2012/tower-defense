@@ -2179,7 +2179,7 @@ public sealed partial class UIManager
             var comparisonStats = TowerInfo.ComparisonStats(tower.Definition, tower.Level, _hoveredUpgradePreview,
                 supportBuff, power, tower.IsOverdriven ? tower.Protocol : null,
                 session.GetSignalDamageMultiplier(tower), session.GetSignalRateMultiplier(tower));
-            DrawTowerStatGrid(batch, comparisonStats, 548);
+            DrawTowerStatGrid(batch, p, comparisonStats, 548, session.SelectedTower);
             DrawFittedText(batch, TowerLifetimeSummary(tower), new Vector2(980, 628), ColorPalette.Muted, .5f, 280);
         }
 
@@ -2299,7 +2299,8 @@ public sealed partial class UIManager
         }
     }
 
-    private void DrawTowerStatGrid(SpriteBatch batch, IReadOnlyList<TowerStatDisplay> stats, int top)
+    private void DrawTowerStatGrid(SpriteBatch batch, PrimitiveRenderer p, IReadOnlyList<TowerStatDisplay> stats,
+        int top, TowerInstance? selected = null)
     {
         // Current and preview stats share fixed cells for each tower type, with
         // initially nonzero stats first and the common order kept in each group.
@@ -2308,6 +2309,7 @@ public sealed partial class UIManager
         var columns = TowerStatGridColumns(stats.Count);
         var columnWidth = 282 / columns;
         var rowHeight = TowerStatGridRowHeight(stats.Count);
+        var step = Tutorial?.Step;
         for (var index = 0; index < stats.Count && index < 12; index++)
         {
             var stat = stats[index];
@@ -2320,10 +2322,15 @@ public sealed partial class UIManager
             var column = index % columns;
             var row = index / columns;
             var position = new Vector2(980 + column * columnWidth, top + row * rowHeight);
+            var highlight = step.HasValue && selected is not null && IsLessonStat(step, selected, stat.Label);
+            if (highlight)
+                DrawIntelHighlight(batch, p, new Rectangle((int)position.X - 5, (int)position.Y + 1,
+                    columnWidth - 1, rowHeight + 1));
             // Labels and values always receive separate lines. The larger base
             // scales matter when the 1280x720 canvas is displayed in a smaller
             // window; DrawFittedText only reduces individual long entries.
-            DrawFittedText(batch, TowerInfo.ComparisonStatLabelText(stat), position, ColorPalette.Muted,
+            DrawFittedText(batch, TowerInfo.ComparisonStatLabelText(stat), position,
+                highlight ? ColorPalette.Gold : ColorPalette.Muted,
                 TowerStatGridLabelScale(stats.Count), columnWidth - 6);
             DrawFittedText(batch, TowerInfo.ComparisonStatValueText(stat),
                 position + new Vector2(0, stats.Count > 6 ? 10 : 12), color,
@@ -2373,7 +2380,7 @@ public sealed partial class UIManager
         if (session.PlacementTowerId == definition.Id && session.ValidPlacementPosition is { } position &&
             !definition.Behavior.Equals("aura", StringComparison.OrdinalIgnoreCase))
             DrawTowerStatHeader(batch, null, ColorPalette.Muted, session.PlacementSupport(position), session.Map.GetPowerNodes(position));
-        DrawTowerStatGrid(batch, comparisonStats, 548);
+        DrawTowerStatGrid(batch, p, comparisonStats, 548);
     }
 
     private static Color PowerNodeIntelTextColor(Color nodeColor) =>
@@ -2429,7 +2436,7 @@ public sealed partial class UIManager
         var availability = session.IsSandbox ? "UNLIMITED" : $"STORED {session.EmergencyInventory}";
         DrawFittedText(batch, $"{availability}   FIELD {session.EmergencyDefenses.Count}/{definition.MaximumActive}",
             new Vector2(1036, 508), ColorPalette.Muted, .60f, 228);
-        DrawTowerStatGrid(batch, TacticalInfo.PlateStats(definition, session.Generator?.Level.DefenseDamageBonus ?? 0), 546);
+        DrawTowerStatGrid(batch, p, TacticalInfo.PlateStats(definition, session.Generator?.Level.DefenseDamageBonus ?? 0), 546);
         if (session.IsSandbox)
         {
             DrawText(batch, "Reset Test clears plates.", new Vector2(980, 625), ColorPalette.Green, .52f);
@@ -2491,7 +2498,7 @@ public sealed partial class UIManager
         var preview = active is { CanUpgrade: true } && active == session.SelectedGenerator &&
                       _upgradeButton.Contains(_hudPointer.ToPoint())
             ? definition.Levels[active.LevelIndex + 1] : null;
-        DrawTowerStatGrid(batch, TacticalInfo.ForgeStats(level, preview), 546);
+        DrawTowerStatGrid(batch, p, TacticalInfo.ForgeStats(level, preview), 546);
         if (!_archivedLayoutInspection)
             DrawText(batch, TacticalInfo.ForgeProductionExplanation, new Vector2(980, 589), ColorPalette.Muted, .52f);
 

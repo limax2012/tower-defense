@@ -1,5 +1,6 @@
 using MaximalBastion.Core;
 using MaximalBastion.Rendering;
+using MaximalBastion.Towers;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -24,6 +25,23 @@ public sealed partial class UIManager
     internal static readonly Rectangle TutorialExit = new(298, 606, 122, 34);
     internal static readonly Rectangle TutorialPlay = new(40, 606, 132, 34);
     internal static readonly Rectangle TutorialNext = new(180, 606, 110, 34);
+
+    private static bool IsLessonStat(TutorialStep? step, TowerInstance tower, string label) => step switch
+    {
+        TutorialStep.ReviewDoctrine => tower.DoctrineId == "needle_cycler"
+            ? label == "RATE" : label is "DAMAGE" or "RANGE",
+        TutorialStep.ReviewSpecialty => tower.SpecializationId == "rapid_array"
+            ? label == "RICOCHET" : label is "PIERCE" or "RANGE",
+        TutorialStep.ReadPierce or TutorialStep.ReviewBreaker => label == "PIERCE",
+        _ => false
+    };
+
+    private static void DrawIntelHighlight(SpriteBatch batch, PrimitiveRenderer p, Rectangle bounds)
+    {
+        p.FillRect(batch, bounds, ColorPalette.Gold * .12f);
+        p.DrawRect(batch, bounds, ColorPalette.Gold);
+        p.FillRect(batch, new Rectangle(bounds.X, bounds.Y, 3, bounds.Height), ColorPalette.Gold);
+    }
 
     internal UiAction HandleTutorialMenu(InputSnapshot input)
     {
@@ -101,6 +119,11 @@ public sealed partial class UIManager
             return UiAction.OpenGameSetup;
         if (step == TutorialStep.Complete && !tutorial.Advanced && input.LeftPressed && TutorialNext.Contains(point))
             return UiAction.AdvancedDefense;
+        if (step == TutorialStep.ArmorBreakChoice && input.LeftPressed && TutorialNext.Contains(point))
+        {
+            tutorial.Resume(skipArmorBreak: true);
+            return UiAction.None;
+        }
         if (tutorial.AwaitingContinue && (input.StartWavePressed || input.LeftPressed && TutorialPlay.Contains(point)))
         {
             tutorial.Resume();
@@ -210,6 +233,11 @@ public sealed partial class UIManager
             DrawButton(batch, p, TutorialPlay, "NEW DEFENSE", true, ColorPalette.Gold, primary: true);
             if (!tutorial.Advanced)
                 DrawButton(batch, p, TutorialNext, "ADVANCED", true, ColorPalette.Cyan);
+        }
+        else if (step == TutorialStep.ArmorBreakChoice)
+        {
+            DrawButton(batch, p, TutorialPlay, "TRY IT", true, ColorPalette.Gold, primary: true, hotkey: "SPC");
+            DrawButton(batch, p, TutorialNext, "SKIP DEMO", true, ColorPalette.Cyan);
         }
         else if (tutorial.AwaitingContinue)
         {

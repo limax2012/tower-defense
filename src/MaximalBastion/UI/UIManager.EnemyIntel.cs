@@ -1,5 +1,6 @@
 using MaximalBastion.Core;
 using MaximalBastion.Enemies;
+using MaximalBastion.Persistence;
 using MaximalBastion.Rendering;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -100,6 +101,13 @@ public sealed partial class UIManager
             new Vector2(1036, 515), ColorPalette.Muted, .57f, 220);
         DrawFittedText(batch, $"HEALTH  {enemy.Health:0} / {enemy.MaxHealth:0}",
             new Vector2(980, 535), ColorPalette.Paper, .66f, 274);
+        var pinned = _selectedEnemyIntel == enemy;
+        var lesson = pinned ? Tutorial?.Step : null;
+        if (lesson is TutorialStep.ReadArmor or TutorialStep.SelectBreaker or TutorialStep.CompareArmor)
+        {
+            var width = _font.MeasureString($"ARMOR {enemy.EffectiveArmor:0.#}").X * .56f * GameConstants.FontDrawScale;
+            DrawIntelHighlight(batch, p, new Rectangle(975, 554, (int)MathF.Ceiling(width) + 9, 17));
+        }
         DrawFittedText(batch, $"ARMOR {enemy.EffectiveArmor:0.#}    SHIELD {enemy.Shield:0.#}    SPEED {enemy.CurrentSpeed:0}",
             new Vector2(980, 555), ColorPalette.Muted, .56f, 274);
         DrawFittedText(batch, EnemyInfo.Breach(enemy).Summary,
@@ -117,6 +125,14 @@ public sealed partial class UIManager
             var accent = condition == EnemyCondition.Exposed ? EnemyConditionPresentation.ExposeAccent(session, enemy) :
                 EnemyConditionPresentation.Accent(condition);
             var (x, y, scale, detailY) = EnemyConditionRow(index, count);
+            var showDebuffs = pinned && _campaignHint?.Id == CampaignHintId.Conditions &&
+                condition is EnemyCondition.Stun or EnemyCondition.Slow or EnemyCondition.Burn
+                    or EnemyCondition.ArmorBreak or EnemyCondition.Exposed;
+            if (showDebuffs || lesson == TutorialStep.CompareArmor && condition == EnemyCondition.ArmorBreak)
+            {
+                var height = count > 6 ? 25 : count > 4 ? 32 : 38;
+                DrawIntelHighlight(batch, p, new Rectangle(x - 5, y - 2, 141, height));
+            }
             var heading = condition == EnemyCondition.Acceleration && enemy.BossPhaseActive
                 ? enemy.FormationSpeedMultiplier > 1.001f ? "OVERDRIVE + SIGNAL" : "OVERDRIVE"
                 : EnemyConditionPresentation.Name(condition);

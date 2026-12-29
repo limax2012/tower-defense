@@ -14,7 +14,8 @@ internal enum TutorialStep
     ChoosePlate, PlacePlate, StartWave, Approach, SelectNeedle, Protocol, Defend, Complete,
     AutoProtocol, ChooseBreaker, PlaceBreaker, SelectRail, TargetRail, InspectBrute,
     SelectBreaker, BreachOrder, InspectBreak, CompareArmor, ReviewDoctrine, WatchUpgrade,
-    ReviewSpecialty, WatchPlate, PlateFired, WaitForAuto, AutoFired, WaveClear, ReadArmor, ReadPierce
+    ReviewSpecialty, WatchPlate, PlateFired, WaitForAuto, AutoFired, WaveClear, ReadArmor, ReadPierce,
+    ReviewBreaker, ArmorBreakChoice
 }
 
 /// <summary>Guided practice advances on live combat events, accepted actions and player acknowledgments.</summary>
@@ -30,6 +31,7 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
     private readonly HashSet<(int Wave, TutorialStep Step)> _reviewed = [];
     private bool _inspectedArmor;
     private bool _inspectedBreak;
+    private bool _skipArmorBreak;
 
     private static GameSession CreatePractice(GameContent content, TutorialKind kind)
     {
@@ -62,7 +64,7 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
         // The basic Needle is supplied. The first clear funds the Breaker after the Rail upgrades.
         session.Economy.AddCredits(content.Towers[NeedleId].PurchaseCost);
         if (!session.TryPlaceTower(NeedleId, new Vector2(185, 175), selectPlaced: false) ||
-            !session.TryPlaceTower(NeedleId, new Vector2(45, 195), selectPlaced: false) ||
+            !session.TryPlaceTower(NeedleId, new Vector2(305, 175), selectPlaced: false) ||
             !session.TryChooseTowerDoctrine(session.Towers[1].Id, "needle_calibrator") ||
             !session.TrySpecializeTower(session.Towers[1].Id, "rail_pin"))
             throw new InvalidOperationException("The armor lesson needs a basic Needle and a Piercing Rail.");
@@ -131,10 +133,11 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
         if (Session.CurrentWave == 0) return TutorialStep.StartWave;
         if (Session.Towers.Count == 2)
             return Session.PlacementTowerId == BreakerId ? TutorialStep.PlaceBreaker : TutorialStep.ChooseBreaker;
+        if (!Reviewed(TutorialStep.ReviewBreaker)) return TutorialStep.ReviewBreaker;
         var rail = Session.Towers[1];
         if (rail.TargetMode != TargetMode.Armored)
             return Session.SelectedTower == rail ? TutorialStep.TargetRail : TutorialStep.SelectRail;
-        return TutorialStep.StartWave;
+        return Reviewed(TutorialStep.ArmorBreakChoice) ? TutorialStep.StartWave : TutorialStep.ArmorBreakChoice;
     }
 
     private TutorialStep ArmorCombat()
@@ -148,7 +151,7 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
             return Reviewed(TutorialStep.ReadPierce) ? TutorialStep.Defend : TutorialStep.ReadPierce;
         }
 
-        if (Reviewed(TutorialStep.CompareArmor)) return TutorialStep.Defend;
+        if (_skipArmorBreak || Reviewed(TutorialStep.CompareArmor)) return TutorialStep.Defend;
         if (!_inspectedArmor)
             return Session.Enemies.Any(enemy => enemy.Definition.Id == BruteId && enemy.DistanceAlongPath >= 210)
                 ? TutorialStep.InspectBrute : TutorialStep.Approach;
@@ -167,13 +170,15 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
 
     internal bool AwaitingContinue => Step is TutorialStep.WaveClear or TutorialStep.ReviewDoctrine
         or TutorialStep.ReviewSpecialty or TutorialStep.PlateFired or TutorialStep.AutoFired
-        or TutorialStep.ReadArmor or TutorialStep.ReadPierce or TutorialStep.CompareArmor;
+        or TutorialStep.ReadArmor or TutorialStep.ReadPierce or TutorialStep.CompareArmor
+        or TutorialStep.ReviewBreaker or TutorialStep.ArmorBreakChoice;
 
-    internal void Resume()
+    internal void Resume(bool skipArmorBreak = false)
     {
         if (!AwaitingContinue) return;
         var step = Step;
         _reviewed.Add((Session.CurrentWave, step));
+        if (step == TutorialStep.ArmorBreakChoice) _skipArmorBreak = skipArmorBreak;
         if (step == TutorialStep.WaveClear) _inspectedArmor = false;
     }
 
@@ -208,7 +213,7 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
         TutorialStep.PlaceFan => new Vector2(45, 195),
         TutorialStep.PlacePlate => new Vector2(65, 104),
         TutorialStep.SelectNeedle => Session.Towers[0].Position,
-        TutorialStep.PlaceBreaker => new Vector2(250, 175),
+        TutorialStep.PlaceBreaker => new Vector2(245, 175),
         TutorialStep.SelectRail => Session.Towers[1].Position,
         TutorialStep.SelectBreaker => Session.Towers[2].Position,
         TutorialStep.InspectBrute or TutorialStep.InspectBreak =>
@@ -340,7 +345,7 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
     {
         TutorialStep.StartWave when Session.CurrentWave == 0 => new(1, "Meet a Brute",
             "Start wave 1 to test your two Needles.",
-            "The left Needle has Piercing Rail. The other is basic."),
+            "The left Needle is basic. The right has Piercing Rail."),
         TutorialStep.Approach when Session.CurrentWave == 1 => new(1, "Watch the Brute",
             "Follow it around the first corner.",
             "The wave will pause after the basic Needle hits."),
@@ -350,30 +355,36 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
         TutorialStep.ReadArmor => new(2, "Armored enemies",
             "A Brute's armor resists damage.",
             "Small hits from a basic Needle are less effective."),
-        TutorialStep.SelectRail when Session.CurrentWave == 1 => new(3, "Try a piercing shot",
-            "Select the upgraded Needle on the left.",
+        TutorialStep.SelectRail when Session.Waves.IsActive => new(3, "Try a piercing shot",
+            "Select the upgraded Needle on the right.",
             "Look for Pierce in its Intel."),
         TutorialStep.ReadPierce => new(3, "Pierce gets through",
             "Piercing Rail ignores this Brute's armor.",
             "The basic Needle still has to fight through it."),
         TutorialStep.Defend when Session.CurrentWave == 1 => new(3, "Watch the Rail",
-            "Follow the bright shots from the left.",
+            "Follow the bright shots from the right.",
             "Watch the Brute's health bar when they land."),
         TutorialStep.WaveClear => new(3, "First Brute stopped",
             "Piercing Rail helped your Needles stop the Brute.",
             "Next, help every tower hit an armored group."),
         TutorialStep.ChooseBreaker => new(4, "Bring in the Breaker",
             $"Select the Breaker Cannon ({Session.Content.Towers[BreakerId].PurchaseCost} credits).",
-            "Its shells can pierce armor too."),
+            "It has Pierce just like the upgraded Needle."),
         TutorialStep.PlaceBreaker => new(4, "Cover the turn",
-            "Place the Breaker in the gold ring.",
+            "Place the Breaker between the two Needles.",
             "It already prioritizes armored enemies."),
+        TutorialStep.ReviewBreaker => new(4, "Pierce from the start",
+            "The Breaker comes with Pierce. See it in Intel.",
+            "Its regular shots pierce armor without upgrades."),
         TutorialStep.SelectRail => new(5, "Choose the Rail's targets",
-            "Select the upgraded Needle on the left.",
+            "Select the upgraded Needle on the right.",
             "You can change which enemy it attacks first."),
         TutorialStep.TargetRail => new(5, "Open targeting",
             "Click FIRST or press T.",
             "First means the enemy closest to the exit."),
+        TutorialStep.ArmorBreakChoice => new(6, "Armor Break helps all towers",
+            "Both Breaker specialties add it to regular shots.",
+            "Try it next wave with the Breach Order Protocol?"),
         TutorialStep.StartWave => new(6, "Split the work",
             "Start wave 2 to send in Brutes and Runners.",
             "The basic Needle stays on First to catch Runners."),
@@ -395,12 +406,16 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
         TutorialStep.CompareArmor => new(9, "The whole defense benefits",
             "Now even the basic Needle hits at full strength.",
             "When Armor Break wears off, the armor returns."),
+        TutorialStep.Defend when _skipArmorBreak => new(10, "Watch the split",
+            "The Breaker and the Rail prioritize Brutes.",
+            "Watch the basic Needle cover the Runners."),
         TutorialStep.Defend => new(10, "Finish the defense",
             "Watch the towers fire together.",
             "The gold cloud marks enemies with Armor Break."),
         TutorialStep.Complete => new(10, "Advanced defense complete",
             $"{Session.Economy.TotalKills} enemies stopped   ·   {Session.Economy.Lives} lives left",
-            "Pierce helps one tower. Armor Break helps them all."),
+            _skipArmorBreak ? "The Breaker starts with Pierce and targets armor."
+                : "Pierce helps one tower. Armor Break helps them all."),
         _ => throw new InvalidOperationException()
     };
 

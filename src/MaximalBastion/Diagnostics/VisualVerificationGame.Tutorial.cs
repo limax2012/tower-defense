@@ -11,6 +11,9 @@ namespace MaximalBastion.Diagnostics;
 
 public sealed partial class VisualVerificationGame
 {
+    // Check below the condition name because Armor Break already uses gold for its heading.
+    private static readonly Rectangle FirstEffectTimer = new(975, 617, 143, 24);
+
     private void VerifyTutorial(GameContent content, SpriteFont font, SpriteFont display,
         ICollection<string> assertions, ICollection<VisualVerificationScene> scenes)
     {
@@ -34,6 +37,8 @@ public sealed partial class VisualVerificationGame
         var session = tutorial.Session;
         var sceneNumber = 0;
         var deck = UIManager.TutorialPanel;
+        var armor = new Rectangle(975, 552, 54, 21);
+        var pierce = new Rectangle(980, 595, 84, 24);
         Require(session.Map.Path.DistanceToPath(deck.Center.ToVector2()) >
                     (deck.Size.ToVector2().Length() + session.Map.Definition.PathWidth) / 2 &&
                 deck.Contains(UIManager.TutorialExit) && deck.Contains(UIManager.TutorialPlay) &&
@@ -67,6 +72,10 @@ public sealed partial class VisualVerificationGame
         Show(TutorialStep.Doctrine);
         Click(new Point(1160, 664));
         Show(TutorialStep.ReviewDoctrine);
+        if (session.Towers[0].DoctrineId == "needle_cycler")
+            CheckIntel(("Rate", new Rectangle(1074, 547, 84, 24)));
+        else
+            CheckIntel(("Damage", new Rectangle(980, 547, 84, 24)), ("Range", new Rectangle(1168, 547, 84, 24)));
         ContinueTo(TutorialStep.WatchUpgrade);
         PlayUntil(TutorialStep.Protocol);
         Click(ui.ProtocolButtonBounds.Center);
@@ -75,6 +84,8 @@ public sealed partial class VisualVerificationGame
         ContinueTo(TutorialStep.Specialization);
         Click(new Point(1160, 700));
         Show(TutorialStep.ReviewSpecialty);
+        CheckIntel(session.Towers[0].SpecializationId == "rapid_array"
+            ? ("Ricochet", new Rectangle(1074, 571, 84, 24)) : ("Pierce", pierce));
         ContinueTo(TutorialStep.ChoosePlate);
         Click(new Point(1100, 112));
         Show(TutorialStep.PlacePlate);
@@ -119,11 +130,13 @@ public sealed partial class VisualVerificationGame
         PlayUntil(TutorialStep.InspectBrute);
         ClickTarget();
         Show(TutorialStep.ReadArmor);
+        CheckIntel(("Armor", armor));
         Require(ui.SelectedEnemyIntelTarget(session)?.EffectiveArmor == 4,
             "The first Brute's Intel shows its armor while both Needles are firing.", assertions);
         ContinueTo(TutorialStep.SelectRail);
         ClickTarget();
         Show(TutorialStep.ReadPierce);
+        CheckIntel(("Pierce", pierce));
         Require(session.SelectedTower == session.Towers[1],
             "The upgraded Needle is selected to inspect its Pierce.", assertions);
         ContinueTo(TutorialStep.Defend);
@@ -134,17 +147,25 @@ public sealed partial class VisualVerificationGame
         Click(new Point(1190, 332));
         Show(TutorialStep.PlaceBreaker);
         ClickTarget();
+        Show(TutorialStep.ReviewBreaker);
+        CheckIntel(("Pierce", new Rectangle(980, 571, 60, 24)));
+        ui.HandleTutorialInput(Pointer(500, 360) with { StartWavePressed = true }, tutorial);
         Show(TutorialStep.SelectRail);
+        Require(tutorial.Current.Number == 5,
+            "Selecting the Rail after placing the Breaker starts targeting lesson 5.", assertions);
         ClickTarget();
         Show(TutorialStep.TargetRail);
         Click(ui.TargetButtonBounds.Center);
         Require(ui.IsTargetPickerOpen, "The Rail opens its targeting options.", assertions);
         scenes.Add(Capture("advanced-choose-armored.png", ui, GameState.Playing, session));
         Click(ui.TargetModeButtonBounds[TargetMode.Armored].Center);
+        Show(TutorialStep.ArmorBreakChoice);
+        Click(UIManager.TutorialPlay.Center);
         StartWave(TutorialStep.Approach);
         PlayUntil(TutorialStep.InspectBrute);
         ClickTarget();
         Show(TutorialStep.SelectBreaker);
+        CheckIntel(("Armor", armor));
         var brute = ui.SelectedEnemyIntelTarget(session);
         Require(brute?.EffectiveArmor == 4, "The Brute's four armor is visible before Breach Order.", assertions);
         ClickTarget();
@@ -153,6 +174,7 @@ public sealed partial class VisualVerificationGame
         Show(TutorialStep.InspectBreak);
         ClickTarget();
         Show(TutorialStep.CompareArmor);
+        CheckIntel(("Armor", armor), ("Armor Break timer", FirstEffectTimer));
         Require(ui.SelectedEnemyIntelTarget(session) == brute && brute!.EffectiveArmor == 0,
             "The same Brute's Intel shows the active debuff and its effect on armor.", assertions);
         ContinueTo(TutorialStep.Defend);
@@ -164,6 +186,14 @@ public sealed partial class VisualVerificationGame
 
         void ClickTarget() => Click(tutorial.FieldTarget!.Value.ToPoint());
         UiAction Click(Point point) => ui.HandleTutorialInput(Pointer(point.X, point.Y, true), tutorial);
+        void CheckIntel(params (string Name, Rectangle Bounds)[] fields)
+        {
+            var pixels = RenderPixels(ui, GameState.Playing, session);
+            foreach (var field in fields)
+                Require(CountColorPixels(pixels, field.Bounds, ColorPalette.Gold) > 80,
+                    $"{tutorial.Current.Title} highlights {field.Name} in Intel.", assertions);
+        }
+
         void StartWave(TutorialStep expected)
         {
             Show(TutorialStep.StartWave);
@@ -235,8 +265,22 @@ public sealed partial class VisualVerificationGame
         Require(Click(UIManager.CampaignHintDismissButton) == UiAction.DismissCampaignHint &&
             settings.DismissedCampaignHints.HasFlag(CampaignHintId.Plates), "A spent Plate introduces the Forge.", assertions);
         session.SpawnEnemy("t1_crawler", 1, 1);
-        session.Enemies.Single().ApplyStatus(new StatusApplication { Type = StatusType.Slow, Magnitude = .25f, Duration = 1 });
+        var crawler = session.Enemies.Single();
+        crawler.ApplyStatus(new StatusApplication { Type = StatusType.Slow, Magnitude = .25f, Duration = 1 });
         scenes.Add(Capture("hint-effects.png", ui, GameState.Playing, session));
+        crawler.SetSandboxPathDistance(350, session.Map.Path);
+        var center = PresentationFrame.Create(session, 0).EnemyPosition(crawler);
+        ui.HandleGameplayInput(Pointer(center.X, center.Y, true), session);
+        Require(ui.SelectedEnemyIntelTarget(session) == crawler &&
+                CountColorPixels(RenderPixels(ui, GameState.Playing, session), FirstEffectTimer, ColorPalette.Gold) > 80,
+            "The debuff tip highlights the pinned Crawler's Slow timer in Intel.", assertions);
+        Click(UIManager.CampaignHintButton);
+        RenderPixels(ui, GameState.Playing, session);
+        Require(Click(UIManager.CampaignHintDismissButton) == UiAction.DismissCampaignHint &&
+                settings.DismissedCampaignHints.HasFlag(CampaignHintId.Conditions) &&
+                ui.SelectedEnemyIntelTarget(session) == crawler &&
+                CountColorPixels(RenderPixels(ui, GameState.Playing, session), FirstEffectTimer, ColorPalette.Gold) == 0,
+            "Dismissing the debuff tip clears the timer highlight without unpinning the Crawler.", assertions);
         var category = UIManager.SettingsCategoryBounds(2).Center;
         ui.HandleSettingsInput(Pointer(category.X, category.Y, true));
         scenes.Add(Capture("hint-settings.png", ui, GameState.Settings, null));

@@ -43,7 +43,7 @@ Tower Intel shows the complete upgrade path below the tower name. Sandbox places
 
 Home actions use 10-unit gaps with Quit and 12-unit gaps without it. The complete column, including its drop shadows, is centered inside the wire enclosure. What's New is centered in the service strip below it. Its screen pairs each of the three most recent changelog entries with a tower, version number, and release date or an Unreleased label.
 
-Tutorial instructions occupy the lower-left deck clear of the route. Gold outlines identify available actions and a ring marks the placement or selection point. The pause menu disables Save and Load and offers Restart Tutorial for the active lesson. The hidden renderer exercises both lessons with pointer input and captures campaign tips during full verification or with `MAXIMAL_BASTION_TUTORIAL_ONLY=1` and `--verify-ui`.
+Tutorial instructions occupy the lower-left deck clear of the route. Gold outlines identify available actions and a ring marks the placement or selection point. Intel frames the specific tower stats, armor value or Armor Break timer discussed at a reading pause. While the campaign debuff tip is current, pinning an enemy highlights its active debuffs and timers in Intel. The pause menu disables Save and Load and offers Restart Tutorial for the active lesson. The hidden renderer exercises both lessons with pointer input and captures campaign tips during full verification or with `MAXIMAL_BASTION_TUTORIAL_ONLY=1` and `--verify-ui`.
 
 Campaign tips use the vacant Intel card. The gold Tip button beside Defenses shows the upcoming wave or topic and opens the card over a selection. Got It dismisses that topic. Placement and target selection take priority over hints.
 
