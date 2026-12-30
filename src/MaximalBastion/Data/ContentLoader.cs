@@ -19,6 +19,7 @@ public sealed class ContentLoader
     {
         var towers = Read<List<TowerDefinition>>("Towers.json");
         var enemies = Read<List<EnemyDefinition>>("Enemies.json");
+        var advancedDefense = Read<List<WaveDefinition>>("AdvancedDefense.json");
         var tactics = Read<TacticsDefinition>("Tactics.json");
         var difficulties = Read<List<DifficultyDefinition>>("Difficulties.json");
         var challenges = Read<List<ChallengeDefinition>>("Challenges.json");
@@ -36,6 +37,9 @@ public sealed class ContentLoader
             DataValidator.Validate(towers, enemies, candidateMap, candidateWaves, tactics);
         }
         ValidateIndependentCampaigns(maps, waveSets);
+        DataValidator.ValidateWaves(advancedDefense, enemies);
+        if (advancedDefense.Count != 2 || advancedDefense[0].Groups is not [{ EnemyId: "t3_brute", Count: 1 }])
+            throw new InvalidDataException("Advanced Defense requires two waves starting with a single Brute.");
         DataValidator.ValidateDifficulties(difficulties);
         DataValidator.ValidateChallenges(challenges, towers);
         DataValidator.ValidateReleaseNotes(releaseNotes);
@@ -46,6 +50,7 @@ public sealed class ContentLoader
             Enemies = enemies.ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase),
             Map = map,
             Waves = waves,
+            AdvancedDefenseWaves = advancedDefense,
             Maps = maps,
             WaveSets = waveSets,
             Difficulties = difficulties.ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase),
@@ -289,7 +294,6 @@ public static class DataValidator
         if (tactics.Generator.PurchaseCost <= 0 || tactics.Generator.Levels.Count != 3 ||
             tactics.Generator.Levels.Any(x => x.ProductionSeconds <= 0 || x.Capacity <= 0 || x.DefenseDamageBonus < 0))
             throw new InvalidDataException("Invalid emergency generator definition.");
-        var enemyIds = enemies.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         for (var i = 0; i < towers.Count; i++)
         {
@@ -345,9 +349,15 @@ public static class DataValidator
                 throw new InvalidDataException($"Invalid enemy: {enemy.Id}");
         }
 
-        for (var index = 0; index < waves.Waves.Count; index++)
+        ValidateWaves(waves.Waves, enemies);
+    }
+
+    internal static void ValidateWaves(IReadOnlyList<WaveDefinition> waves, IReadOnlyList<EnemyDefinition> enemies)
+    {
+        var enemyIds = enemies.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < waves.Count; index++)
         {
-            var wave = waves.Waves[index];
+            var wave = waves[index];
             if (wave.Number != index + 1 || wave.Groups.Count == 0 || wave.HealthMultiplier <= 0 || wave.SpeedMultiplier <= 0 ||
                 string.IsNullOrWhiteSpace(wave.Archetype) || string.IsNullOrWhiteSpace(wave.Briefing))
                 throw new InvalidDataException($"Invalid wave number/scaling/groups: {wave.Number}");

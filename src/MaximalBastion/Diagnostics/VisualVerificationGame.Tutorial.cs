@@ -159,6 +159,16 @@ public sealed partial class VisualVerificationGame
         scenes.Add(Capture("advanced-choose-armored.png", ui, GameState.Playing, session));
         Click(ui.TargetModeButtonBounds[TargetMode.Armored].Center);
         StartWave(TutorialStep.Defend);
+        // Capture a live volley so the two target priorities can be compared on the field.
+        var shots = session.Projectiles.Projectiles;
+        bool SplitVolley() => session.Towers.All(tower => shots.Any(shot =>
+            shot.Payload.SourceTowerId == tower.Id &&
+            shot.Target?.Definition.Id == (tower == session.Towers[0] ? "t2_runner" : "t3_brute")));
+        for (var tick = 0; tick < 60 * 30 && tutorial.Step == TutorialStep.Defend && !SplitVolley(); tick++)
+            tutorial.Update(1d / 60);
+        Require(SplitVolley(), "The basic Needle fires at a Runner while the Breaker and Rail fire at a Brute.", assertions);
+        tutorial.Update(3d / 60); // Let the shots clear the barrels.
+        scenes.Add(Capture("advanced-split-fire.png", ui, GameState.Playing, session));
         PlayUntil(TutorialStep.Complete);
         Require(session.CurrentWave == 2 && session.Economy.TotalKills == 5 && session.Economy.EscapedEnemies == 0 &&
             session.Statistics.ProtocolActivations == 0 &&

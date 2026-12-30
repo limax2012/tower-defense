@@ -1,3 +1,4 @@
+using MaximalBastion.Combat;
 using MaximalBastion.Core;
 using MaximalBastion.Data;
 using MaximalBastion.UI;
@@ -172,19 +173,22 @@ internal static class DefenseTutorialTests
             tutorial.Update(elapsed);
             Check.Equal(expected, tutorial.Step, $"armor drill after {before}");
         }
-        void WaitFor(TutorialStep expected)
+        void WaitFor(TutorialStep expected, Action? inspect = null)
         {
             for (var i = 0; i < 1200 && tutorial.Step != expected; i++)
             {
                 if (expected == TutorialStep.Complete)
                     Check.Equal(TutorialStep.Defend, tutorial.Step, "the final defense runs uninterrupted");
                 tutorial.Update(elapsed);
+                inspect?.Invoke();
             }
             Check.Equal(expected, tutorial.Step, "advanced combat progression");
         }
 
         var start = input with { StartWavePressed = true };
         Check.Equal(TutorialStep.StartWave, tutorial.Step, "advanced practice starts independently");
+        Check.True(session.Towers.Count == 2 && session.Towers.All(t => t.Definition.Id == DefenseTutorial.NeedleId &&
+            t.DeployAnimationRemaining == 0 && t.VisualScale == 1f), "both Needles are fully deployed before wave one");
         Send(start, TutorialStep.Approach);
         if (doubleSpeed) Send(input with { SpeedPressed = true }, TutorialStep.Approach);
         WaitFor(TutorialStep.InspectBrute);
@@ -231,11 +235,47 @@ internal static class DefenseTutorialTests
         CheckWaitsForPlayer(tutorial);
         Check.True(session.CurrentWave == 1 && !session.Waves.IsActive, "targeting leaves wave two ready to start");
         Check.Equal(6, tutorial.Current.Number, "the player starts the mixed wave after targeting");
+
+        var seen = new HashSet<ProjectileInstance>();
+        var openingShots = new HashSet<int>();
+        var splitShots = new HashSet<int>();
+        var hits = new List<DamageReport>();
+        session.DamageResolver.DamageApplied += hits.Add;
+
+        // At one tick per frame the new projectiles still show the targets chosen at launch.
+        void InspectShots()
+        {
+            foreach (var shot in session.Projectiles.Projectiles)
+            {
+                if (!seen.Add(shot) || shot.Target is not { } target) continue;
+                var tower = session.Towers.Single(t => t.Id == shot.Payload.SourceTowerId);
+                if (openingShots.Add(tower.Id))
+                    Check.Equal("t3_brute", target.Definition.Id, $"tower {tower.Id} opens on a Brute");
+
+                var range = session.GetEffectiveRange(tower);
+                var inRange = session.Enemies.Where(e => Vector2.Distance(tower.Position, e.Position) <= range).ToArray();
+                if (inRange.MaxBy(e => e.PathProgress)?.Definition.Id != "t2_runner" ||
+                    !inRange.Any(e => e.Definition.Id == "t3_brute")) continue;
+                Check.Equal(tower == session.Towers[0] ? "t2_runner" : "t3_brute", target.Definition.Id,
+                    $"tower {tower.Id} after a Runner takes the lead");
+                splitShots.Add(tower.Id);
+            }
+        }
+
         Send(start, TutorialStep.Defend);
         Check.Equal(tutorial.Total, tutorial.Current.Number, "watching the mixed wave is the final lesson");
         Check.Equal(doubleSpeed ? 2f : 1f, session.Speed, "wave two uses the selected practice speed");
         Send(input with { OverdrivePressed = true }, TutorialStep.Defend);
-        WaitFor(TutorialStep.Complete);
+        WaitFor(TutorialStep.Complete, doubleSpeed ? null : InspectShots);
+        if (!doubleSpeed)
+            Check.True(session.Towers.All(t => splitShots.Contains(t.Id)),
+                "each tower fires with a leading Runner and a Brute in range together");
+        var runnerHits = hits.Where(hit => hit.Target?.Definition.Id == "t2_runner").ToArray();
+        Check.True(runnerHits.Select(hit => hit.Target).Distinct().Count() == 2 &&
+            runnerHits.All(hit => hit.SourceTowerId == session.Towers[0].Id), "only the basic Needle hits both Runners");
+        foreach (var tower in new[] { session.Towers[1], breaker })
+            Check.Equal(2, hits.Where(hit => hit.SourceTowerId == tower.Id && hit.Target?.Definition.Id == "t3_brute")
+                .Select(hit => hit.Target).Distinct().Count(), $"tower {tower.Id} hits both Brutes");
         Check.Equal(0, session.Statistics.ProtocolActivations, "the towers handle the mixed wave with regular shots");
         Check.True(session.CurrentWave == 2 && session.Economy.TotalKills == 5 && session.Economy.EscapedEnemies == 0 &&
             session.Towers.All(t => t.LifetimeDamage > 0), "all three towers contribute to a clean defense");

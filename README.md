@@ -7,7 +7,7 @@ Maximal Bastion is an industrial cyberpunk tower-defense game built with C# and 
 Select **Tutorials** on the main menu to practice on Cinderworks. Start with either lesson and follow the gold highlights. In Intel, gold outlines mark the stats the lesson is explaining.
 
 - **Basic Defense** has three short waves. Build overlapping coverage and activate Rapid Cycle with `E` in the first. Specialize your Needle and watch a Pulse Plate fire in the second. In the third, arm Auto with `A` and watch the Needle trigger Rapid Cycle on its own.
-- **Advanced Defense** has two waves. Compare a basic Needle and a Piercing Rail against one Brute. Add a Breaker Cannon, check its built-in Pierce in Intel and use `T` to assign Armored targeting to the Rail. Watch the second wave play through as the Breaker and Rail prioritize Brutes and the basic Needle covers Runners.
+- **Advanced Defense** has two waves. Compare a basic Needle and a Piercing Rail against one Brute. Add a Breaker Cannon, check its built-in Pierce in Intel and use `T` to assign Armored targeting to the Rail. In wave two, watch the labels above the towers as each Runner overtakes a Brute. The basic Needle switches to the Runner while the Breaker and Rail stay on the Brute.
 
 At a reading pause, click **Continue** or **Resume**, or press `Space` when ready. You start each wave yourself, even with Auto waves enabled. You can exit, restart or replay either lesson. Practice leaves saves, run history and career records untouched. **New Defense** opens campaign setup. On phones, **Tutorial** offers a single practice wave with touch controls. Tap the gold ring and confirm with **Place here**.
 

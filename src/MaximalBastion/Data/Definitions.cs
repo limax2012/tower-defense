@@ -10,6 +10,7 @@ public sealed class GameContent
     public required Dictionary<string, EnemyDefinition> Enemies { get; init; }
     public required MapDefinition Map { get; init; }
     public required WaveSetDefinition Waves { get; init; }
+    public List<WaveDefinition> AdvancedDefenseWaves { get; init; } = new();
     public Dictionary<string, MapDefinition> Maps { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, WaveSetDefinition> WaveSets { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, DifficultyDefinition> Difficulties { get; init; } = new(StringComparer.OrdinalIgnoreCase);

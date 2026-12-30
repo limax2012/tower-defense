@@ -212,6 +212,8 @@ public sealed partial class UIManager
         }
         if (tutorial.FieldTarget is { } target)
             DefenseTutorial.DrawMarker(batch, p, target, _settings.ReducedEffects, _visualTimeSeconds);
+        if (tutorial.Advanced && tutorial.Session.CurrentWave == 2 && step == TutorialStep.Defend)
+            DrawTutorialTargets(batch, p, tutorial.Session);
 
         DrawMenuPanel(batch, p, TutorialPanel, accent);
         var label = tutorial.Advanced ? "ADVANCED" : "BASIC";
@@ -264,6 +266,29 @@ public sealed partial class UIManager
             p.FillRect(batch, new Rectangle(area.X, focus.Bottom, area.Width, area.Bottom - focus.Bottom), shade);
             p.FillRect(batch, new Rectangle(area.X, focus.Y, focus.Left - area.Left, focus.Height), shade);
             p.FillRect(batch, new Rectangle(focus.Right, focus.Y, area.Right - focus.Right, focus.Height), shade);
+        }
+    }
+
+    private void DrawTutorialTargets(SpriteBatch batch, PrimitiveRenderer p, GameSession session)
+    {
+        foreach (var tower in session.Towers)
+        {
+            var target = session.TargetSelector.Select(tower.Position, session.GetEffectiveRange(tower),
+                tower.TargetMode, session.Enemies);
+            var accent = tower.TargetMode == TargetMode.First ? ColorPalette.Cyan : ColorPalette.Gold;
+            // Fan the labels out from the Breaker, keeping each pointer over its own tower.
+            var offset = 12 * Math.Sign(tower.Position.X - session.Towers[2].Position.X);
+            var bounds = new Rectangle((int)tower.Position.X + offset - 29, (int)tower.Position.Y - 74, 58, 39);
+            p.FillRect(batch, bounds, ColorPalette.Navy);
+            p.DrawRect(batch, bounds, accent);
+            var tip = new Vector2(tower.Position.X, bounds.Bottom + 4);
+            p.Line(batch, tip, tip + new Vector2(-5, -5), accent, 2);
+            p.Line(batch, tip, tip + new Vector2(5, -5), accent, 2);
+            DrawFittedCenteredText(batch, TargetButtonLabel(tower),
+                new Vector2(bounds.Center.X, bounds.Top + 10), accent, .62f, bounds.Width - 6);
+            DrawFittedCenteredText(batch, target?.Definition.DisplayName ?? "Idle",
+                new Vector2(bounds.Center.X, bounds.Top + 27), target is null ? ColorPalette.Muted : ColorPalette.Paper,
+                .74f, bounds.Width - 6);
         }
     }
 }

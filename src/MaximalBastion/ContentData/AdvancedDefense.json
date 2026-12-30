@@ -1,0 +1,20 @@
+[
+  {
+    "number": 1,
+    "briefing": "Compare the two Needles against a single Brute.",
+    "groups": [
+      { "enemyId": "t3_brute", "count": 1, "delayBefore": 0.3 }
+    ]
+  },
+  {
+    "number": 2,
+    "briefing": "Watch each Runner overtake its Brute inside the towers' shared range.",
+    "speedMultiplier": 0.65,
+    "groups": [
+      { "enemyId": "t3_brute", "count": 1 },
+      { "enemyId": "t2_runner", "count": 1, "delayBefore": 3.4 },
+      { "enemyId": "t3_brute", "count": 1, "delayBefore": 1.6 },
+      { "enemyId": "t2_runner", "count": 1, "delayBefore": 3.4 }
+    ]
+  }
+]

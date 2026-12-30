@@ -31,11 +31,10 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
 
     private static GameSession CreatePractice(GameContent content, TutorialKind kind)
     {
-        // Each exercise borrows a formation from the authored route with opening health and speed.
         var map = content.Maps["foundry_loop"];
         var waves = content.WaveSets[map.WaveSet].Waves;
-        WaveGroupDefinition Group(int wave, string enemyId) =>
-            waves.Single(w => w.Number == wave).Groups.First(g => g.EnemyId == enemyId);
+        WaveGroupDefinition Crawlers(int wave) =>
+            waves.Single(w => w.Number == wave).Groups.First(g => g.EnemyId == "t1_crawler");
         var practice = new GameContent
         {
             Map = map, Towers = content.Towers, Enemies = content.Enemies, Tactics = content.Tactics,
@@ -44,14 +43,11 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
             {
                 Waves = kind == TutorialKind.Basic
                     ? [
-                        new() { Number = 1, Groups = [Group(3, "t1_crawler")] },
-                        new() { Number = 2, Groups = [Group(1, "t1_crawler")] },
-                        new() { Number = 3, Groups = [Group(15, "t1_crawler")] }
+                        new() { Number = 1, Groups = [Crawlers(3)] },
+                        new() { Number = 2, Groups = [Crawlers(1)] },
+                        new() { Number = 3, Groups = [Crawlers(15)] }
                     ]
-                    : [
-                        new() { Number = 1, Groups = [Group(6, BruteId)] },
-                        new() { Number = 2, Groups = [Group(7, BruteId), Group(3, "t2_runner")] }
-                    ]
+                    : content.AdvancedDefenseWaves
             }
         };
         var session = new GameSession(practice, map.Id, "easy", "standard");
@@ -60,10 +56,11 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
         // The basic Needle is supplied. The first clear funds the Breaker after the Rail upgrades.
         session.Economy.AddCredits(content.Towers[NeedleId].PurchaseCost);
         if (!session.TryPlaceTower(NeedleId, new Vector2(185, 175), selectPlaced: false) ||
-            !session.TryPlaceTower(NeedleId, new Vector2(305, 175), selectPlaced: false) ||
+            !session.TryPlaceTower(NeedleId, new Vector2(285, 175), selectPlaced: false) ||
             !session.TryChooseTowerDoctrine(session.Towers[1].Id, "needle_calibrator") ||
             !session.TrySpecializeTower(session.Towers[1].Id, "rail_pin"))
             throw new InvalidOperationException("The armor lesson needs a basic Needle and a Piercing Rail.");
+        foreach (var tower in session.Towers) tower.TickVisual(tower.DeployAnimationRemaining);
         return session;
     }
 
@@ -192,7 +189,7 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
         TutorialStep.PlaceFan => new Vector2(45, 195),
         TutorialStep.PlacePlate => new Vector2(65, 104),
         TutorialStep.SelectNeedle => Session.Towers[0].Position,
-        TutorialStep.PlaceBreaker => new Vector2(245, 175),
+        TutorialStep.PlaceBreaker => new Vector2(235, 175),
         TutorialStep.SelectRail => Session.Towers[1].Position,
         TutorialStep.InspectBrute => Session.Enemies.First(enemy => enemy.Definition.Id == BruteId).Position,
         _ => null
@@ -360,11 +357,11 @@ internal sealed class DefenseTutorial(GameContent content, TutorialKind kind = T
             "Click FIRST or press T.",
             "First means the enemy closest to the exit."),
         TutorialStep.StartWave => new(6, "Split the work",
-            "Start wave 2 to send in Brutes and Runners.",
-            "The basic Needle stays on First to catch Runners."),
+            "Start wave 2. Each Brute has a Runner behind it.",
+            "Watch the left Needle when the Runner takes the lead."),
         TutorialStep.Defend => new(7, "Watch the split",
-            "The Breaker and the Rail prioritize Brutes.",
-            "Watch the basic Needle cover the Runners."),
+            "The left Needle switches when a Runner leads.",
+            "The Breaker and Rail stay on the Brute."),
         TutorialStep.Complete => new(7, "Advanced defense complete",
             $"{Session.Economy.TotalKills} enemies stopped   ·   {Session.Economy.Lives} lives left",
             "The Breaker starts with Pierce and targets armor."),
